@@ -1,0 +1,271 @@
+const store = require('../../utils/store');
+const weather = require('../../utils/weather');
+const taskStore = store.createTaskStore();
+
+const LOCK_KEY = 'jiashi_app_lock';
+
+Page({
+  data: {
+    appLock: false,
+    demoMode: false,
+    avatarText: '我',
+    avatarUrl: '',
+    profileName: '我',
+    profileSub: '',
+    meName: '',
+    cityName: '',
+    cityArr: [],
+    resetLabel: '退出登录',
+    versionNote: '',
+  },
+
+  onLoad() {
+    this.refreshMode();
+    this.refreshCity();
+    try {
+      this.setData({ appLock: !!wx.getStorageSync(LOCK_KEY) });
+    } catch (e) {
+      this.setData({ appLock: false });
+    }
+  },
+
+  onShow() {
+    this.refreshMode();
+    this.refreshCity();
+    this.refreshAvatar();
+  },
+
+  // 头像只能由本人在自己手机上设置（微信不提供代设），读的是自己那条成员记录。
+  refreshAvatar() {
+    const self = this;
+    if (store.isDemoMode()) { this.setData({ avatarUrl: '' }); return; }
+    store.listMembers().then(function (list) {
+      const me = (list || []).filter(function (m) { return m.isMe; })[0];
+      self.setData({ avatarUrl: me ? (me.avatarUrl || '') : '' });
+    });
+  },
+
+  onChooseAvatar(e) {
+    const self = this;
+    if (store.isDemoMode()) {
+      wx.showToast({ title: '演示模式不支持设置头像', icon: 'none' });
+      return;
+    }
+    const temp = e.detail && e.detail.avatarUrl;
+    if (!temp) return;
+    // 乐观预览：先用临时路径顶上，用户立刻看到结果，上传在后台进行。
+    this.setData({ avatarUrl: temp });
+    wx.showLoading({ title: '上传中' });
+    store.uploadMyAvatar(temp).then(function (r) {
+      wx.hideLoading();
+      if (r && r.error) {
+        self.refreshAvatar();
+        wx.showToast({ title: r.error.message || '保存失败，请重试', icon: 'none' });
+        return;
+      }
+      const url = (r.data && r.data.avatarUrl) || '';
+      self.setData({ avatarUrl: url || temp });
+      // 回落通道成功时提示口径要诚实：存法是 base64，不是对象存储
+      wx.showToast({ title: (r.data && r.data.fallback) ? '头像已保存（兼容模式）' : '头像已更新', icon: 'success' });
+    }).catch(function () {
+      wx.hideLoading();
+      self.refreshAvatar();
+      wx.showToast({ title: '保存失败，请重试', icon: 'none' });
+    });
+  },
+
+  // 头像地址失效（签名过期）时不显示破图，回落首字；下次进页面会重新签名。
+  onSelfAvatarError() {
+    this.setData({ avatarUrl: '' });
+  },
+
+  // 长按头像清除：换错了不用去数据库改，也给「不想露脸」留出口。
+  onClearAvatar() {
+    const self = this;
+    if (store.isDemoMode() || !this.data.avatarUrl) return;
+    wx.showModal({
+      title: '清除头像',
+      content: '清除后家人会看到你的称呼首字，可以随时重新设置。',
+      confirmText: '清除',
+      confirmColor: '#b42318',
+      success(res) {
+        if (!res.confirm) return;
+        store.clearMyAvatar().then(function (r) {
+          if (r && r.error) {
+            wx.showToast({ title: r.error.message || '清除失败', icon: 'none' });
+            return;
+          }
+          self.setData({ avatarUrl: '' });
+          wx.showToast({ title: '头像已清除', icon: 'success' });
+        });
+      },
+    });
+  },
+
+  // 所在城市属设备本地状态，演示/正式共用；首页胶囊也可直接选择，两处读写同一份存储。
+  refreshCity() {
+    const city = store.getCity();
+    this.setData({
+      cityName: city ? city.city : '',
+      cityArr: city ? [city.province || city.city, city.city, city.district || ''] : [],
+    });
+  },
+
+  onCityChange(e) {
+    const arr = (e.detail && e.detail.value) || [];
+    if (!arr[1]) return;
+    store.setCity({ province: arr[0] || '', city: arr[1], district: arr[2] || '' });
+    weather.clearCache(weather.shortName(arr[1]));
+    this.refreshCity();
+    wx.showToast({ title: '已记录所在城市', icon: 'none' });
+  },
+
+  clearCity() {
+    store.setCity(null);
+    weather.clearCache();
+    this.refreshCity();
+    wx.showToast({ title: '首页不再显示天气', icon: 'none' });
+  },
+
+  refreshMode() {
+    if (store.isDemoMode()) {
+      this.setData({
+        demoMode: true,
+        avatarText: '演',
+        profileName: '演示模式',
+        profileSub: '示例数据只存这台设备 · 退出即清空',
+        resetLabel: '退出演示并清空示例',
+        versionNote: '家序 · 演示模式 · 数据不上传',
+      });
+      return;
+    }
+    const ctx = store.getFamilyContext() || {};
+    const name = ctx.meName || '我';
+    this.setData({
+      demoMode: false,
+      meName: ctx.meName || '',
+      avatarText: String(name).slice(0, 1),
+      profileName: name + ' · 家庭成员',
+      profileSub: '云端同步 · 仅家庭成员可见',
+      resetLabel: '退出登录',
+      versionNote: '家序 · 云端协作版 · 事务跨设备同步',
+    });
+  },
+
+  // 改称呼：只改自己那一条成员记录，服务端 RLS 保证改不到别人。
+  editMyName() {
+    if (this.data.demoMode) {
+      wx.showToast({ title: '演示模式不支持修改称呼', icon: 'none' });
+      return;
+    }
+    const self = this;
+    const cur = (store.getFamilyContext() || {}).meName || '';
+    wx.showModal({
+      title: '家人怎么称呼我',
+      editable: true,
+      placeholderText: '如：妈妈 / 爸爸 / 爷爷',
+      content: cur,
+      confirmText: '保存',
+      success(res) {
+        if (!res.confirm) return;
+        const v = (res.content || '').trim();
+        if (!v) {
+          wx.showToast({ title: '称呼不能为空', icon: 'none' });
+          return;
+        }
+        if (v === cur) return;
+        store.updateMyName(v).then(function (r) {
+          if (r.error) {
+            wx.showToast({ title: r.error.message || '保存失败', icon: 'none' });
+            return;
+          }
+          self.refreshMode();
+          wx.showToast({ title: '已改为「' + v + '」', icon: 'success' });
+        });
+      },
+    });
+  },
+
+  showIdentity() {
+    const name = (store.getFamilyContext() || {}).meName || '未设置';
+    wx.showModal({
+      title: '身份说明',
+      content: '你在这个家庭的称呼是「' + name + '」。\n\n它只影响家人看到的称呼和事务归属，不代表权限高低。称呼可以随时在这里修改，改的是你自己那条成员记录，别人看不到你的微信号。',
+      showCancel: false,
+      confirmText: '知道了',
+    });
+  },
+
+  toggleLock() {
+    const next = !this.data.appLock;
+    try { wx.setStorageSync(LOCK_KEY, next); } catch (e) {}
+    this.setData({ appLock: next });
+    wx.showToast({ title: next ? '应用锁已开启' : '应用锁已关闭', icon: 'none' });
+  },
+
+  showPrivacy() {
+    const content = this.data.demoMode
+      ? '演示模式的示例数据只存在这台设备，不上传、不登录也能体验；退出演示后会全部清空。正式模式的数据按「仅自己 / 核心家人 / 全家可见」分级，只有家庭成员可见。'
+      : '默认私密，权限先于分享：每条记录可设「仅自己 / 核心家人 / 全家可见」。数据仅对你所在家庭的成员可见，不对外公开；AI 不读取标记为不可读的内容，不替你发送消息。';
+    wx.showModal({ title: '隐私说明', content: content, showCancel: false, confirmText: '知道了' });
+  },
+
+  exportData() {
+    const demo = this.data.demoMode;
+    taskStore.list().then(result => {
+      const tasks = result.data || [];
+      let text = '家序数据导出（JSON 摘要）\n共 ' + tasks.length + ' 条事务\n';
+      if (demo) text += '（演示数据：退出演示后会全部清空，不会保留）\n';
+      text += '\n';
+      tasks.forEach(function (t) {
+        text += '- ' + t.title + '（' + t.assignee + ' / ' + (t.state || '') + '）\n';
+      });
+      wx.setClipboardData({ data: text });
+      wx.showToast({ title: '已复制到剪贴板', icon: 'success' });
+    });
+  },
+
+  showRecycle() {
+    const content = this.data.demoMode
+      ? '演示模式下删除的示例事务仅在本次体验中移除；退出演示会清空全部示例数据。'
+      : '删除的事务保留 30 天，可随时恢复；云端版支持跨设备恢复。';
+    wx.showModal({ title: '回收站', content: content, showCancel: false, confirmText: '知道了' });
+  },
+
+  // 退出：演示模式清示例并回到正式入口；正式模式退出登录。
+  resetDemo() {
+    const demo = this.data.demoMode;
+    wx.showModal({
+      title: demo ? '退出演示' : '退出登录',
+      content: demo
+        ? '示例数据会被清空且不会保留。接下来需要微信登录或创建家庭，才能开始记录你自己的事。确认退出？'
+        : '退出后本机不再显示家庭数据；云端数据不会删除，重新登录后仍可恢复。确认？',
+      confirmText: demo ? '退出并清空' : '退出登录',
+      confirmColor: '#b42318',
+      success: (res) => {
+        if (!res.confirm) return;
+        store.signOut().then(function () {
+          wx.showToast({ title: '已退出', icon: 'success' });
+          wx.reLaunch({ url: '/pages/setup/setup' });
+        }).catch(function () {
+          wx.showToast({ title: '退出失败', icon: 'none' });
+        });
+      },
+    });
+  },
+
+  // 引导复现：重置为 pending，返回首页即可再次看到引导卡。
+  replayGuide() {
+    store.resetGuide();
+    wx.showToast({ title: '引导已重置，回首页查看', icon: 'none' });
+  },
+
+  showPro() {
+    wx.showModal({
+      title: '家序 · 订阅',
+      content: '免费版：30 事务 / 30 次 AI 每月\nPro 年付 ¥98/年\n家庭版 ¥168/年（5 人）\n\n演示版不接支付；正式版经 App 内购订阅。',
+      showCancel: false,
+      confirmText: '知道了',
+    });
+  },
+});

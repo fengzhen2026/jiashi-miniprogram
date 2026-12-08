@@ -1,0 +1,348 @@
+const store = require('../../utils/store');
+const ai = require('../../utils/ai');
+const due = require('../../utils/due');
+const llmEngine = require('../../utils/llm-engine');
+const taskStore = store.createTaskStore();
+
+const VISIBILITY = [
+  { key: 'only_me', label: '仅自己' },
+  { key: 'core_family', label: '核心家人' },
+  { key: 'family', label: '全家可见' },
+];
+const VIEWS = [
+  { key: 'todo', label: '待我处理' },
+  { key: 'wait_other', label: '等对方' },
+  { key: 'follow_up', label: '需跟进' },
+];
+
+Page({
+  data: {
+    rawText: '',
+    parsing: false,
+    aiBusy: false,
+    engineLabel: '',
+    draft: null,
+    // 中性示例话术：不含任何演示人设，点了只带入输入框、不落库。
+    examples: [
+      '明天下午三点从北京回广州的航班',
+      '周五下午三点开会，带上手提电脑',
+      '周六去菜鸟驿站取快递',
+      '下周一提醒交房租',
+    ],
+    demoMode: false,
+    autoFocus: false,
+    memberNames: [],
+    memberIds: [],
+    assigneeIndex: 0,
+    visibilityLabels: ['仅自己', '核心家人', '全家可见'],
+    visibilityIndex: 1,
+    viewLabels: ['待我处理', '等对方', '需跟进'],
+    viewIndex: 0,
+    similarHint: null,
+    dupExisting: null,
+  },
+
+  onLoad(options) {
+    const self = this;
+    // 首页空态话术只带入输入框，不写任何数据。
+    const prefill = options && options.text ? decodeURIComponent(options.text) : '';
+    this.setData({
+      demoMode: store.isDemoMode(),
+      rawText: prefill,
+      autoFocus: !!prefill,
+    });
+    store.listMembers().then(function (members) {
+      const list = members || [];
+      const me = list.filter(function (m) { return m.isMe; })[0] || list[0] || { name: '我' };
+      // 注入解析上下文：成员含别名，负责人兜底到「我」，不再回退演示人设。
+      self.aiCtx = {
+        members: list.map(function (m) { return { name: m.name, aliases: m.aliases || [] }; }),
+        me: { name: me.name },
+      };
+      self.meName = me.name;
+      self.setData({
+        memberNames: list.map(function (m) { return m.name; }),
+        memberIds: list.map(function (m) { return m.id; }),
+      });
+    });
+  },
+
+  onInput(e) { this.setData({ rawText: e.detail.value }); },
+
+  useExample(e) {
+    this.setData({ rawText: e.currentTarget.dataset.text });
+  },
+
+  parse() {
+    const raw = this.data.rawText;
+    if (!raw || !raw.trim()) {
+      wx.showToast({ title: '先写一句话', icon: 'none' });
+      return;
+    }
+    this.setData({ parsing: true, engineLabel: '' });
+    const self = this;
+    // 规则先行：本地草稿立即可见；低置信时再异步交给云模型修正。
+    setTimeout(function () {
+      const ctx = self.aiCtx || { members: [], me: { name: self.meName || '我' } };
+      const d = ai.parseText(raw, ctx);
+      self._applyDraft(d);
+      // 演示模式完全离线：不把用户原话发给云模型，兑现「只存本机、不上传」。
+      if (!self.data.demoMode && llmEngine.shouldRefine(d)) self._runLLM(d, {});
+    }, 120);
+  },
+
+  // 草稿回填统一入口：规则结果与模型结果走同一条渲染链路。
+  _applyDraft(d) {
+    if (!d) return;
+    const self = this;
+    if (!d.assignee) {
+      d.assignee = self.meName || '我';
+      d.needsConfirm = (d.needsConfirm || []).filter(function (x) { return x !== '负责人'; });
+    }
+    const visIdx = VISIBILITY.findIndex(function (v) { return v.key === d.visibility; });
+    const viewIdx = VIEWS.findIndex(function (v) { return v.key === d.viewType; });
+    const names = self.data.memberNames || [];
+    let assigneeIdx = 0;
+    if (d.assignee) {
+      const idx = names.indexOf(d.assignee);
+      if (idx !== -1) assigneeIdx = idx;
+    }
+    d.visibilityLabel = VISIBILITY[visIdx < 0 ? 1 : visIdx].label;
+    d.viewLabel = VIEWS[viewIdx < 0 ? 0 : viewIdx].label;
+    d.needsConfirmText = (d.needsConfirm || []).join('、');
+    // dueText 是唯一展示真值；时间戳变化后同步回填 picker 与 hasClock。
+    d.dueDate = due.toDateStr(d.dueAt);
+    d.dueDateLabel = due.toDateLabel(d.dueAt);
+    d.dueTime = due.toTimeStr(d.dueAt);
+    d.hasClock = due.probeHasClock(d.dueText);
+    const engine = d.engine || 'rules';
+    const label = engine === 'llm' ? 'AI 已整理'
+      : engine === 'throttled' ? '本地结果'
+      : engine === 'rules-fallback' ? '本地结果' : '本地规则';
+    d.engineLabel = label;
+    self.setData({
+      parsing: false, aiBusy: false, engineLabel: label, draft: d,
+      visibilityIndex: visIdx < 0 ? 1 : visIdx,
+      viewIndex: viewIdx < 0 ? 0 : viewIdx,
+      assigneeIndex: assigneeIdx,
+    }, function () { self._refreshSimilar(); });
+  },
+
+  async _runLLM(draft, options) {
+    const self = this;
+    const base = Object.assign({}, draft, { rawText: this.data.rawText || draft.rawText });
+    if (!base.rawText) return;
+    this.setData({ aiBusy: true, engineLabel: 'AI 核对中…' });
+    const ctx = Object.assign({}, this.aiCtx || {}, { rawText: base.rawText, now: new Date() });
+    const refined = await llmEngine.refine(base, ctx, options || {});
+    // 等待期间用户取消草稿或改了原话，则丢弃这次模型结果。
+    if (!self.data.draft || (self.data.rawText && self.data.rawText !== base.rawText)) {
+      self.setData({ aiBusy: false });
+      return;
+    }
+    self._applyDraft(refined);
+  },
+
+  refineWithLLM() {
+    if (this.data.demoMode) {
+      wx.showToast({ title: '演示模式仅用本地规则，不上传原话', icon: 'none' });
+      return;
+    }
+    const d = this.data.draft;
+    if (!d || this.data.aiBusy || this.data.parsing) return;
+    this._runLLM(d, { force: true });
+  },
+
+  // 草稿阶段即做相似匹配，让用户在点保存前就能分流
+  _refreshSimilar() {
+    const d = this.data.draft;
+    if (!d || !d.title || !d.title.trim()) {
+      this.setData({ similarHint: null });
+      return;
+    }
+    const self = this;
+    const apply = function (matches) {
+      const list = Array.isArray(matches) ? matches : [];
+      self.setData({ similarHint: list.length ? self._decorate(list[0]) : null });
+    };
+    const result = store.findSimilar(d.title.trim(), d.dueAt || 0);
+    if (result && typeof result.then === 'function') {
+      result.then(apply).catch(function () { apply([]); });
+    } else {
+      apply(result);
+    }
+  },
+
+  _decorate(t) {
+    return {
+      id: t.id, title: t.title, assignee: t.assignee, state: t.state,
+      viewType: t.viewType, repeat: t.repeat, location: t.location,
+      dueAt: t.dueAt,
+      dueText: t.dueAt ? this._formatDue(t.dueAt) : '未设时间',
+      stateText: { pending: '待处理', active: '进行中' }[t.state] || '未完成',
+    };
+  },
+
+  onFieldInput(e) {
+    const field = e.currentTarget.dataset.field;
+    const key = 'draft.' + field;
+    const self = this;
+    this.setData({ [key]: e.detail.value }, function () {
+      if (field === 'title' || field === 'location') self._refreshSimilar();
+    });
+  },
+
+  onDueDateChange(e) {
+    const d = this.data.draft;
+    if (!d) return;
+    const dateStr = e.detail.value;
+    const hasClock = !!d.hasClock;
+    const ts = due.compose(dateStr, d.dueTime || '09:00', hasClock);
+    this._setDue(ts, hasClock);
+  },
+
+  onDueTimeChange(e) {
+    const d = this.data.draft;
+    if (!d) return;
+    const dateStr = d.dueDate || due.todayStr();
+    const timeStr = e.detail.value || '09:00';
+    const ts = due.compose(dateStr, timeStr, true);
+    this._setDue(ts, true);
+  },
+
+  clearDue() {
+    if (!this.data.draft) return;
+    this._setDue(0, false);
+  },
+
+  _setDue(ts, hasClock) {
+    const dueText = ai.formatDue(ts, hasClock, '');
+    const confirm = (this.data.draft.needsConfirm || []).filter(function (x) {
+      return x !== '时间' && x !== '时间已过，确认为今天？' && x !== '解析把握较低，请核对';
+    });
+    this.setData({
+      'draft.dueAt': ts,
+      'draft.dueText': dueText,
+      'draft.hasClock': hasClock,
+      'draft.dueDate': due.toDateStr(ts),
+      'draft.dueDateLabel': due.toDateLabel(ts),
+      'draft.dueTime': due.toTimeStr(ts),
+      'draft.needsConfirm': confirm,
+      'draft.needsConfirmText': confirm.join('、'),
+    }, () => this._refreshSimilar());
+  },
+
+  onAssigneeChange(e) {
+    const idx = parseInt(e.detail.value, 10);
+    this.setData({
+      assigneeIndex: idx,
+      'draft.assignee': this.data.memberNames[idx],
+    });
+  },
+
+  onVisibilityChange(e) {
+    const idx = parseInt(e.detail.value, 10);
+    this.setData({
+      visibilityIndex: idx,
+      'draft.visibility': VISIBILITY[idx].key,
+      'draft.visibilityLabel': VISIBILITY[idx].label,
+    });
+  },
+
+  onViewChange(e) {
+    const idx = parseInt(e.detail.value, 10);
+    this.setData({
+      viewIndex: idx,
+      'draft.viewType': VIEWS[idx].key,
+      'draft.viewLabel': VIEWS[idx].label,
+    });
+  },
+
+  cancelDraft() { this.setData({ draft: null, similarHint: null, dupExisting: null }); },
+
+  confirmSave() {
+    this._saveDraft(false);
+  },
+
+  // force=true 仅用于用户在同标题提示中点击「仍要创建」后。
+  _saveDraft(force) {
+    const d = this.data.draft;
+    if (!d || !d.title || !d.title.trim()) {
+      wx.showToast({ title: '事项不能为空', icon: 'none' });
+      return;
+    }
+    if (this._saving) return;
+    this._saving = true;
+    const self = this;
+    const owner = d.assignee || this.meName || '我';
+    const demo = store.isDemoMode();
+    taskStore.create({
+      title: d.title.trim(),
+      note: d.note || '',
+      location: d.location || '',
+      assignee: owner,
+      visibility: d.visibility,
+      viewType: d.viewType,
+      // 自己给自己建的事直接进入「进行中」，跳过「接下」这一步。
+      state: owner === this.meName ? 'active' : 'pending',
+      dueAt: d.dueAt || 0,
+      dueText: d.dueText || '',
+      repeat: d.repeat || '',
+      rawText: d.rawText,
+      force: force,
+    }).then(function (result) {
+      self._saving = false;
+      if (result.data && result.data.conflict) {
+        self._showDuplicatePrompt(self._decorate(result.data.existing));
+        return;
+      }
+      if (result.error) {
+        wx.showToast({ title: '保存失败', icon: 'none' });
+        return;
+      }
+      // 引导完成锚点：第一条「真实」事务创建成功。演示模式不计入，
+      // 保证退出演示后引导卡仍在。
+      if (!demo) store.markGuideDone();
+      wx.showToast({
+        title: demo ? '已创建（演示数据不保留）' : '已创建事务',
+        icon: 'success',
+      });
+      setTimeout(function () {
+        wx.navigateTo({ url: '/pages/detail/detail?id=' + result.data.id });
+      }, 500);
+    }).catch(function () {
+      self._saving = false;
+      wx.showToast({ title: '保存失败', icon: 'none' });
+    });
+  },
+
+  _showDuplicatePrompt(existing) {
+    this.setData({ dupExisting: existing });
+  },
+
+  _formatDue(ts) {
+    const d = new Date(ts);
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+      String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  },
+
+  viewExisting() {
+    const id = this.data.dupExisting && this.data.dupExisting.id;
+    this.setData({ dupExisting: null, draft: null, similarHint: null });
+    if (id) wx.navigateTo({ url: '/pages/detail/detail?id=' + id });
+  },
+
+  viewSimilar() {
+    const id = this.data.similarHint && this.data.similarHint.id;
+    if (id) wx.navigateTo({ url: '/pages/detail/detail?id=' + id });
+  },
+
+  closeDup() { this.setData({ dupExisting: null }); },
+
+  forceCreate() {
+    this.setData({ dupExisting: null });
+    this._saveDraft(true);
+  },
+
+  noop() {},
+});

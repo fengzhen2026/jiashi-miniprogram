@@ -1,0 +1,76 @@
+const store = require('../../utils/store');
+const due = require('../../utils/due');
+const taskStore = store.createTaskStore();
+
+const TABS = [
+  { key: 'todo', label: '待我处理' },
+  { key: 'wait_other', label: '等对方' },
+  { key: 'follow_up', label: '需跟进' },
+  { key: 'done', label: '已完成' },
+];
+const STATE_LABEL = { pending: '待接下', active: '进行中', done: '已完成', declined: '已婉拒' };
+const STATE_CLASS = { pending: 'tag-amber', active: 'tag-blue', done: 'tag-green', declined: 'tag-gray' };
+
+Page({
+  data: {
+    tabs: TABS, activeTab: 'todo', viewState: 'loading', groups: [], allTasks: [],
+  },
+
+  onLoad() { this.load(); },
+  onShow() { this.load(); },
+  onPullDownRefresh() { this.load(); wx.stopPullDownRefresh(); },
+
+  load() {
+    const self = this;
+    taskStore.list().then(result => {
+      if (result.error) {
+        if (!store.guardError(result.error)) self.setData({ viewState: 'error' });
+        return;
+      }
+      const all = result.data || [];
+      const counts = { todo: 0, wait_other: 0, follow_up: 0, done: 0 };
+      all.forEach(function (t) { if (counts[t.viewType] !== undefined) counts[t.viewType]++; });
+      const tabs = TABS.map(function (t) {
+        return { key: t.key, label: t.label, count: counts[t.key] };
+      });
+      self.setData({ allTasks: all, tabs: tabs, viewState: 'ready' });
+      self.applyFilter();
+    });
+  },
+
+  switchTab(e) {
+    this.setData({ activeTab: e.currentTarget.dataset.key });
+    this.applyFilter();
+  },
+
+  applyFilter() {
+    const key = this.data.activeTab;
+    const nowTs = Date.now();
+    const filtered = this.data.allTasks.filter(function (t) { return t.viewType === key; });
+    const groups = store.groupByDue(filtered).map(function (g) {
+      return {
+        key: g.key, label: g.label,
+        items: g.items.map(function (t) {
+          const dueText = store.dueTextOf(t);
+          const rel = due.toRelativeDay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText));
+          return {
+            id: t.id, title: t.title, assignee: t.assignee, demo: !!t.demo,
+            stateLabel: STATE_LABEL[t.state] || t.state,
+            stateClass: STATE_CLASS[t.state] || 'tag-gray',
+            dueText: dueText, location: t.location || '', repeat: t.repeat || '',
+            // 组头已是「今天」，桶内的「今天」不再重复；但「超时N小时」是增量信息，保留。
+            //「已过期」桶用「逾期N天」补充欠账天数。
+            relLabel: (g.key === 'today' && rel === '今天') ? '' : rel,
+            overdue: !!(t.dueAt && t.dueAt < nowTs && t.state !== 'done'),
+          };
+        }),
+      };
+    });
+    this.setData({ groups: groups });
+  },
+
+  goDetail(e) {
+    wx.navigateTo({ url: '/pages/detail/detail?id=' + e.currentTarget.dataset.id });
+  },
+  goCollect() { wx.navigateTo({ url: '/pages/collect/collect' }); },
+});

@@ -1,0 +1,666 @@
+// 家序 · AI 结构化解析（本地规则引擎，非真实模型调用）
+// 设计原则：只输出草稿；时间/负责人不确定时标记 needsConfirm；失败时保留原话。
+// 支持：中文数字时间（七点半/三点/十点十五）、无锚点默认今天、成员别名、第一人称负责人兜底、
+//       否定句识别、三层地点识别、多时间候选、置信度打分、外部引擎注入（ctx.engine）。
+
+const RULES = require('./rules');
+
+const WEEKDAYS = RULES.WEEKDAYS;
+
+// 正式模式没有默认成员：人名只从用户实际配置的成员里匹配。
+// 演示模式由 collect.js 注入 demo 成员，示例话术仍可正常解析。
+// 若保留硬编码人设，正式模式即使成员为空也会解析出「朵朵/冯舒雅」，造成示例身份泄漏。
+const DEFAULT_MEMBERS = [];
+
+const VIEW_HINTS = [
+  { key: 'wait_other', words: ['等', '退款', '审核', '回复', '到账', '发我', '寄来'] },
+  { key: 'follow_up', words: ['跟进', '下次看', '回头', '问问', '再看看', '催'] },
+];
+
+const CN_NUM = {
+  '零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4,
+  '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10,
+};
+
+// 地点候选尾部动作词：截到这里之前的内容才可能是地址。
+const TRAIL_VERBS = /(拿|取|接|送|买|办|交|看|找|吃|喝|玩|上课|下课|写|做|开|见|等|聊|问|谈|签|搬|修|洗|睡|回来|回|上班|下班).*$/;
+
+// 置信度权重：四个字段各自贡献，合计 1.0。
+const CONF_WEIGHT = { dueAt: 0.4, location: 0.2, assignee: 0.2, title: 0.2 };
+
+// 中文数字转数字，支持 0-99（十 / 十五 / 二十三 / 二十 / 两）。
+function cn2num(input) {
+  if (input === undefined || input === null) return NaN;
+  const s = String(input).trim();
+  if (!s) return NaN;
+  if (/^\d+$/.test(s)) return parseInt(s, 10);
+  if (s.indexOf('十') === -1) {
+    return s.length === 1 && CN_NUM[s] !== undefined ? CN_NUM[s] : NaN;
+  }
+  const idx = s.indexOf('十');
+  const left = s.slice(0, idx);
+  const right = s.slice(idx + 1);
+  const tens = left ? CN_NUM[left] : 1;
+  const ones = right ? CN_NUM[right] : 0;
+  if (tens === undefined || ones === undefined) return NaN;
+  return tens * 10 + ones;
+}
+
+// 空草稿骨架，同时作为外部引擎返回值的默认值来源。
+function baseDraft(text) {
+  return {
+    title: '', note: '', location: '', assignee: '', visibility: 'core_family',
+    viewType: 'todo', repeat: '', dueAt: 0, dueText: '', expired: false,
+    needsConfirm: [], isTrip: false, rawText: text,
+    negated: false, negationWord: '', altTimes: [], confidence: 0,
+  };
+}
+
+// 用骨架补齐外部引擎返回值，原话永远以调用方传入为准。
+function fillDraft(d, text) {
+  const base = baseDraft(text);
+  const out = {};
+  Object.keys(base).forEach(function (k) {
+    out[k] = (d[k] === undefined || d[k] === null) ? base[k] : d[k];
+  });
+  out.rawText = text;
+  return out;
+}
+
+// 将一句话解析为结构化草稿。ctx = { members?, me?, now?, engine? }
+// ctx.engine 为可替换引擎（未来接云函数 LLM）：签名为 (text, ctx) => draft。
+function parseText(raw, ctx) {
+  const text = String(raw || '').trim();
+  if (ctx && typeof ctx.engine === 'function') {
+    let ext = null;
+    try { ext = ctx.engine(text, ctx); } catch (e) { ext = null; }
+    if (ext && ext.title) return fillDraft(ext, text);
+  }
+
+  const members = (ctx && ctx.members) ? ctx.members : DEFAULT_MEMBERS;
+  const me = (ctx && ctx.me) ? ctx.me : null;
+  const draft = baseDraft(text);
+  if (!text) return draft;
+
+  // 停顿改口：去掉「不对」「我是说」「改成」之前的修正段（保留「不是」以免误伤否定句）。
+  let normalized = text;
+  const revokeMatch = normalized.match(/(.*?)(?:不对|我是说|改成|改成是)(.+)$/);
+  if (revokeMatch) normalized = revokeMatch[2].trim();
+
+  // 否定 / 完成态识别：只做标记，不在解析层拦截。
+  const negWord = detectNegation(normalized);
+  if (negWord) {
+    draft.negated = true;
+    draft.negationWord = negWord;
+  }
+
+  // 行程识别（招牌能力）
+  const trip = parseTrip(normalized, ctx && ctx.now);
+  if (trip) {
+    draft.isTrip = true;
+    draft.title = trip.title;
+    draft.location = trip.location;
+    draft.dueAt = trip.dueAt;
+    draft.dueText = trip.dueText;
+    draft.note = trip.note;
+  } else {
+    const pt = parseTime(normalized, ctx && ctx.now);
+    draft.dueAt = pt.dueAt;
+    draft.dueText = pt.text;
+    draft.expired = pt.expired;
+    draft.altTimes = pt.altTimes;
+    draft.title = cleanTitle(normalized, pt.strip, members);
+    draft.location = matchLocation(normalized);
+  }
+
+  // 负责人（别名匹配 + 第一人称兜底）
+  draft.assignee = matchAssignee(normalized, members, me);
+
+  // 重复规则
+  if (/每周|每个周|天天|每天|每月|每季度|定期/.test(normalized)) {
+    const rm = normalized.match(/每(周[一二三四五六日天]|月|季度|天)/);
+    draft.repeat = rm ? '每' + rm[1] : '重复';
+  }
+
+  // 视图分类
+  for (let i = 0; i < VIEW_HINTS.length; i++) {
+    const h = VIEW_HINTS[i];
+    for (let j = 0; j < h.words.length; j++) {
+      if (normalized.indexOf(h.words[j]) !== -1) { draft.viewType = h.key; break; }
+    }
+    if (draft.viewType !== 'todo') break;
+  }
+
+  // 隐私：涉及身体/健康默认仅自己
+  if (/生理期|忌口|病历|体检报告|血压|血糖/.test(normalized)) draft.visibility = 'only_me';
+
+  // 置信度：缺项越多分越低，供 UI 决定是否整体提示核对。
+  draft.confidence = scoreConfidence(draft);
+
+  // 关键字段缺失标记
+  if (!draft.assignee) draft.needsConfirm.push('负责人');
+  if (!draft.dueAt) {
+    // 模糊时间（改天/有空/找个时间）不默认成今天，直接把选择权交回用户。
+    draft.needsConfirm.push(matchVagueTime(normalized) ? '时间表达无法确定，请手动选择' : '时间');
+  } else if (draft.expired) draft.needsConfirm.push('时间已过，确认为今天？');
+  if (draft.altTimes.length > 0) draft.needsConfirm.push('识别到 ' + (draft.altTimes.length + 1) + ' 个时间');
+  if (draft.negated) {
+    draft.needsConfirm.push(isDoneWord(negWord) ? '疑似已完成语义' : '疑似否定/取消语义');
+  }
+  if (draft.confidence < 0.5 && draft.needsConfirm.length === 0) {
+    draft.needsConfirm.push('解析把握较低，请核对');
+  }
+  return draft;
+}
+
+// 否定 / 完成态检测。返回命中的词，未命中返回空串。
+function detectNegation(text) {
+  let t = String(text || '');
+  // 先整体剔除「语义仍是要执行」的短语，避免「别忘了」被当成否定。
+  RULES.NEGATION_EXCLUDE.forEach(function (w) { t = t.split(w).join(''); });
+  for (let i = 0; i < RULES.NEGATION_WORDS.length; i++) {
+    if (t.indexOf(RULES.NEGATION_WORDS[i]) !== -1) return RULES.NEGATION_WORDS[i];
+  }
+  for (let j = 0; j < RULES.DONE_WORDS.length; j++) {
+    if (t.indexOf(RULES.DONE_WORDS[j]) !== -1) return RULES.DONE_WORDS[j];
+  }
+  return '';
+}
+
+function isDoneWord(word) {
+  if (!word) return false;
+  return RULES.DONE_WORDS.indexOf(word) !== -1;
+}
+
+// 是否包含无法落成具体日期的模糊时间表达（改天/有空/找个时间…）
+function matchVagueTime(text) {
+  const t = String(text || '');
+  for (let i = 0; i < RULES.VAGUE_TIME.length; i++) {
+    if (t.indexOf(RULES.VAGUE_TIME[i]) !== -1) return RULES.VAGUE_TIME[i];
+  }
+  return '';
+}
+
+function scoreConfidence(draft) {
+  let s = 0;
+  if (draft.dueAt) s += CONF_WEIGHT.dueAt;
+  if (draft.location) s += CONF_WEIGHT.location;
+  if (draft.assignee) s += CONF_WEIGHT.assignee;
+  if (draft.title && draft.title.replace(/\s/g, '').length >= 2) s += CONF_WEIGHT.title;
+  return Math.round(s * 100) / 100;
+}
+
+// ---- 日期计算工具（parseTime / parseTimeHint 共用）----
+function at9(d) {
+  const x = new Date(d.getTime());
+  x.setHours(9, 0, 0, 0);
+  return x.getTime();
+}
+
+// 本周一 00:00（中文习惯：周一为一周之首）
+function mondayOf(now) {
+  const d = new Date(now.getTime());
+  d.setHours(0, 0, 0, 0);
+  const wd = d.getDay();
+  d.setDate(d.getDate() + (wd === 0 ? -6 : 1 - wd));
+  return d;
+}
+
+// 周几汉字 -> 1..7（周一=1，周日=7）；非法返回 0
+function weekdayIndex(ch) {
+  const v = WEEKDAYS['周' + ch];
+  if (v === undefined) return 0;
+  return v === 0 ? 7 : v;
+}
+
+function lastDayOfMonth(year, month) {
+  return new Date(year, month + 1, 0).getDate();
+}
+
+// 生成「相对当前月偏移 monthOffset 个月、第 dom 天」的日期；非法日期（如 2/30）返回 null
+function buildMonthDay(now, monthOffset, dom) {
+  if (!(dom >= 1 && dom <= 31)) return null;
+  const d = new Date(now.getFullYear(), now.getMonth() + (monthOffset || 0), dom);
+  if (d.getDate() !== dom) return null;
+  return d;
+}
+
+// 月末：offset=0 当前月，1 下个月
+function monthEnd(now, offset) {
+  const y = now.getFullYear();
+  const m = now.getMonth() + (offset || 0);
+  return new Date(y, m, lastDayOfMonth(y, m));
+}
+
+// 解析时间。返回 { dueAt, text, strip, hasClock, expired, altTimes }
+// strip 为需要从标题中剥离的原句子串；无日期锚点时默认锚定今天，已过则标 expired（不顺延）。
+function parseTime(text, now) {
+  now = now || new Date();
+  const day = 86400000;
+  let dateAnchor = 0;
+  let dateLabel = '';
+  let dueAt = 0;
+  let hasClock = false;
+  let expired = false;
+  const strip = [];
+  const altTimes = [];
+
+  // ---- 日期锚点：按特异性从高到低匹配，命中即停 ----
+  const todayStart = new Date(now.getTime());
+  todayStart.setHours(0, 0, 0, 0);
+  let anchor = null; // { ts, label, stripText, past }
+
+  // 1) 下周X / 下星期X（跨周，必须早于「周X」匹配，否则会被当成本周）
+  const mNextWeekday = text.match(/下(?:个)?(?:周|星期)([一二三四五六日天])/);
+  if (mNextWeekday) {
+    const idx = weekdayIndex(mNextWeekday[1]);
+    if (idx) {
+      const d = new Date(mondayOf(now).getTime() + (7 + idx - 1) * day);
+      anchor = { ts: at9(d), label: '下周' + mNextWeekday[1], stripText: mNextWeekday[0] };
+    }
+  }
+
+  // 2) 下周（无周几）→ 下周一
+  if (!anchor) {
+    const mNextWeek = text.match(/下(?:个)?(?:周|星期)(?![一二三四五六日天])/);
+    if (mNextWeek) {
+      const d = new Date(mondayOf(now).getTime() + 7 * day);
+      anchor = { ts: at9(d), label: '下周', stripText: mNextWeek[0] };
+    }
+  }
+
+  // 3) 本周X / 这周X / 这个星期X（允许落在过去，标 expired 交用户确认）
+  if (!anchor) {
+    const mThisWeekday = text.match(/(?:本|这)(?:个)?(?:周|星期)([一二三四五六日天])/);
+    if (mThisWeekday) {
+      const idx = weekdayIndex(mThisWeekday[1]);
+      if (idx) {
+        const d = new Date(mondayOf(now).getTime() + (idx - 1) * day);
+        anchor = {
+          ts: at9(d), label: '本周' + mThisWeekday[1], stripText: mThisWeekday[0],
+          past: d.getTime() < todayStart.getTime(),
+        };
+      }
+    }
+  }
+
+  // 4) 周X / 星期X：原有行为，取最近的将来
+  if (!anchor) {
+    const wk = text.match(/(?:周|星期)[一二三四五六日天]/);
+    if (wk) {
+      const target = WEEKDAYS[wk[0]];
+      const cur = now.getDay();
+      let delta = (target - cur + 7) % 7;
+      if (delta === 0) delta = 7;
+      const base = new Date(now.getTime() + delta * day);
+      anchor = { ts: at9(base), label: wk[0], stripText: wk[0] };
+    }
+  }
+
+  // 5) 相对天数
+  if (!anchor) {
+    const rel = text.match(/(大后天|今天|明天|后天)/);
+    if (rel) {
+      const offset = { '今天': 0, '明天': 1, '后天': 2, '大后天': 3 }[rel[1]];
+      const base = new Date(now.getTime() + offset * day);
+      anchor = { ts: at9(base), label: rel[1], stripText: rel[1] };
+    }
+  }
+
+  // 6) 下个月X号（必须早于「下个月底」与「月底」）
+  if (!anchor) {
+    const mNextMonthDay = text.match(/下个?月(?:份)?\s*([零〇一二三四五六七八九十两\d]{1,3})\s*[号日]/);
+    if (mNextMonthDay) {
+      const dom = cn2num(mNextMonthDay[1]);
+      const d = buildMonthDay(now, 1, dom);
+      if (d) anchor = { ts: at9(d), label: '下月' + dom + '号', stripText: mNextMonthDay[0] };
+    }
+  }
+
+  // 7) 下个月底 / 这个月底 / 月底
+  if (!anchor) {
+    const mMonthEnd = text.match(/(下个?月(?:份)?|本个?月|这个?月)?\s*月?\s*[底末]/);
+    if (mMonthEnd) {
+      const isNext = /^下/.test(mMonthEnd[1] || '');
+      const d = monthEnd(now, isNext ? 1 : 0);
+      anchor = { ts: at9(d), label: isNext ? '下月底' : '月底', stripText: mMonthEnd[0] };
+    }
+  }
+
+  // 8) 月初（可能已过，标 expired）
+  if (!anchor) {
+    const mMonthStart = text.match(/(?:本个?月|这个?月)?\s*月\s*初/);
+    if (mMonthStart) {
+      const d = new Date(now.getFullYear(), now.getMonth(), 1);
+      anchor = {
+        ts: at9(d), label: '月初', stripText: mMonthStart[0],
+        past: d.getTime() < todayStart.getTime(),
+      };
+    }
+  }
+
+  // 9) N 个月后 / N 个星期后 / N 天后
+  if (!anchor) {
+    const mAfterMonth = text.match(/([零〇一二三四五六七八九十两\d]{1,3})\s*个月[之以]?后/);
+    if (mAfterMonth) {
+      const n = cn2num(mAfterMonth[1]);
+      const d = buildMonthDay(now, n, now.getDate());
+      if (d) anchor = { ts: at9(d), label: n + '个月后', stripText: mAfterMonth[0] };
+    }
+  }
+  if (!anchor) {
+    const mAfterWeek = text.match(/([零〇一二三四五六七八九十两\d]{1,3})\s*个?(?:星期|周)[之以]?后/);
+    if (mAfterWeek) {
+      const n = cn2num(mAfterWeek[1]);
+      if (n >= 1 && n <= 52) {
+        const d = new Date(now.getTime() + n * 7 * day);
+        anchor = { ts: at9(d), label: n + '周后', stripText: mAfterWeek[0] };
+      }
+    }
+  }
+  if (!anchor) {
+    const mAfterDay = text.match(/([零〇一二三四五六七八九十两\d]{1,3})\s*天[之以]?后/);
+    if (mAfterDay) {
+      const n = cn2num(mAfterDay[1]);
+      if (n >= 1 && n <= 366) {
+        const d = new Date(now.getTime() + n * day);
+        anchor = { ts: at9(d), label: n + '天后', stripText: mAfterDay[0] };
+      }
+    }
+  }
+
+  if (anchor) {
+    dateAnchor = anchor.ts;
+    dateLabel = anchor.label;
+    if (anchor.stripText) strip.push(anchor.stripText);
+    if (anchor.past) expired = true;
+  }
+
+  // 时段词（可能与时刻分离，如「晚上……七点半」）
+  let period = '';
+  for (let i = 0; i < RULES.PERIOD_WORDS.length; i++) {
+    if (text.indexOf(RULES.PERIOD_WORDS[i]) !== -1) { period = RULES.PERIOD_WORDS[i]; break; }
+  }
+
+  // 时刻：中文或阿拉伯数字 + 点/冒号 + 分/半/刻；收集全部候选，取最早的一个为主时间。
+  const clockRe = /([零〇一二三四五六七八九十两\d]{1,3})\s*[点:：]\s*([零〇一二三四五六七八九十两\d]{1,3}|半|一刻|三刻)?\s*分?/g;
+  const raws = [];
+  let cm;
+  while ((cm = clockRe.exec(text)) !== null) {
+    raws.push(cm);
+    if (raws.length >= 5) break;
+  }
+
+  const candidates = [];
+  raws.forEach(function (m) {
+    let h = cn2num(m[1]);
+    let min = 0;
+    const tok = m[2];
+    if (tok === '半') min = 30;
+    else if (tok === '一刻') min = 15;
+    else if (tok === '三刻') min = 45;
+    else if (tok) min = cn2num(tok);
+    if (isNaN(min)) min = 0;
+    if (isNaN(h)) return;
+    if ((period === '下午' || period === '晚上' || period === '中午' || period === '傍晚') && h < 12) h += 12;
+    if ((period === '上午' || period === '早上' || period === '凌晨') && h === 12) h = 0;
+    if (h > 23 || min > 59) return;
+    const base = dateAnchor ? new Date(dateAnchor) : new Date(now.getTime());
+    base.setHours(h, min, 0, 0);
+    candidates.push({ ts: base.getTime(), raw: m[0] });
+  });
+
+  if (candidates.length) {
+    const first = candidates[0];
+    dueAt = first.ts;
+    hasClock = true;
+    candidates.forEach(function (c) { strip.push(c.raw); });
+    if (period) strip.push(period);
+    if (!dateAnchor) {
+      dateLabel = '今天';
+      if (dueAt <= now.getTime()) expired = true;
+    }
+    // 其余候选按展示文本回填，供草稿页提示「识别到多个时间」。
+    for (let k = 1; k < candidates.length; k++) {
+      altTimes.push(formatDue(candidates[k].ts, true, dateLabel));
+    }
+  }
+
+  if (!dueAt && dateAnchor) dueAt = dateAnchor;
+
+  return {
+    dueAt: dueAt,
+    text: dueAt ? formatDue(dueAt, hasClock, dateLabel) : '',
+    strip: strip,
+    hasClock: hasClock,
+    expired: expired,
+    altTimes: altTimes,
+  };
+}
+
+// 时段默认钟点：仅用于把只给时段的表达落到合理时刻，不视为已识别具体钟点。
+const HINT_PERIOD_HOUR = { '凌晨': 5, '早上': 8, '上午': 9, '中午': 12, '下午': 14, '傍晚': 18, '晚上': 20 };
+
+/**
+ * 解析模型返回的结构化时间提示（timeHint），由本地计算时间戳。
+ * 设计目的：语义理解交给模型，日期计算留在本地 —— 既覆盖「下周三/下个月十号」这类长尾，
+ * 又不允许模型直接给出时间戳（防幻觉）。任何字段非法即整体拒绝，宁可不出时间也不猜。
+ * @param {object} hint { kind, offset?, weekday?, week?, day?, monthOffset?, days?, weeks?, months?, at?, period? }
+ * @param {Date} now
+ * @returns {object|null} { dueAt, dueText, hasClock, expired, label } 或 null
+ */
+function parseTimeHint(hint, now) {
+  now = now || new Date();
+  // 容错：模型偶尔把 hint 序列化成字符串返回。
+  if (typeof hint === 'string') {
+    try { hint = JSON.parse(hint); } catch (e) { return null; }
+  }
+  if (!hint || typeof hint !== 'object' || Array.isArray(hint)) return null;
+  const kind = String(hint.kind || '').trim();
+  if (!kind || kind === 'none') return null;
+
+  const day = 86400000;
+  const int = function (v, min, max) {
+    if (v === undefined || v === null || v === '') return null;
+    const n = parseInt(v, 10);
+    if (isNaN(n) || n < min || n > max) return null;
+    return n;
+  };
+
+  let date = null;
+  let label = '';
+
+  if (kind === 'day') {
+    const off = int(hint.offset, 0, 366);
+    if (off === null) return null;
+    date = new Date(now.getTime() + off * day);
+    label = ['今天', '明天', '后天', '大后天'][off] || '';
+  } else if (kind === 'weekday') {
+    const wd = int(hint.weekday, 1, 7);
+    const wk = int(hint.week === undefined || hint.week === null ? 0 : hint.week, 0, 1);
+    if (wd === null || wk === null) return null;
+    date = new Date(mondayOf(now).getTime() + (wk * 7 + wd - 1) * day);
+    const names = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    label = (wk === 1 ? '下周' : '') + names[wd - 1].slice(1);
+  } else if (kind === 'month_day') {
+    const dom = int(hint.day, 1, 31);
+    const mo = int(hint.monthOffset === undefined || hint.monthOffset === null ? 0 : hint.monthOffset, 0, 1);
+    if (dom === null || mo === null) return null;
+    date = buildMonthDay(now, mo, dom);
+    if (!date) return null;
+    label = (mo === 1 ? '下月' : '') + dom + '号';
+  } else if (kind === 'month_end') {
+    const mo = int(hint.monthOffset === undefined || hint.monthOffset === null ? 0 : hint.monthOffset, 0, 1);
+    if (mo === null) return null;
+    date = monthEnd(now, mo);
+    label = mo === 1 ? '下月底' : '月底';
+  } else if (kind === 'offset_days') {
+    const n = int(hint.days, 1, 366);
+    if (n === null) return null;
+    date = new Date(now.getTime() + n * day);
+    label = n + '天后';
+  } else if (kind === 'offset_weeks') {
+    const n = int(hint.weeks, 1, 52);
+    if (n === null) return null;
+    date = new Date(now.getTime() + n * 7 * day);
+    label = n + '周后';
+  } else if (kind === 'offset_months') {
+    const n = int(hint.months, 1, 24);
+    if (n === null) return null;
+    date = buildMonthDay(now, n, now.getDate());
+    if (!date) return null;
+    label = n + '个月后';
+  } else {
+    // 未知 kind 一律拒绝，不猜。
+    return null;
+  }
+
+  // 时刻：at 优先（视为明确钟点）；否则用时段默认钟点，但不标记 hasClock（展示只到日期）。
+  let hasClock = false;
+  let hh = 9;
+  let mm = 0;
+  const at = String(hint.at || '').trim();
+  const atMatch = at.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (atMatch) {
+    hh = parseInt(atMatch[1], 10);
+    mm = parseInt(atMatch[2], 10);
+    hasClock = true;
+  } else if (hint.period && HINT_PERIOD_HOUR[hint.period] !== undefined) {
+    hh = HINT_PERIOD_HOUR[hint.period];
+  }
+
+  const out = new Date(date.getTime());
+  out.setHours(hh, mm, 0, 0);
+  const dueAt = out.getTime();
+
+  const startToday = new Date(now.getTime());
+  startToday.setHours(0, 0, 0, 0);
+  const isPastDay = dueAt < startToday.getTime();
+  const isPastClockToday = hasClock && dueAt < now.getTime();
+
+  return {
+    dueAt: dueAt,
+    dueText: formatDue(dueAt, hasClock, label),
+    hasClock: hasClock,
+    expired: isPastDay || isPastClockToday,
+    label: label,
+  };
+}
+
+// 格式化到期展示。hasClock 为假时只显示日期，避免「仅日期却显示 09:00」的误导。
+function formatDue(ts, hasClock, label) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const md = (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  const timePart = hasClock ? ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) : '';
+  const suffix = label ? '（' + label + '）' : '';
+  return md + timePart + suffix;
+}
+
+function parseTrip(text, now) {
+  // 匹配「从A到B的航班/高铁/火车/车次」
+  const fromTo = text.match(/从\s*([^\s，,去回到]{2,12})\s*(?:到|回|去|飞)\s*([^\s，,的航班高铁火车]{2,12})\s*的?\s*(航班|飞机|高铁|火车|车次)/);
+  if (!fromTo) return null;
+  const pt = parseTime(text, now);
+  return {
+    title: fromTo[1] + ' → ' + fromTo[2] + ' ' + fromTo[3],
+    location: fromTo[1] + '出发',
+    dueAt: pt.dueAt,
+    dueText: pt.text,
+    note: '已从一句话自动识别为行程；请核对航班号与时间',
+  };
+}
+
+// 地点识别：三层优先级 —— 显式「地点X」 > 动词+后缀词库 > 动词+名词。
+function matchLocation(text) {
+  const explicit = text.match(/地点\s*([^\s，,。、]{1,20})/);
+  if (explicit) return explicit[1];
+
+  const verbRe = /(去|到|在|从)\s*([^\s，,。、的]{1,12})/g;
+  const strong = [];
+  const weak = [];
+  let v;
+  while ((v = verbRe.exec(text)) !== null) {
+    const full = v[1] + v[2];
+    // 状态短语（在家/在路上/在这）不是地址，直接跳过。
+    if (startsWithAny(full, RULES.LOC_BLOCK)) continue;
+    if (startsWithAny(v[2], RULES.LOC_BLOCK)) continue;
+    let name = v[2].replace(TRAIL_VERBS, '');
+    if (!name) continue;
+    if (name.length === 1 && name !== '家') continue;
+    if (name.length > 10) name = name.slice(0, 10);
+    if (hasLocSuffix(name)) strong.push(name);
+    else weak.push(name);
+  }
+  return strong[0] || weak[0] || '';
+}
+
+function startsWithAny(str, list) {
+  for (let i = 0; i < list.length; i++) {
+    if (str.indexOf(list[i]) === 0) return true;
+  }
+  return false;
+}
+
+function hasLocSuffix(name) {
+  for (let i = 0; i < RULES.LOC_SUFFIX.length; i++) {
+    const s = RULES.LOC_SUFFIX[i];
+    if (name.length >= s.length && name.slice(-s.length) === s) return true;
+  }
+  return false;
+}
+
+// 标题清洗：剥离时间表达、地点前缀、显式指派前缀，保留动作主体。
+function cleanTitle(normalized, strip, members) {
+  let t = normalized;
+  t = t.replace(/地点\s*[^\s，,。]+/, '');
+  (strip || []).filter(Boolean)
+    .slice()
+    .sort(function (a, b) { return b.length - a.length; })
+    .forEach(function (s) { t = t.split(s).join(' '); });
+
+  const names = (members || DEFAULT_MEMBERS).reduce(function (arr, m) {
+    return arr.concat([m.name]).concat(m.aliases || []);
+  }, []);
+  names.forEach(function (n) {
+    if (!n) return;
+    t = t.split('让' + n).join(' ').split('叫' + n).join(' ').split('由' + n).join(' ');
+  });
+
+  t = t.replace(/[，,。]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (t.length > 22) t = t.slice(0, 22).trim();
+  return t || normalized.slice(0, 22);
+}
+
+// 负责人识别：显式指派优先，其次第一人称动作兜底到「我」。
+function matchAssignee(normalized, members, me) {
+  const list = members || DEFAULT_MEMBERS;
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    const candidates = [m.name].concat(m.aliases || []);
+    for (let j = 0; j < candidates.length; j++) {
+      const n = candidates[j];
+      if (!n) continue;
+      if (normalized.indexOf('让' + n) !== -1 || normalized.indexOf('叫' + n) !== -1 ||
+          normalized.indexOf('给' + n) !== -1 || normalized.indexOf('由' + n) !== -1 ||
+          normalized.indexOf(n + '接') !== -1 || normalized.indexOf(n + '去') !== -1) {
+        return m.name;
+      }
+    }
+  }
+  if (me && /(需要|得|要)(去)?接|我(去|来)?接/.test(normalized)) return me.name;
+  return '';
+}
+
+function pad(v) { return v < 10 ? '0' + v : String(v); }
+
+module.exports = {
+  parseText,
+  parseTime,
+  parseTimeHint,
+  formatDue,
+  cn2num,
+  detectNegation,
+  matchVagueTime,
+  scoreConfidence,
+};

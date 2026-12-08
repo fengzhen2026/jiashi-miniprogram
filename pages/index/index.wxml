@@ -1,0 +1,114 @@
+<view class="page">
+  <!-- 演示模式常驻横幅：边界可见、随时可退 -->
+  <view wx:if="{{demoMode}}" class="demo-banner">
+    <text class="demo-banner-text">演示中 · 这里都是示例数据，不会保留</text>
+    <text class="demo-banner-action" bindtap="exitDemo">退出演示 ›</text>
+  </view>
+
+  <view class="hero">
+    <view class="hero-top">
+      <text class="hero-eyebrow">家序 · 今日</text>
+      <!-- 日期胶囊：轻点选择所在城市；关闭天气在「我的 › 首页显示」，避免与 picker 手势冲突 -->
+      <picker mode="region" value="{{cityArr}}" bindchange="onCityChange">
+        <view class="date-chip {{hasCity ? '' : 'date-chip-empty'}}">
+          <text class="date-chip-text">{{chipText}}</text>
+        </view>
+      </picker>
+    </view>
+    <text class="hero-title">{{heroTitle}}</text>
+    <text class="hero-sub">说过的事有人接，重要的人记得住，过去的找得回。</text>
+  </view>
+
+  <!-- 一句话收集入口 -->
+  <view class="collect-entry" bindtap="goCollect">
+    <view class="collect-icon">＋</view>
+    <view class="collect-text-wrap">
+      <text class="collect-title">说一句，记下一件事</text>
+      <text class="collect-hint">试试：「明天下午3点从北京回广州的航班」</text>
+    </view>
+    <view class="collect-arrow">›</view>
+  </view>
+
+  <!-- 概览：空态隐藏，避免出现 0/0/0/0 -->
+  <view wx:if="{{viewState === 'ready' && recent.length > 0}}" class="stat-row">
+    <view class="stat-box">
+      <text class="stat-num">{{todoCount + waitCount + followCount}}</text>
+      <text class="stat-label">进行中</text>
+    </view>
+    <view class="stat-box">
+      <text class="stat-num green">{{doneCount}}</text>
+      <text class="stat-label">已完成</text>
+    </view>
+    <view class="stat-box">
+      <text class="stat-num amber">{{unclosedCount}}</text>
+      <text class="stat-label">待接下</text>
+    </view>
+    <view class="stat-box">
+      <text class="stat-num purple">{{memberCount}}</text>
+      <text class="stat-label">家人</text>
+    </view>
+  </view>
+
+  <!-- 今日待办 -->
+  <view class="section-head">
+    <text class="section-title">最近事务</text>
+    <text wx:if="{{recent.length > 0}}" class="section-more" bindtap="goFollowup">查看全部 ›</text>
+  </view>
+
+  <view wx:if="{{viewState === 'loading'}}" class="state-card">
+    <view class="spinner"></view>
+    <text class="state-title">正在加载</text>
+  </view>
+  <view wx:elif="{{viewState === 'error'}}" class="state-card">
+    <text class="state-icon">!</text>
+    <text class="state-title">加载失败</text>
+    <button class="ghost-button" bindtap="loadAll">重新加载</button>
+  </view>
+  <block wx:else>
+    <!-- 引导卡：首启 / 退出演示后的空首页；第一条真实事务创建后自动收起 -->
+    <view wx:if="{{showGuide && recent.length === 0}}" class="guide-card">
+      <text class="guide-kicker">从这里开始</text>
+      <text class="guide-title">用一句话，记下家里第一件待办</text>
+      <text class="guide-desc">不用填表：写一句「谁、什么时候、做什么」，家序会帮你拆好负责人、时间和可见范围。数据只对你和家人可见。</text>
+      <view class="guide-primary" bindtap="goCollect">说一句，记下一件事 ›</view>
+      <view class="starter-wrap">
+        <text class="starter-label">不知道写什么？点一句试试（不会保存）</text>
+        <view class="starter-list">
+          <view wx:for="{{starters}}" wx:key="*this" class="starter-chip" bindtap="useStarter" data-text="{{item}}">{{item}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:elif="{{recent.length === 0}}" class="state-card">
+      <text class="state-icon">○</text>
+      <text class="state-title">还没有事务</text>
+      <text class="state-desc">点上方入口，用一句话记下第一件事。</text>
+      <view class="starter-list">
+        <view wx:for="{{starters}}" wx:key="*this" class="starter-chip" bindtap="useStarter" data-text="{{item}}">{{item}}</view>
+      </view>
+    </view>
+
+    <view wx:for="{{recent}}" wx:key="id" class="task-card" bindtap="goDetail" data-id="{{item.id}}">
+      <view class="task-top">
+        <text class="tag {{item.viewClass}}">{{item.viewLabel}}</text>
+        <text wx:if="{{item.demo}}" class="demo-tag">示例</text>
+        <text class="task-assignee">{{item.assignee}}</text>
+      </view>
+      <text class="task-title">{{item.title}}</text>
+      <view class="task-meta">
+        <text wx:if="{{item.relLabel}}" class="task-rel {{item.overdue ? 'task-rel-overdue' : ''}}">{{item.relLabel}}</text>
+        <text wx:if="{{item.dueText}}" class="task-due {{item.overdue ? 'task-overdue' : ''}}">{{item.dueText}}</text>
+        <text wx:if="{{item.location}}" class="task-loc">{{item.location}}</text>
+      </view>
+    </view>
+  </block>
+
+  <!-- 周报入口：空态隐藏，避免生成「完成 0 件」的空白分享卡 -->
+  <view wx:if="{{viewState === 'ready' && recent.length > 0}}" class="report-banner" bindtap="goReport">
+    <view>
+      <text class="report-title">本周家庭周报</text>
+      <text class="report-sub">已完成、未闭环、下周风险，一键生成分享卡</text>
+    </view>
+    <text class="report-arrow">›</text>
+  </view>
+</view>

@@ -1,0 +1,73 @@
+.profile-card {
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  border: 1rpx solid #e8ecf4;
+  border-radius: 22rpx;
+  padding: 30rpx;
+  margin-bottom: 24rpx;
+}
+.profile-avatar {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 50%;
+  background: #3157d5;
+  color: #fff;
+  font-size: 40rpx;
+  font-weight: 700;
+  text-align: center;
+  line-height: 96rpx;
+  margin-right: 24rpx;
+}
+/* 头像选择按钮：重置 button 默认样式，与卡片内头像同尺寸 */
+.profile-avatar-btn {
+  width: 96rpx;
+  height: 96rpx;
+  padding: 0;
+  margin: 0 24rpx 0 0;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  overflow: hidden;
+  line-height: 1;
+  flex: none;
+}
+.profile-avatar-btn::after { border: none; }
+.profile-avatar-btn .profile-avatar { margin-right: 0; }
+.profile-avatar-img { width: 96rpx; height: 96rpx; border-radius: 50%; display: block; }
+.profile-info { display: flex; flex-direction: column; }
+.profile-name { font-size: 32rpx; font-weight: 800; }
+.profile-sub { font-size: 23rpx; color: #8a93a5; margin-top: 8rpx; }
+
+.menu-group {
+  background: #ffffff;
+  border: 1rpx solid #e8ecf4;
+  border-radius: 22rpx;
+  padding: 10rpx 28rpx;
+  margin-bottom: 24rpx;
+}
+.group-title {
+  display: block;
+  font-size: 22rpx;
+  color: #98a2b3;
+  font-weight: 700;
+  padding: 20rpx 0 8rpx;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid #f0f1f5;
+}
+.menu-item:last-child { border-bottom: 0; }
+.menu-icon { width: 56rpx; font-size: 30rpx; }
+.menu-text { flex: 1; font-size: 28rpx; color: #172033; }
+.menu-value { font-size: 26rpx; color: #98a2b3; }
+.menu-value.green { color: #137a54; font-weight: 700; }
+
+.version-note {
+  text-align: center;
+  font-size: 22rpx;
+  color: #98a2b3;
+  margin-top: 8rpx;
+}

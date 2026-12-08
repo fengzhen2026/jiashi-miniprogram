@@ -1,0 +1,49 @@
+<view class="page">
+  <view class="hero">
+    <text class="hero-eyebrow">跟进</text>
+    <text class="hero-title">每件事都有下一步</text>
+    <text class="hero-sub">待我处理、等对方、需跟进——不让事情忘在某个角落。</text>
+  </view>
+
+  <view class="tabs">
+    <text wx:for="{{tabs}}" wx:key="key" class="tab {{item.key === activeTab ? 'active' : ''}}" bindtap="switchTab" data-key="{{item.key}}">{{item.label}} {{item.count}}</text>
+  </view>
+
+  <view wx:if="{{viewState === 'loading'}}" class="state-card">
+    <view class="spinner"></view>
+    <text class="state-title">正在加载</text>
+  </view>
+  <view wx:elif="{{viewState === 'error'}}" class="state-card">
+    <text class="state-icon">!</text>
+    <text class="state-title">加载失败</text>
+    <button class="ghost-button" bindtap="load">重新加载</button>
+  </view>
+  <view wx:elif="{{groups.length === 0}}" class="state-card">
+    <text class="state-icon">○</text>
+    <text class="state-title">这一类还没有事务</text>
+    <text class="state-desc">用一句话记下的事，会按负责人和进度自动分到这里。</text>
+    <button class="ghost-button" bindtap="goCollect">去记一件</button>
+  </view>
+  <view wx:else>
+    <block wx:for="{{groups}}" wx:key="key" wx:for-item="group">
+      <view class="group-head">
+        <text class="group-title">{{group.label}}</text>
+        <text class="group-count">{{group.items.length}}</text>
+      </view>
+      <view wx:for="{{group.items}}" wx:key="id" wx:for-item="item" class="task-card" bindtap="goDetail" data-id="{{item.id}}">
+        <view class="task-top">
+          <text class="tag {{item.stateClass}}">{{item.stateLabel}}</text>
+          <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
+          <text class="task-assignee">{{item.assignee}}</text>
+        </view>
+        <text class="task-title">{{item.title}}</text>
+        <view class="task-meta">
+          <text wx:if="{{item.relLabel}}" class="task-rel {{item.overdue ? 'task-rel-overdue' : ''}}">{{item.relLabel}}</text>
+          <text wx:if="{{item.dueText}}" class="task-due {{item.overdue ? 'task-overdue' : ''}}">{{item.dueText}}</text>
+          <text wx:if="{{item.location}}" class="task-loc">{{item.location}}</text>
+          <text wx:if="{{item.repeat}}" class="task-repeat">{{item.repeat}}</text>
+        </view>
+      </view>
+    </block>
+  </view>
+</view>

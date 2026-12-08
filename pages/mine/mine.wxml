@@ -1,0 +1,95 @@
+<view class="page">
+  <view class="profile-card">
+    <button class="profile-avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" bindlongpress="onClearAvatar">
+      <image wx:if="{{avatarUrl}}" class="profile-avatar-img" src="{{avatarUrl}}" mode="aspectFill" binderror="onSelfAvatarError"></image>
+      <view wx:else class="profile-avatar">{{avatarText}}</view>
+    </button>
+    <view class="profile-info">
+      <text class="profile-name">{{profileName}}</text>
+      <text class="profile-sub">{{profileSub}}</text>
+    </view>
+  </view>
+
+  <view class="menu-group">
+    <text class="group-title">我在这个家的身份</text>
+    <view class="menu-item" bindtap="editMyName">
+      <text class="menu-icon">👤</text>
+      <text class="menu-text">家人怎么称呼我</text>
+      <text class="menu-value">{{meName || '未设置'}} ›</text>
+    </view>
+    <view class="menu-item" bindtap="showIdentity">
+      <text class="menu-icon">🪪</text>
+      <text class="menu-text">身份说明</text>
+      <text class="menu-value">›</text>
+    </view>
+  </view>
+
+  <view class="menu-group">
+    <text class="group-title">首页显示</text>
+    <picker mode="region" value="{{cityArr}}" bindchange="onCityChange">
+      <view class="menu-item">
+        <text class="menu-icon">📍</text>
+        <text class="menu-text">所在城市（用于天气）</text>
+        <text class="menu-value">{{cityName || '未设置'}} ›</text>
+      </view>
+    </picker>
+    <view wx:if="{{cityName}}" class="menu-item" bindtap="clearCity">
+      <text class="menu-icon">☁</text>
+      <text class="menu-text">首页不显示天气</text>
+      <text class="menu-value">›</text>
+    </view>
+  </view>
+
+  <view class="menu-group">
+    <text class="group-title">隐私与安全</text>
+    <view class="menu-item" bindtap="toggleLock">
+      <text class="menu-icon">🔒</text>
+      <text class="menu-text">应用锁（切换自动上锁）</text>
+      <text class="menu-value {{appLock ? 'green' : ''}}">{{appLock ? '已开启' : '未开启'}}</text>
+    </view>
+    <view class="menu-item" bindtap="showPrivacy">
+      <text class="menu-icon">🛡</text>
+      <text class="menu-text">隐私说明</text>
+      <text class="menu-value">›</text>
+    </view>
+  </view>
+
+  <view class="menu-group">
+    <text class="group-title">数据</text>
+    <view class="menu-item" bindtap="exportData">
+      <text class="menu-icon">📤</text>
+      <text class="menu-text">导出全部数据</text>
+      <text class="menu-value">›</text>
+    </view>
+    <view class="menu-item" bindtap="showRecycle">
+      <text class="menu-icon">🗑</text>
+      <text class="menu-text">回收站（30 天可恢复）</text>
+      <text class="menu-value">›</text>
+    </view>
+    <view class="menu-item" bindtap="resetDemo">
+      <text class="menu-icon">↺</text>
+      <text class="menu-text">{{resetLabel}}</text>
+      <text class="menu-value">›</text>
+    </view>
+  </view>
+
+  <view class="menu-group">
+    <text class="group-title">新手引导</text>
+    <view class="menu-item" bindtap="replayGuide">
+      <text class="menu-icon">◎</text>
+      <text class="menu-text">再看一次新手引导</text>
+      <text class="menu-value">›</text>
+    </view>
+  </view>
+
+  <view class="menu-group">
+    <text class="group-title">订阅</text>
+    <view class="menu-item" bindtap="showPro">
+      <text class="menu-icon">✦</text>
+      <text class="menu-text">家庭版 ¥168/年</text>
+      <text class="menu-value tag-purple">了解</text>
+    </view>
+  </view>
+
+  <view class="version-note">{{versionNote}}</view>
+</view>

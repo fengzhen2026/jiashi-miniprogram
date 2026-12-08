@@ -1,0 +1,688 @@
+// 家序 · 云端数据层
+// 与 utils/store.js 保持相同的调用签名，页面层切换只需替换 require 路径。
+// 所有用户数据读写都经过 Auth gate；owner_id 由数据库 DEFAULT auth.uid() 填充，前端不传。
+
+const { cloud } = require('./cloud');
+const localStore = require('./local-store');
+const avatar = require('./avatar');
+const avatarCache = require('./avatar-cache');
+
+const FAMILY_KEY = 'jiashi_family_ctx_v1';
+const ERR = {
+  NO_SESSION: { code: 'NO_SESSION', message: '请先登录后再使用' },
+  NO_FAMILY: { code: 'NO_FAMILY', message: '请先创建或加入家庭' },
+  INVALID_ID: { code: 'INVALID_ID', message: '缺少记录 id' },
+  NOT_FOUND: { code: 'NOT_FOUND_OR_FORBIDDEN', message: '没有保存成功，这条记录可能已被删除或无权修改' },
+  INVALID_PAYLOAD: { code: 'INVALID_PAYLOAD', message: '没有可提交的字段' },
+};
+
+// 成员底色板：按加入顺序分配，保证每个成员可区分；头像上线后透传 avatar_url。
+const MEMBER_COLORS = ['#3157d5', '#137a54', '#6941c6', '#b45309', '#0e7490', '#be123c'];
+
+function fail(msg) {
+  return { data: null, error: { code: 'CLIENT_EXCEPTION', message: (msg && msg.message) || String(msg) } };
+}
+function safe(promise) {
+  return promise.then(function (r) { return r; }).catch(function (e) { return fail(e); });
+}
+
+function normalizeTitle(v) {
+  return String(v || '').trim().replace(/\s+/g, ' ');
+}
+
+// ---------- 会话与家庭上下文 ----------
+function getSession() {
+  return cloud.auth.getSession().then(function (r) {
+    return r && !r.error && r.data ? r.data : null;
+  });
+}
+
+function requireIdentity() {
+  return getSession().then(function (session) {
+    if (!session) return { session: null, error: ERR.NO_SESSION };
+    const ctx = getFamilyContext();
+    if (!ctx || !ctx.familyId) return { session: session, error: ERR.NO_FAMILY };
+    return { session: session, familyId: ctx.familyId, error: null };
+  });
+}
+
+function getFamilyContext() {
+  try {
+    const v = wx.getStorageSync(FAMILY_KEY);
+    return v && typeof v === 'object' ? v : null;
+  } catch (e) {
+    return null;
+  }
+}
+function setFamilyContext(ctx) {
+  try { wx.setStorageSync(FAMILY_KEY, ctx); } catch (e) {}
+}
+function clearFamilyContext() {
+  try { wx.removeStorageSync(FAMILY_KEY); } catch (e) {}
+}
+
+// 创建家庭：RPC 内部同时建成员记录；display 是创建者在本家庭的称呼
+function createFamily(name, inviteCode, display) {
+  const who = normalizeTitle(display) || '管理员';
+  return safe(cloud.database.rpc('create_family', {
+    family_name: name,
+    family_invite_code: inviteCode,
+    display: who,
+  }).then(function (r) {
+    if (r.error) return { data: null, error: r.error };
+    return getSession().then(function (session) {
+      const ctx = {
+        familyId: r.data,
+        inviteCode: inviteCode,
+        familyName: name,
+        meId: session ? session.user.id : '',
+        meName: who,
+      };
+      setFamilyContext(ctx);
+      return { data: ctx, error: null };
+    });
+  }));
+}
+
+// 用邀请码加入家庭
+function joinFamily(inviteCode, displayName) {
+  return safe(cloud.database.rpc('join_family', {
+    invite: inviteCode,
+    display: displayName || '家人',
+  }).then(function (r) {
+    if (r.error) return { data: null, error: r.error };
+    return getSession().then(function (session) {
+      const ctx = {
+        familyId: r.data,
+        inviteCode: inviteCode,
+        familyName: '我们的家',
+        meId: session ? session.user.id : '',
+        meName: session && session.user.name ? session.user.name : (displayName || '家人'),
+      };
+      setFamilyContext(ctx);
+      return { data: ctx, error: null };
+    });
+  }));
+}
+
+// 冷启动时从云端恢复家庭上下文（换设备/清缓存后）
+function restoreFamily() {
+  return getSession().then(function (session) {
+    if (!session) return { data: null, error: ERR.NO_SESSION };
+    const uid = session.user.id;
+    return safe(cloud.database.from('family_members')
+      .select('family_id')
+      .eq('owner_id', uid)
+      .limit(1)
+      .then(function (r) {
+        if (r.error) return { data: null, error: r.error };
+        if (!r.data || !r.data.length) return { data: null, error: ERR.NO_FAMILY };
+        const ctx = getFamilyContext() || {};
+        ctx.familyId = r.data[0].family_id;
+        ctx.meId = uid;
+        ctx.meName = session.user.name ? session.user.name : (ctx.meName || '我');
+        setFamilyContext(ctx);
+        return { data: ctx, error: null };
+      }));
+  });
+}
+
+// ---------- 行映射 ----------
+// 视图分组按「当前登录用户」动态计算，不依赖存储字段：
+// 同一件事务对妈妈是「等他人」，对爷爷是「待我处理」，一个字段装不下两种视角。
+// 存储里的 view_type 仅保留 follow_up 这种人工标记，其余一律重算。
+function viewerViewType(row, meId) {
+  if (row.state === 'done') return 'done';
+  if (row.view_type === 'follow_up') return 'follow_up';
+  const assigneeId = row.assignee_id || '';
+  if (!assigneeId) return 'todo'; // 无人接：任何人可接，归入我的待办
+  return assigneeId === meId ? 'todo' : 'wait_other';
+}
+
+function rowToTask(row) {
+  const ctx = getFamilyContext() || {};
+  const meId = ctx.meId || '';
+  const assigneeId = row.assignee_id || '';
+  return {
+    id: String(row.id),
+    title: row.title || '',
+    note: row.note || '',
+    location: row.location || '',
+    assignee: row.assignee_name || '',
+    assigneeId: assigneeId,
+    isMine: !!assigneeId && assigneeId === meId,
+    isCreator: (row.owner_id || '') === meId,
+    visibility: row.visibility || 'core_family',
+    viewType: viewerViewType(row, meId),
+    state: row.state || 'pending',
+    dueAt: row.due_at || 0,
+    repeat: row.repeat_rule || '',
+    rawText: row.raw_text || '',
+    logs: Array.isArray(row.logs) ? row.logs : [],
+    ownerId: row.owner_id || '',
+    ownerName: row.owner_name || '',
+    createdAt: row.created_at ? Date.parse(row.created_at) : 0,
+    updatedAt: row.updated_at ? Date.parse(row.updated_at) : 0,
+  };
+}
+function taskToRow(payload, ctx) {
+  // 微信会话里没有显示名，创建者名取家庭上下文里的本地显示名（加入家庭时填写）。
+  const fctx = getFamilyContext() || {};
+  const row = {
+    title: payload.title,
+    note: payload.note || '',
+    location: payload.location || '',
+    assignee_name: payload.assignee || '',
+    assignee_id: payload.assigneeId || '',
+    visibility: payload.visibility || 'core_family',
+    // 仅保留 follow_up 这一人工标记，其余分组由 rowToTask 按查看者重算。
+    view_type: payload.viewType === 'follow_up' ? 'follow_up' : 'todo',
+    state: payload.state || 'pending',
+    due_at: payload.dueAt || 0,
+    repeat_rule: payload.repeat || '',
+    raw_text: payload.rawText || '',
+    owner_name: fctx.meName || (ctx && ctx.meName) || null,
+    logs: [],
+  };
+  return row;
+}
+
+// ---------- 相似匹配（从当前家庭的事务里查） ----------
+function findSimilar(title, dueAt) {
+  const target = normalizeTitle(title);
+  if (!target) return Promise.resolve([]);
+  const ctx = getFamilyContext();
+  if (!ctx || !ctx.familyId) return Promise.resolve([]);
+  const windowMs = 2 * 86400000;
+  return safe(cloud.database.from('tasks')
+    .select('*')
+    .eq('family_id', ctx.familyId)
+    .neq('state', 'done')
+    .then(function (r) {
+      if (r.error || !r.data) return [];
+      return r.data.filter(function (row) {
+        const t2 = normalizeTitle(row.title);
+        const same = t2 === target;
+        const contained = target.length >= 2 && t2.length >= 2 &&
+          (t2.indexOf(target) !== -1 || target.indexOf(t2) !== -1);
+        if (!same && !contained) return false;
+        if (row.due_at && dueAt && Math.abs(row.due_at - dueAt) > windowMs) return false;
+        return true;
+      }).map(rowToTask);
+    }));
+}
+
+// ---------- 家庭上下文辅助 ----------
+// 负责人只拿到名字时，反查该名字对应的真实成员 uid；查不到返回空串（表示「家庭外的人」）。
+function findMemberByName(name) {
+  const ctx = getFamilyContext();
+  const target = normalizeTitle(name);
+  if (!ctx || !ctx.familyId || !target) return Promise.resolve('');
+  return safe(cloud.database.from('family_members')
+    .select('owner_id, display_name')
+    .eq('family_id', ctx.familyId)
+    .then(function (r) {
+      if (r.error || !r.data) return '';
+      const hit = r.data.filter(function (m) {
+        return normalizeTitle(m.display_name) === target;
+      })[0];
+      return hit ? hit.owner_id : '';
+    }));
+}
+
+// 从事务里沉淀长期记忆：地点直接落库，人物用「接/送/陪/带 + 人名」的模式抽取。
+// 只做新增去重，不改他人记录（memories 的 update 策略限定创建者）。
+function learnFromPayload(payload) {
+  const ctx = getFamilyContext();
+  if (!ctx || !ctx.familyId) return Promise.resolve(null);
+  const items = [];
+  const place = normalizeTitle(payload.location);
+  if (place) items.push({ kind: 'place', name: place, detail: '事务地点' });
+  const title = normalizeTitle(payload.title);
+  const m = /(?:接|送|陪|带)([\u4e00-\u9fa5]{2,4}?)(?:放学|上学|下课|回家|去|到|，|,|$)/.exec(title || '');
+  if (m && m[1]) items.push({ kind: 'person', name: m[1], detail: '事务相关' });
+  if (!items.length) return Promise.resolve(null);
+  return safe(cloud.database.from('memories')
+    .select('name, kind')
+    .eq('family_id', ctx.familyId)
+    .then(function (r) {
+      const known = (r && !r.error && r.data ? r.data : []).map(function (x) {
+        return x.kind + '|' + normalizeTitle(x.name);
+      });
+      const fresh = items.filter(function (it) {
+        return known.indexOf(it.kind + '|' + it.name) === -1;
+      });
+      if (!fresh.length) return null;
+      return cloud.database.from('memories').insert(fresh.map(function (it) {
+        return {
+          family_id: ctx.familyId,
+          kind: it.kind,
+          name: it.name,
+          detail: it.detail,
+          refs: 1,
+        };
+      }));
+    }));
+}
+
+// ---------- 事务 store ----------
+function createTaskStore() {
+  return {
+    list() {
+      return requireIdentity().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        return safe(cloud.database.from('tasks')
+          .select('*')
+          .eq('family_id', ctx.familyId)
+          .order('created_at', { ascending: false })
+          .then(function (r) {
+            if (r.error) return { data: null, error: r.error };
+            return { data: (r.data || []).map(rowToTask), error: null };
+          }));
+      });
+    },
+
+    create(payload) {
+      return requireIdentity().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        if (!payload || !normalizeTitle(payload.title)) {
+          return { data: null, error: ERR.INVALID_PAYLOAD };
+        }
+        const title = normalizeTitle(payload.title);
+        const check = function () {
+          if (payload.force) return Promise.resolve(null);
+          return findSimilar(title, payload.dueAt || 0).then(function (matches) {
+            return matches.length ? { conflict: true, existing: matches[0] } : null;
+          });
+        };
+        return check().then(function (c) {
+          if (c && c.conflict) {
+            return { data: { conflict: true, existing: c.existing }, error: null };
+          }
+          // 负责人只有名字时反查真实成员 uid，避免身份只靠字符串绑定。
+          const resolve = (payload.assignee && !payload.assigneeId)
+            ? findMemberByName(payload.assignee)
+            : Promise.resolve(payload.assigneeId || '');
+          return resolve.then(function (assigneeId) {
+            const merged = Object.assign({}, payload, { title: title, assigneeId: assigneeId });
+            const row = taskToRow(merged, ctx);
+            row.family_id = ctx.familyId;
+            return safe(cloud.database.from('tasks').insert(row).select().then(function (r) {
+              if (r.error) return { data: null, error: r.error };
+              const created = Array.isArray(r.data) ? r.data[0] : null;
+              if (!created) return { data: null, error: ERR.NOT_FOUND };
+              learnFromPayload(merged);
+              return { data: rowToTask(created), error: null };
+            }));
+          });
+        });
+      });
+    },
+
+    update(id, patch) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return requireIdentity().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        const row = {};
+        if (patch.title !== undefined) row.title = patch.title;
+        if (patch.note !== undefined) row.note = patch.note;
+        if (patch.location !== undefined) row.location = patch.location;
+        if (patch.assignee !== undefined) row.assignee_name = patch.assignee;
+        if (patch.assigneeId !== undefined) row.assignee_id = patch.assigneeId;
+        if (patch.visibility !== undefined) row.visibility = patch.visibility;
+        if (patch.viewType !== undefined) row.view_type = patch.viewType;
+        if (patch.state !== undefined) row.state = patch.state;
+        if (patch.dueAt !== undefined) row.due_at = patch.dueAt;
+        if (patch.repeat !== undefined) row.repeat_rule = patch.repeat;
+        if (patch.logs !== undefined) row.logs = patch.logs;
+        row.updated_at = new Date().toISOString();
+        return safe(cloud.database.from('tasks').update(row)
+          .eq('id', Number(id))
+          .eq('family_id', ctx.familyId)
+          .select()
+          .then(function (r) {
+            if (r.error) return { data: null, error: r.error };
+            const affected = Array.isArray(r.data) ? r.data : [];
+            if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+            return { data: rowToTask(affected[0]), error: null };
+          }));
+      });
+    },
+
+    remove(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return requireIdentity().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        return safe(cloud.database.from('tasks').delete()
+          .eq('id', Number(id))
+          .eq('family_id', ctx.familyId)
+          .select()
+          .then(function (r) {
+            if (r.error) return { data: null, error: r.error };
+            const removed = Array.isArray(r.data) ? r.data : [];
+            if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
+            return { data: { removed: removed.length }, error: null };
+          }));
+      });
+    },
+
+    addLog(id, text, type, actorId) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return requireIdentity().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        return safe(cloud.database.from('tasks').select('logs').eq('id', Number(id)).single()
+          .then(function (r) {
+            if (r.error) return { data: null, error: r.error };
+            if (!r.data) return { data: null, error: ERR.NOT_FOUND };
+            const logs = Array.isArray(r.data.logs) ? r.data.logs.slice() : [];
+            const now = Date.now();
+            const last = logs[logs.length - 1];
+            // 幂等：同一文案 3 秒内重复写入视为重复提交。
+            const dup = last && last.text === text && now - (last.at || 0) < 3000;
+            // 同类合并：同一 type 60 秒内连续写入视为同一次操作，覆盖上一条。
+            const merge = !dup && !!type && last && last.type === type && now - (last.at || 0) < 60000;
+            if (dup) {
+              // 重复提交，不写入
+            } else if (merge) {
+              logs[logs.length - 1] = {
+                id: last.id || (String(now) + '-' + String(Math.floor(Math.random() * 10000))),
+                text: text,
+                at: now,
+                type: type,
+                actorId: actorId || last.actorId || '',
+              };
+            } else {
+              logs.push({
+                id: String(now) + '-' + String(Math.floor(Math.random() * 10000)),
+                text: text,
+                at: now,
+                type: type || '',
+                actorId: actorId || '',
+              });
+            }
+            return safe(cloud.database.from('tasks').update({ logs: logs, updated_at: new Date().toISOString() })
+              .eq('id', Number(id)).eq('family_id', ctx.familyId).select()
+              .then(function (u) {
+                if (u.error) return { data: null, error: u.error };
+                const affected = Array.isArray(u.data) ? u.data : [];
+                if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+                return { data: rowToTask(affected[0]), error: null };
+              }));
+          }));
+      });
+    },
+  };
+}
+
+// 修改我在本家庭的称呼。RLS 的 members_update 策略限定 owner_id = auth.uid()，
+// 因此只能改自己那一条，改不到别人。
+function updateMyName(name) {
+  const who = normalizeTitle(name);
+  if (!who) return Promise.resolve({ data: null, error: ERR.INVALID_PAYLOAD });
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    const uid = ctx.session.user.id;
+    return safe(cloud.database.from('family_members')
+      .update({ display_name: who })
+      .eq('family_id', ctx.familyId)
+      .eq('owner_id', uid)
+      .select()
+      .then(function (r) {
+        if (r.error) return { data: null, error: r.error };
+        if (!Array.isArray(r.data) || !r.data.length) return { data: null, error: ERR.NOT_FOUND };
+        const c = getFamilyContext() || {};
+        c.meName = who;
+        setFamilyContext(c);
+        return { data: { meName: who }, error: null };
+      }));
+  });
+}
+
+// ---------- 头像 ----------
+// 主存储：family_members.avatar_key 存对象 key（shared/<uid>/avatars/*.jpg）。
+// 历史/兜底：family_members.avatar_url 存 base64 data URI。
+// 读时优先 key（签名 URL），没有 key 才用 base64 —— 两条都兼容，不写迁移脚本。
+
+// 更新我的头像（base64 data URI 或空串=清除）。仅兜底通道使用。
+// RLS members_update 限定 owner_id = auth.uid()，因此只能改自己这一条。
+function updateMyAvatar(dataUrl) {
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    const value = dataUrl || null;
+    return safe(cloud.database.from('family_members')
+      .update({ avatar_url: value })
+      .eq('family_id', ctx.familyId)
+      .eq('owner_id', ctx.session.user.id)
+      .select()
+      .then(function (r) {
+        if (r.error) return { data: null, error: r.error };
+        if (!Array.isArray(r.data) || !r.data.length) return { data: null, error: ERR.NOT_FOUND };
+        return { data: { avatarUrl: value || '', avatarKey: '' }, error: null };
+      }));
+  });
+}
+
+// 写 avatar_key 并清掉 base64，保证「当前头像」只有一个来源。
+function commitAvatarKey(key, ctx) {
+  return safe(cloud.database.from('family_members')
+    .update({ avatar_key: key, avatar_url: null })
+    .eq('family_id', ctx.familyId)
+    .eq('owner_id', ctx.session.user.id)
+    .select()
+    .then(function (r) {
+      if (r.error) return { data: null, error: r.error };
+      if (!Array.isArray(r.data) || !r.data.length) return { data: null, error: ERR.NOT_FOUND };
+      return { data: { avatarKey: key, avatarUrl: '' }, error: null };
+    }));
+}
+
+function readMyAvatar(ctx) {
+  return safe(cloud.database.from('family_members')
+    .select('avatar_key,avatar_url')
+    .eq('family_id', ctx.familyId)
+    .eq('owner_id', ctx.session.user.id)
+    .then(function (r) {
+      const row = (!r.error && Array.isArray(r.data) && r.data[0]) || {};
+      return { key: row.avatar_key || '', dataUrl: row.avatar_url || '' };
+    }));
+}
+
+function dropObject(key) {
+  if (!key) return;
+  try {
+    cloud.storage.remove([key]).catch(function () {});
+  } catch (e) {}
+}
+
+// 上传二进制到签名 URL。
+// 不走 cloud.storage.upload：SDK 的小程序 fetch 适配层只接受字符串 body，
+// ArrayBuffer 会在发请求前抛错。这里只用 SDK 换签名，上传交给 wx.request。
+function putObject(key, buffer) {
+  return safe(cloud.storage.createSignedUploadUrl(key, { upsert: false }).then(function (s) {
+    if (!s || s.error || !s.data || !s.data.signedUrl) return false;
+    return new Promise(function (resolve) {
+      wx.request({
+        url: s.data.signedUrl,
+        method: 'PUT',
+        header: {
+          'content-type': 'image/jpeg',
+          'x-upsert': 'false',
+          'cache-control': 'max-age=31536000',
+        },
+        data: buffer,
+        success: function (res) { resolve(res.statusCode >= 200 && res.statusCode < 300); },
+        fail: function () { resolve(false); },
+      });
+    });
+  })).then(function (r) { return r === true; });
+}
+
+// 主通道不通时的退路：base64 存库。宁可降级，也不让用户设不上头像。
+function saveAsBase64(tempPath, ctx, prev, code) {
+  return avatar.toDataUrl(tempPath).then(function (dataUrl) {
+    if (!dataUrl) {
+      return { data: null, error: { code: code, message: '图片处理失败，请换一张试试' } };
+    }
+    return updateMyAvatar(dataUrl).then(function (r) {
+      if (r.error) return r;
+      // 已切到 base64，云对象再无引用，清掉避免存储残留
+      if (prev && prev.key) dropObject(prev.key);
+      return { data: { avatarKey: '', avatarUrl: dataUrl, fallback: true }, error: null };
+    });
+  });
+}
+
+// 换头像主入口：压缩 → 上传对象存储 → 写 avatar_key → 清理旧对象 → 返回可渲染 URL。
+// 任一步失败都回落到 base64，调用方只需看 r.error。
+function uploadMyAvatar(tempPath) {
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    if (!tempPath) return { data: null, error: { code: 'INVALID_FILE', message: '没有拿到图片' } };
+    return readMyAvatar(ctx).then(function (prev) {
+      return avatar.prepare(tempPath).then(function (file) {
+        if (!file) return saveAsBase64(tempPath, ctx, prev, 'PREPARE_FAILED');
+        const key = cloud.storage.sharedPath(
+          ctx.session.user.id,
+          'avatars/' + Date.now() + '-' + Math.floor(Math.random() * 100000) + '.jpg'
+        );
+        return putObject(key, file.buffer).then(function (ok) {
+          if (!ok) return saveAsBase64(tempPath, ctx, prev, 'UPLOAD_FAILED');
+          return commitAvatarKey(key, ctx).then(function (r) {
+            // 写库失败则把刚传的对象删掉，不留没有引用的孤儿文件
+            if (r.error) { dropObject(key); return r; }
+            if (prev.key && prev.key !== key) dropObject(prev.key);
+            return avatarCache.signOne(key).then(function (url) {
+              return { data: { avatarKey: key, avatarUrl: url || '' }, error: null };
+            });
+          });
+        });
+      });
+    });
+  });
+}
+
+// 清除我的头像（两条通道都清）。
+function clearMyAvatar() {
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    return readMyAvatar(ctx).then(function (prev) {
+      return safe(cloud.database.from('family_members')
+        .update({ avatar_key: null, avatar_url: null })
+        .eq('family_id', ctx.familyId)
+        .eq('owner_id', ctx.session.user.id)
+        .select()
+        .then(function (r) {
+          if (r.error) return { data: null, error: r.error };
+          if (prev.key) { dropObject(prev.key); avatarCache.dropUrl(prev.key); }
+          return { data: { avatarKey: '', avatarUrl: '' }, error: null };
+        }));
+    });
+  });
+}
+
+// ---------- 成员 / 记忆 ----------
+// 头像解析收敛在这里：页面拿到的 avatarUrl 永远是可渲染地址（签名 URL 或 base64），
+// 因此 4 个渲染页面不需要知道对象存储的存在。
+function listMembers() {
+  const ctx = getFamilyContext();
+  if (!ctx || !ctx.familyId) return Promise.resolve([]);
+  return safe(cloud.database.from('family_members')
+    .select('*')
+    .eq('family_id', ctx.familyId)
+    .then(function (r) {
+      if (r.error || !r.data) return [];
+      const rows = r.data;
+      const keys = rows.map(function (m) { return m.avatar_key || ''; }).filter(Boolean);
+      return avatarCache.resolve(keys).then(function (urlMap) {
+        return rows.map(function (m, i) {
+          const key = m.avatar_key || '';
+          return {
+            id: m.owner_id,
+            name: m.display_name || '家人',
+            role: m.role === 'admin' ? '管理员' : (m.role === 'child' ? '孩子' : '成员'),
+            isMe: m.owner_id === ctx.meId,
+            color: MEMBER_COLORS[i % MEMBER_COLORS.length],
+            // 兜底链：签名 URL → 历史 base64 → 空串（渲染层回落首字色块）
+            avatarUrl: (key && urlMap[key]) || m.avatar_url || '',
+            avatarKey: key,
+          };
+        });
+      });
+    })).then(function (r) { return Array.isArray(r) ? r : []; });
+}
+
+function listMemory() {
+  const ctx = getFamilyContext();
+  if (!ctx || !ctx.familyId) return Promise.resolve([]);
+  return safe(cloud.database.from('memories')
+    .select('*')
+    .eq('family_id', ctx.familyId)
+    .then(function (r) {
+      if (r.error || !r.data) return [];
+      return r.data.map(function (m) {
+        return { id: String(m.id), kind: m.kind, name: m.name, detail: m.detail || '', refs: m.refs || 0 };
+      });
+    }));
+}
+
+function addMemory(kind, name, detail) {
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    return safe(cloud.database.from('memories').insert({
+      family_id: ctx.familyId,
+      kind: kind,
+      name: name,
+      detail: detail || '',
+      refs: 1,
+    }).select().then(function (r) {
+      if (r.error) return { data: null, error: r.error };
+      const row = Array.isArray(r.data) ? r.data[0] : null;
+      return row ? { data: { id: String(row.id), kind: row.kind, name: row.name, detail: row.detail, refs: row.refs }, error: null }
+                 : { data: null, error: ERR.NOT_FOUND };
+    }));
+  });
+}
+
+function signOut() {
+  clearFamilyContext();
+  return cloud.auth.signOut();
+}
+
+// 统一的身份/家庭失效处理：返回 true 表示已接管（页面应停止后续渲染）
+function guardError(err) {
+  if (!err) return false;
+  const code = err.code;
+  if (code === 'NO_SESSION' || code === 'NO_FAMILY' ||
+      code === 'UNAUTHENTICATED' || err.status === 401) {
+    wx.reLaunch({ url: '/pages/setup/setup' });
+    return true;
+  }
+  return false;
+}
+
+module.exports = {
+  createTaskStore,
+  findSimilar,
+  findMemberByName,
+  listMembers,
+  listMemory,
+  addMemory,
+  updateMyName,
+  updateMyAvatar,
+  uploadMyAvatar,
+  clearMyAvatar,
+  getSession,
+  getFamilyContext,
+  setFamilyContext,
+  clearFamilyContext,
+  createFamily,
+  joinFamily,
+  restoreFamily,
+  signOut,
+  guardError,
+  // 纯工具函数沿用本地实现，与数据存储无关
+  dueTextOf: localStore.dueTextOf,
+  nextDueAt: localStore.nextDueAt,
+  sortByDue: localStore.sortByDue,
+  groupByDue: localStore.groupByDue,
+};

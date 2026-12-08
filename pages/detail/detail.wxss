@@ -1,0 +1,100 @@
+/* 身份条：头像 + 角色 + 主色描边，选中/未选中同时用描边、透明度、字重区分 */
+.idbar { margin-bottom: 20rpx; }
+.idbar-head { display: flex; align-items: center; margin-bottom: 10rpx; }
+.idbar-label { font-size: 22rpx; color: #8a93a5; }
+.idbar-badge { margin-left: 10rpx; font-size: 20rpx; padding: 2rpx 10rpx; border-radius: 6rpx; background: #fff7e0; color: #9a6700; }
+.idbar-list { display: flex; gap: 12rpx; }
+.idbar-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 14rpx 16rpx;
+  border-radius: 16rpx;
+  background: #f5f7fb;
+  border: 1.5rpx solid transparent;
+  transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.idbar-item.on {
+  background: #ffffff;
+  border-color: #3157d5;
+  box-shadow: 0 0 0 4rpx rgba(49, 87, 213, 0.12);
+}
+.idbar-avatar {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  opacity: 0.72;
+  transition: opacity 180ms ease;
+}
+.idbar-item.on .idbar-avatar { opacity: 1; }
+.idbar-meta { margin-left: 12rpx; min-width: 0; }
+.idbar-name { display: block; font-size: 26rpx; font-weight: 600; color: #172033; line-height: 1.3; }
+.idbar-role { display: block; font-size: 20rpx; color: #8a93a5; line-height: 1.3; }
+.idbar-item.on .idbar-name { color: #3157d5; }
+.idbar-hint { display: block; margin-top: 10rpx; font-size: 21rpx; color: #9a6700; }
+
+/* 切换视角时内容区淡入，强化「身份已切换」的反馈 */
+.page.switch-fade { animation: idFade 180ms ease; }
+@keyframes idFade {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+
+.detail-head { display: flex; align-items: center; justify-content: space-between; }
+.state-badge { font-size: 24rpx; color: #8a93a5; }
+.detail-title { display: block; font-size: 36rpx; font-weight: 800; margin-top: 16rpx; line-height: 1.4; }
+.detail-note { display: block; font-size: 26rpx; color: #667085; margin-top: 10rpx; line-height: 1.6; }
+.kv { display: flex; justify-content: space-between; padding: 16rpx 0; border-bottom: 1rpx solid #f0f1f5; }
+.kv .k { font-size: 26rpx; color: #8a93a5; }
+.kv .v { font-size: 26rpx; color: #172033; font-weight: 600; }
+.due-edit-wrap { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8rpx; }
+.edit-mark { color: #8a93a5; font-weight: 400; }
+.add-time { color: #3157d5; font-size: 24rpx; }
+.clear-time { color: #b42318; font-size: 22rpx; margin-left: 4rpx; }
+.overdue-tag { margin-left: 12rpx; font-size: 20rpx; color: #b42318; background: #fdecea; padding: 2rpx 10rpx; border-radius: 8rpx; font-weight: 500; }
+
+.action-grid { display: flex; flex-wrap: wrap; margin-top: 20rpx; }
+.act {
+  flex: 1;
+  min-width: 40%;
+  margin: 0 12rpx 16rpx 0;
+  font-size: 26rpx;
+  font-weight: 700;
+  border-radius: 12rpx;
+}
+.act-accept { background: #eaf7f1; color: #137a54; }
+.act-decline { background: #fff0ee; color: #b42318; }
+.act-transfer { background: #eef2ff; color: #3157d5; }
+.act-done { background: #f3efff; color: #6941c6; }
+
+.raw-card { background: #fbfcff; }
+.raw-text { display: block; font-size: 27rpx; line-height: 1.7; color: #344054; margin: 12rpx 0; }
+
+.log-item { display: flex; align-items: center; padding: 14rpx 0; border-bottom: 1rpx solid #f0f1f5; }
+.log-avatar {
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 50%;
+  margin-right: 14rpx;
+  flex: none;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.avatar-img { width: 100%; height: 100%; display: block; }
+.log-text { flex: 1; font-size: 25rpx; color: #344054; }
+.log-time { font-size: 22rpx; color: #98a2b3; }
+
+.delete-btn { background: transparent; color: #b42318; font-size: 26rpx; margin-top: 20rpx; }
+.reopen-btn { margin-top: 20rpx; min-width: 220rpx; }

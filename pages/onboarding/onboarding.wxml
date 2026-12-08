@@ -1,0 +1,58 @@
+<view class="page" wx:if="{{ready}}">
+  <view class="hero">
+    <text class="eyebrow">家序 · 家庭事务协作</text>
+    <text class="title">说过的事有人接，\n重要的人记得住，\n过去的找得回。</text>
+    <text class="desc">把家里的待办、交接与记忆，放在一个地方。</text>
+  </view>
+
+  <view class="trust">
+    <view class="trust-dot"></view>
+    <text>先看示例无需登录，示例数据只存这台设备</text>
+  </view>
+  <view class="trust trust-sub">
+    <view class="trust-dot"></view>
+    <text>正式数据仅你与家人可见，不对外公开</text>
+  </view>
+
+  <view class="choices" wx:if="{{demoEnabled}}">
+    <view class="choice primary" bindtap="startLive">
+      <text class="choice-title">直接开始，创建我的家庭</text>
+      <text class="choice-sub">微信登录后从空白开始，只记你自己的事</text>
+      <text class="choice-arrow">›</text>
+    </view>
+    <view class="choice" bindtap="startDemo">
+      <text class="choice-title">先看看示例</text>
+      <text class="choice-sub">免登录体验，随时一键退出并清空</text>
+      <text class="choice-arrow">›</text>
+    </view>
+  </view>
+
+  <view class="choices" wx:else>
+    <view class="choice primary" bindtap="startLive">
+      <text class="choice-title">开始使用</text>
+      <text class="choice-sub">微信登录后从空白开始</text>
+      <text class="choice-arrow">›</text>
+    </view>
+  </view>
+
+  <text class="skip" wx:if="{{demoEnabled}}" bindtap="skip">已有账号，直接登录</text>
+
+  <!-- 存量示例勾选清除：不自动删除，未勾选项完整保留 -->
+  <view wx:if="{{migration}}" class="migration-mask">
+    <view class="migration-card">
+      <text class="migration-title">发现 {{migration.items.length}} 条初始示例内容</text>
+      <text class="migration-desc">这些是旧版本自带的演示数据，可能与你自己的记录混在一起。勾选要清除的项；未勾选的会完整保留，我们不会自动删除任何内容。</text>
+      <scroll-view scroll-y class="migration-list">
+        <view wx:for="{{migration.items}}" wx:key="key" class="migration-item" bindtap="toggleMigrationItem" data-index="{{index}}">
+          <view class="checkbox {{item.checked ? 'checked' : ''}}"></view>
+          <text class="migration-item-title">{{item.title}}</text>
+          <text class="migration-item-type">{{item.typeLabel}}</text>
+        </view>
+      </scroll-view>
+      <view class="migration-actions">
+        <view class="migration-btn ghost" bindtap="skipMigration">全部保留</view>
+        <view class="migration-btn primary" bindtap="applyMigration">清除勾选（{{checkedCount}}）</view>
+      </view>
+    </view>
+  </view>
+</view>

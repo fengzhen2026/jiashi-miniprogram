@@ -1,0 +1,57 @@
+<view class="page">
+  <view class="hero">
+    <text class="hero-eyebrow">家庭空间</text>
+    <text class="hero-title">{{familyName}}</text>
+    <text class="hero-sub">默认私密，权限先于分享。每个人只看到该看的内容。</text>
+  </view>
+
+  <view class="card">
+    <view class="card-head">
+      <text class="card-title">家庭成员 · {{members.length}}</text>
+      <text class="card-sub">点成员可切换视角</text>
+    </view>
+    <view wx:if="{{members.length === 0}}" class="state-card">
+      <text class="state-icon">○</text>
+      <text class="state-title">还没有家庭成员</text>
+      <text class="state-desc">创建或加入家庭后，家人会出现在这里；也可以先自己用起来。</text>
+    </view>
+    <view wx:for="{{members}}" wx:key="id" class="member" bindtap="switchPerspective" data-id="{{item.id}}">
+      <view class="avatar" style="background:{{item.color}}">
+        <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" binderror="onAvatarError"></image>
+        <text wx:else>{{item.name.charAt(0)}}</text>
+      </view>
+      <view class="member-info">
+        <view class="member-name-row">
+          <text class="member-name">{{item.name}}</text>
+          <text wx:if="{{item.isMe}}" class="tag tag-blue">我</text>
+          <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
+        </view>
+        <text class="member-role">{{item.role}}</text>
+      </view>
+      <text class="member-arrow">›</text>
+    </view>
+  </view>
+
+  <view wx:if="{{demoMode}}" class="card">
+    <text class="card-title">关于演示模式</text>
+    <text class="card-sub" style="display:block;line-height:1.7;font-size:24rpx;color:#667085;">这里的成员与邀请码都是示例，退出演示后不会保留。想邀请真实家人，请先退出演示并创建家庭。</text>
+  </view>
+  <view wx:else class="card invite-card">
+    <text class="card-title">家庭邀请码</text>
+    <view class="invite-code">{{inviteCode || '—'}}</view>
+    <text class="invite-hint">把邀请码发给家人，让他们在「加入家庭」里输入，即可用各自微信身份进入。</text>
+    <button class="primary-button invite-btn" bindtap="copyInvite" disabled="{{!inviteCode}}">复制邀请码</button>
+  </view>
+
+  <view class="card">
+    <text class="card-title">可见范围说明</text>
+    <view class="vis-row"><text class="tag tag-gray">仅自己</text><text class="vis-desc">只有创建者可见，适合私密健康信息</text></view>
+    <view class="vis-row"><text class="tag tag-blue">核心家人</text><text class="vis-desc">伴侣与孩子可见，家庭默认范围</text></view>
+    <view class="vis-row"><text class="tag tag-green">全家可见</text><text class="vis-desc">所有家庭成员可见</text></view>
+  </view>
+
+  <view wx:if="{{canSwitch && members.length > 0}}" class="view-banner">
+    <text class="view-banner-title">当前查看视角：{{activeName}}</text>
+    <text class="view-banner-sub">演示模式可切换视角，体验交接是否顺畅。</text>
+  </view>
+</view>

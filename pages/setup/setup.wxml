@@ -1,0 +1,50 @@
+<view class="page">
+  <view class="hero">
+    <text class="hero-eyebrow">家序</text>
+    <text class="hero-title">说过的事有人接</text>
+    <text class="hero-sub">用微信身份进入家庭空间，让事务在家人之间真正流转。</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="card center">
+    <text class="muted">正在恢复登录…</text>
+  </view>
+
+  <block wx:else>
+    <view wx:if="{{!session}}" class="card">
+      <view class="card-title">第一步 · 微信登录</view>
+      <text class="muted">登录用于确认真实身份，事务只对你的家庭成员可见。</text>
+      <button class="primary-button" bindtap="login" loading="{{loggingIn}}" disabled="{{loggingIn}}">微信登录</button>
+      <text wx:if="{{loginError}}" class="error">{{loginError}}</text>
+    </view>
+
+    <view wx:elif="{{!ctx || !ctx.familyId}}" class="card">
+      <view class="card-title">第二步 · 进入家庭</view>
+      <text class="muted">创建家庭后把邀请码发给家人；或输入家人给你的邀请码加入。</text>
+
+      <view class="tabs">
+        <text class="tab {{tab==='create'?'active':''}}" bindtap="switchTab" data-tab="create">创建家庭</text>
+        <text class="tab {{tab==='join'?'active':''}}" bindtap="switchTab" data-tab="join">加入家庭</text>
+      </view>
+
+      <block wx:if="{{tab==='create'}}">
+        <input class="field-input" placeholder="家庭名称，如「我们的家」" value="{{familyName}}" bindinput="onFamilyName" />
+        <input class="field-input" placeholder="家人怎么称呼你，如「妈妈」" value="{{displayName}}" bindinput="onDisplayName" />
+        <input class="field-input" placeholder="邀请码（字母数字，6–12 位）" value="{{inviteCode}}" bindinput="onInviteCode" />
+        <button class="primary-button" bindtap="createFamily" loading="{{busy}}" disabled="{{busy}}">创建并进入</button>
+      </block>
+
+      <block wx:else>
+        <input class="field-input" placeholder="输入家人的邀请码" value="{{joinCode}}" bindinput="onJoinCode" />
+        <input class="field-input" placeholder="家人怎么称呼你" value="{{displayName}}" bindinput="onDisplayName" />
+        <button class="primary-button" bindtap="joinFamily" loading="{{busy}}" disabled="{{busy}}">加入家庭</button>
+      </block>
+      <text wx:if="{{familyError}}" class="error">{{familyError}}</text>
+    </view>
+
+    <view wx:else class="card">
+      <view class="card-title">已就绪</view>
+      <text class="muted">家庭：{{ctx.familyName}} · 邀请码：{{ctx.inviteCode}}</text>
+      <button class="primary-button" bindtap="enter">进入家序</button>
+    </view>
+  </block>
+</view>

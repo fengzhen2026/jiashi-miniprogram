@@ -1,0 +1,106 @@
+<view class="page">
+  <view class="hero">
+    <text class="hero-eyebrow">一句话收集</text>
+    <text class="hero-title">记下一件事</text>
+    <text class="hero-sub">说一句人话，家序帮你拆成可执行的事务。AI 只生成草稿，确认后才生效。</text>
+  </view>
+
+  <view wx:if="{{demoMode}}" style="background:#fff7e6;border:1rpx solid #f5d99a;border-radius:16rpx;padding:20rpx 24rpx;margin-bottom:24rpx;font-size:23rpx;color:#8a5a00;line-height:1.6;">演示模式下创建的记录只用于体验，退出演示后不会保留。</view>
+
+  <!-- 输入区 -->
+  <view class="card">
+    <textarea class="input" placeholder="例如：明天下午三点从北京回广州的航班" value="{{rawText}}" bindinput="onInput" maxlength="200" auto-height focus="{{autoFocus}}" />
+    <view class="examples">
+      <text class="example" wx:for="{{examples}}" wx:key="*this" bindtap="useExample" data-text="{{item}}">{{item}}</text>
+    </view>
+    <button class="primary-button parse-btn" bindtap="parse" disabled="{{parsing}}">{{parsing ? '正在解析…' : '让家序整理'}}</button>
+  </view>
+
+  <!-- 草稿确认 -->
+  <view wx:if="{{draft}}" class="card draft-card">
+    <view class="draft-head">
+      <text class="card-title">AI 草稿</text>
+      <text wx:if="{{draft.isTrip}}" class="tag tag-green">已识别行程</text>
+      <text class="engine-tag {{draft.engine === 'llm' ? 'engine-llm' : ''}}">{{engineLabel || '本地规则'}}</text>
+      <button class="ai-refine-btn" size="mini" bindtap="refineWithLLM" disabled="{{aiBusy || parsing || demoMode}}">{{demoMode ? '仅本地规则' : (aiBusy ? '整理中…' : 'AI 重新整理')}}</button>
+    </view>
+
+    <view wx:if="{{draft.negated}}" class="negation-tip">
+      这句话可能表示「{{draft.negationWord}}」，并不需要再次执行。请核对：若只是留痕可继续创建，若无需执行请取消。
+    </view>
+
+    <view wx:if="{{similarHint}}" class="similar-strip" bindtap="viewSimilar">
+      <view class="similar-icon">!</view>
+      <view class="similar-body">
+        <view class="similar-title">库里有一条相似事务：{{similarHint.title}}</view>
+        <view class="similar-meta">{{similarHint.dueText}} · {{similarHint.assignee}}负责 · {{similarHint.stateText}} · 点击查看</view>
+      </view>
+    </view>
+    <view class="field">
+      <text class="field-label">事项</text>
+      <input class="field-input" value="{{draft.title}}" bindinput="onFieldInput" data-field="title" />
+    </view>
+    <view class="field">
+      <text class="field-label">时间</text>
+      <view class="due-editor">
+        <picker mode="date" value="{{draft.dueDate || ''}}" bindchange="onDueDateChange">
+          <view class="due-pill {{draft.dueAt ? '' : 'due-empty'}}">{{draft.dueDateLabel || '选择日期'}} ›</view>
+        </picker>
+        <picker wx:if="{{draft.hasClock}}" mode="time" value="{{draft.dueTime || '09:00'}}" bindchange="onDueTimeChange">
+          <view class="due-pill">{{draft.dueTime}} ›</view>
+        </picker>
+        <picker wx:else mode="time" value="09:00" bindchange="onDueTimeChange">
+          <view class="due-pill due-empty">+ 时刻</view>
+        </picker>
+        <text wx:if="{{draft.dueAt}}" class="due-clear" bindtap="clearDue">清除</text>
+      </view>
+    </view>
+    <view class="field">
+      <text class="field-label">地点</text>
+      <input class="field-input" value="{{draft.location}}" bindinput="onFieldInput" data-field="location" placeholder="可选" />
+    </view>
+    <view class="field">
+      <text class="field-label">负责人</text>
+      <picker mode="selector" range="{{memberNames}}" value="{{assigneeIndex}}" bindchange="onAssigneeChange">
+        <view class="field-value">{{draft.assignee || '未指定'}} ›</view>
+      </picker>
+    </view>
+    <view class="field">
+      <text class="field-label">可见范围</text>
+      <picker mode="selector" range="{{visibilityLabels}}" value="{{visibilityIndex}}" bindchange="onVisibilityChange">
+        <view class="field-value">{{draft.visibilityLabel}} ›</view>
+      </picker>
+    </view>
+    <view class="field">
+      <text class="field-label">分类</text>
+      <picker mode="selector" range="{{viewLabels}}" value="{{viewIndex}}" bindchange="onViewChange">
+        <view class="field-value">{{draft.viewLabel}} ›</view>
+      </picker>
+    </view>
+
+    <view wx:if="{{draft.needsConfirm.length > 0}}" class="confirm-tip">
+      请确认：{{draft.needsConfirmText}}
+    </view>
+    <view class="raw-line">原话：{{draft.rawText}}</view>
+
+    <view class="draft-actions">
+      <button class="ghost-button" bindtap="cancelDraft">取消</button>
+      <button class="primary-button" bindtap="confirmSave">{{draft.negated ? '仍要创建' : '确认创建'}}</button>
+    </view>
+  </view>
+</view>
+
+<!-- 相似事务分流弹层 -->
+<view wx:if="{{dupExisting}}" class="dup-mask" bindtap="closeDup">
+  <view class="dup-card" catchtap="noop">
+    <view class="dup-hd">你是不是想找这条？</view>
+    <view class="dup-item">
+      <view class="dup-name">{{dupExisting.title}}</view>
+      <view class="dup-meta">{{dupExisting.dueText}} · {{dupExisting.location || '未设地点'}}</view>
+      <view class="dup-meta">{{dupExisting.assignee}}负责 · {{dupExisting.stateText}}<text wx:if="{{dupExisting.repeat}}"> · {{dupExisting.repeat}}</text></view>
+    </view>
+    <button class="dup-btn dup-primary" bindtap="viewExisting">查看这条（推荐）</button>
+    <button class="dup-btn" bindtap="closeDup">返回修改</button>
+    <button class="dup-btn dup-ghost" bindtap="forceCreate">仍要新建</button>
+  </view>
+</view>

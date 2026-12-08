@@ -1,0 +1,39 @@
+.tabs {
+  display: flex;
+  background: #ffffff;
+  border: 1rpx solid #e8ecf4;
+  border-radius: 16rpx;
+  padding: 8rpx;
+  margin-bottom: 24rpx;
+}
+.tab {
+  flex: 1;
+  text-align: center;
+  font-size: 25rpx;
+  color: #667085;
+  padding: 16rpx 4rpx;
+  border-radius: 12rpx;
+}
+.tab.active { background: #eef2ff; color: #3157d5; font-weight: 700; }
+
+.mem-card {
+  background: #ffffff;
+  border: 1rpx solid #e8ecf4;
+  border-radius: 18rpx;
+  padding: 24rpx;
+  margin-bottom: 16rpx;
+}
+.mem-head { display: flex; align-items: center; justify-content: space-between; }
+.mem-refs { font-size: 22rpx; color: #8a93a5; }
+.mem-name { display: block; font-size: 30rpx; font-weight: 700; margin-top: 12rpx; }
+.mem-detail { display: block; font-size: 25rpx; color: #667085; margin-top: 8rpx; line-height: 1.6; }
+
+.note-card {
+  margin-top: 20rpx;
+  background: #f3efff;
+  border: 1rpx solid #e4d9fb;
+  border-radius: 18rpx;
+  padding: 24rpx;
+}
+.note-title { display: block; font-size: 26rpx; font-weight: 700; color: #6941c6; }
+.note-text { display: block; font-size: 23rpx; color: #6b5a9e; margin-top: 8rpx; line-height: 1.7; }

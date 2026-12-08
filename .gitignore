@@ -1,0 +1,14 @@
+# 依赖：node_modules 仅用于本地测试脚本
+# 注意：miniprogram_npm/ 是 npm 构建产物，必须保留并提交，不可忽略
+node_modules/
+
+# 平台 / 工具元数据
+.workbuddy/
+.wbapp_*.privacy.json
+*.genie
+project.private.config.json
+
+# 系统与日志
+.DS_Store
+Thumbs.db
+*.log

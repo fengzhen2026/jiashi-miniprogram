@@ -1,0 +1,108 @@
+<view class="page {{switching ? 'switch-fade' : ''}}">
+  <view wx:if="{{!task}}" class="state-card">
+    <text class="state-icon">○</text>
+    <text class="state-title">事务不存在</text>
+    <text class="state-desc">可能已被删除。</text>
+  </view>
+
+  <block wx:else>
+    <!-- 身份条：正式模式切到家人即「代操作」，轨迹强制双重署名；演示模式为角色扮演 -->
+    <view class="idbar" wx:if="{{canSwitch && members.length > 1}}">
+      <view class="idbar-head">
+        <text class="idbar-label">{{liveMode ? '以谁的身份操作' : '演示视角'}}</text>
+        <text wx:if="{{!liveMode}}" class="idbar-badge">演示</text>
+      </view>
+      <view class="idbar-list">
+        <view wx:for="{{members}}" wx:key="id" class="idbar-item {{item.id === activeMemberId ? 'on' : ''}}" bindtap="switchView" data-id="{{item.id}}">
+          <view class="idbar-avatar" style="background:{{item.color}}">
+            <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" binderror="onMemberAvatarError"></image>
+            <text wx:else>{{item.name.charAt(0)}}</text>
+          </view>
+          <view class="idbar-meta">
+            <text class="idbar-name">{{item.name}}</text>
+            <text class="idbar-role">{{isProxy && item.id === activeMemberId ? '代操作' : item.role}}</text>
+          </view>
+        </view>
+      </view>
+      <text wx:if="{{isProxy}}" class="idbar-hint">轨迹会记为「{{signerName}}」，负责人仍是 {{activeMemberName}}</text>
+    </view>
+
+    <!-- 事务主体 -->
+    <view class="card">
+      <view class="detail-head">
+        <text wx:if="{{viewLabel !== stateLabel}}" class="tag {{viewClass}}">{{viewLabel}}</text>
+        <text wx:else class="tag tag-gray">{{doneText ? doneText + ' 完成' : '已归档'}}</text>
+        <text class="state-badge">{{stateLabel}}</text>
+      </view>
+      <text class="detail-title">{{task.title}}</text>
+      <text wx:if="{{task.note}}" class="detail-note">{{task.note}}</text>
+
+      <view class="kv"><text class="k">负责人</text><text class="v">{{task.assignee}}</text></view>
+      <view class="kv">
+        <text class="k">时间</text>
+        <view class="due-edit-wrap">
+          <block wx:if="{{task.state !== 'done'}}">
+            <picker mode="date" value="{{dueDate}}" bindchange="onDueDateChange">
+              <text class="v">{{dueDateLabel || '未指定'}}<text wx:if="{{dueDate}}" class="edit-mark"> ›</text></text>
+            </picker>
+            <picker wx:if="{{hasClock}}" mode="time" value="{{dueTime}}" bindchange="onDueTimeChange">
+              <text class="v edit-mark">{{dueTime}} ›</text>
+            </picker>
+            <picker wx:else mode="time" value="09:00" bindchange="onDueTimeChange">
+              <text class="v add-time">+ 时刻</text>
+            </picker>
+            <text wx:if="{{task.dueAt}}" class="clear-time" bindtap="clearDue">清除</text>
+          </block>
+          <text wx:else class="v">{{dueDateLabel || '未指定'}}{{hasClock ? ' ' + dueTime : ''}}</text>
+          <text wx:if="{{isOverdue}}" class="overdue-tag">已过</text>
+        </view>
+      </view>
+      <view class="kv"><text class="k">地点</text><text class="v">{{task.location || '—'}}</text></view>
+      <view class="kv"><text class="k">可见范围</text><text class="v">{{visibilityLabel}}</text></view>
+      <view wx:if="{{task.repeat}}" class="kv"><text class="k">重复</text><text class="v">{{task.repeat}}</text></view>
+    </view>
+
+    <!-- 交接动作 -->
+    <view class="card" wx:if="{{task.state !== 'done'}}">
+      <text class="card-title">交接与执行</text>
+      <text class="card-sub" wx:if="{{isProxy}}">以 {{activeMemberName}} 的名义执行，轨迹会标注「{{signerName}}」</text>
+      <text class="card-sub" wx:else>操作将记在「{{activeMemberName}}」名下</text>
+      <view class="action-grid">
+        <button class="act act-accept" bindtap="accept" disabled="{{task.state !== 'pending'}}" wx:if="{{task.state === 'pending'}}">接下</button>
+        <button class="act act-decline" bindtap="decline" wx:if="{{task.state === 'pending'}}">婉拒</button>
+        <button class="act act-transfer" bindtap="transfer">转交</button>
+        <button class="act act-done" bindtap="complete">完成</button>
+      </view>
+    </view>
+
+    <!-- 已完成：归档态只读，改时间或重新交接需先重新打开 -->
+    <view class="card" wx:if="{{task.state === 'done'}}">
+      <text class="card-title">已归档</text>
+      <text class="card-sub">{{doneText}} 完成。需要改时间或重新交接，可先重新打开。</text>
+      <button class="act act-accept reopen-btn" bindtap="reopen">重新打开</button>
+    </view>
+
+    <!-- 原话 -->
+    <view class="card raw-card">
+      <text class="card-title">原始记录</text>
+      <text class="raw-text">{{task.rawText || '（手动创建）'}}</text>
+      <text class="card-sub">AI 只生成草稿，关键动作都经人确认。</text>
+    </view>
+
+    <!-- 操作日志 -->
+    <view class="card">
+      <text class="card-title">事务轨迹</text>
+      <view wx:if="{{task.logs.length === 0}}" class="card-sub">暂无操作记录</view>
+      <view wx:for="{{logViews}}" wx:key="id" class="log-item">
+        <view class="log-avatar" style="background:{{item.color}}">
+          <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" binderror="onLogAvatarError"></image>
+          <text wx:else>{{item.initial || '·'}}</text>
+        </view>
+        <text class="log-text">{{item.text}}</text>
+        <text class="log-time">{{item.timeText}}</text>
+      </view>
+    </view>
+
+    <button class="delete-btn" bindtap="removeTask">删除事务</button>
+  </block>
+</view>

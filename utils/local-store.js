@@ -1,0 +1,533 @@
+// 家序 · 本地数据层（演示 / 正式双模式）
+// 模式差异全部收敛在本文件的 keys()：正式模式沿用 jiashi_* key，演示模式写 demo_* key。
+// createTaskStore / findSimilar / listMembers / listMemory 对外契约不变，页面层只改显示层。
+// 数据上云时（utils/cloud-store.js 已备好骨架）：页面把 require 换成 cloud-store，
+// 并把 mode / onboarding / guide 三个状态从本地 storage 升为账号级状态。
+
+const LIVE_KEYS = {
+  TASK: 'jiashi_tasks_v1',
+  MEMBER: 'jiashi_members_v1',
+  MEMORY: 'jiashi_memory_v1',
+  SEEDED: 'jiashi_seeded_v1',
+  ALIAS: 'jiashi_member_alias_v1',
+};
+const DEMO_KEYS = {
+  TASK: 'demo_tasks_v1',
+  MEMBER: 'demo_members_v1',
+  MEMORY: 'demo_memory_v1',
+  SEEDED: 'demo_seeded_v1',
+  ALIAS: null,
+};
+const MODE_KEY = 'jiashi_mode_v1';
+const ONBOARD_KEY = 'jiashi_onboarding_v1';
+const GUIDE_KEY = 'jiashi_guide_v1';
+const MIGRATION_KEY = 'jiashi_migration_v2';
+// 所在城市：设备本地状态（与 MODE/ONBOARD/GUIDE 同类），不随账号迁移、不写云端。
+// 一期不做定位授权，用户手动选择；清空后首页天气位隐藏，只留日期与节气。
+const CITY_KEY = 'jiashi_city_v1';
+
+// 历史示例签名：migrationV2 用「title 全等 且 rawText 全等」双条件精确匹配，
+// 避免误删用户自建的同名事项（如用户自己录的「交物业费」）。改动需与历史 seed 同步。
+const LEGACY_SEED_SIGNATURES = [
+  { title: '接朵朵放学', rawText: '周四下午4点半接朵朵，让爸爸接' },
+  { title: '预约儿童体检', rawText: '下周带朵朵去体检' },
+  { title: '等快递退款到账', rawText: '那件外套退款还没到' },
+  { title: '看看王阿姨推荐的钢琴老师', rawText: '王阿姨推荐的钢琴老师，下周问一下' },
+  { title: '交物业费', rawText: '物业费交一下' },
+];
+const LEGACY_MEMBER_NAMES = ['妈妈', '爸爸', '朵朵'];
+const LEGACY_MEMORY_NAMES = ['朵朵', '王阿姨', '实验小学', '朵朵忌口'];
+
+const ERR = {
+  NOT_FOUND: { code: 'NOT_FOUND_OR_FORBIDDEN', message: '没有保存成功，这条记录可能已被删除或无权修改' },
+  INVALID_ID: { code: 'INVALID_ID', message: '缺少记录 id' },
+  INVALID_PAYLOAD: { code: 'INVALID_PAYLOAD', message: '没有可提交的字段' },
+};
+
+function safely(fn) {
+  return Promise.resolve().then(fn).catch(function (e) {
+    return { data: null, error: { code: 'CLIENT_EXCEPTION', message: (e && e.message) || '' } };
+  });
+}
+
+function read(key) {
+  try { return wx.getStorageSync(key); } catch (e) { return null; }
+}
+function write(key, value) {
+  try { wx.setStorageSync(key, value); } catch (e) {}
+}
+function remove(key) {
+  try { wx.removeStorageSync(key); } catch (e) {}
+}
+
+function uid() {
+  return String(Date.now()) + '-' + String(Math.floor(Math.random() * 100000));
+}
+
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+// 同标题校验：忽略首尾空格与连续空白，保留有语义的单空格；英文仍区分大小写。
+function normalizeTitle(value) {
+  return String(value || '').trim().replace(/\s+/g, ' ');
+}
+
+// ---------- 模式与引导状态 ----------
+// 未设置 MODE_KEY 一律视为 live：存量用户升级后自动进正式模式，不会被误判为新用户。
+function currentMode() {
+  return read(MODE_KEY) === 'demo' ? 'demo' : 'live';
+}
+function isDemoMode() {
+  return currentMode() === 'demo';
+}
+function setMode(mode) {
+  write(MODE_KEY, mode === 'demo' ? 'demo' : 'live');
+}
+function keys() {
+  return isDemoMode() ? DEMO_KEYS : LIVE_KEYS;
+}
+
+function isOnboarded() {
+  return !!read(ONBOARD_KEY);
+}
+function markOnboarded() {
+  write(ONBOARD_KEY, true);
+}
+function guideState() {
+  return read(GUIDE_KEY) === 'done' ? 'done' : 'pending';
+}
+function markGuideDone() {
+  write(GUIDE_KEY, 'done');
+}
+
+// ---------- 所在城市（设备本地）----------
+// 存 { province, city, district }：picker mode=region 的原始三级名称，展示取 city，查询取 city 去后缀。
+function getCity() {
+  const v = read(CITY_KEY);
+  if (!isPlainObject(v) || !v.city) return null;
+  return { province: v.province || '', city: v.city, district: v.district || '' };
+}
+function setCity(city) {
+  if (!city || !city.city) {
+    remove(CITY_KEY);
+    return null;
+  }
+  const v = { province: city.province || '', city: city.city, district: city.district || '' };
+  write(CITY_KEY, v);
+  return v;
+}
+function resetGuide() {
+  write(GUIDE_KEY, 'pending');
+}
+
+// ---------- 示例数据（仅演示模式写入） ----------
+// 6 条覆盖：todo / wait_other / follow_up / done、pending / active / done、
+// 有/无 dueAt、有/无 repeat，以及 groupByDue 的「今天」桶。每条带 demo:true 供页面加角标。
+function seedDemo() {
+  const K = DEMO_KEYS;
+  if (read(K.SEEDED)) return;
+  const now = Date.now();
+  const day = 86400000;
+  const todayNoon = new Date();
+  todayNoon.setHours(12, 0, 0, 0);
+  const tasks = [
+    {
+      id: uid(), title: '接朵朵放学', note: '实验小学门口，周三兴趣班后',
+      location: '实验小学', assignee: '爸爸', visibility: 'core_family',
+      viewType: 'wait_other', state: 'active', dueAt: now + day * 2 + 6 * 3600000,
+      repeat: '每周四', rawText: '周四下午4点半接朵朵，让爸爸接', createdAt: now - day, updatedAt: now - day,
+      dueText: '', demo: true, logs: [{ text: '已转交给爸爸', at: now - day + 3600000 }],
+    },
+    {
+      id: uid(), title: '预约儿童体检', note: '社区医院，带上疫苗本',
+      location: '社区医院', assignee: '妈妈', visibility: 'core_family',
+      viewType: 'todo', state: 'pending', dueAt: now + day * 3,
+      repeat: '', rawText: '下周带朵朵去体检', createdAt: now - 2 * day, updatedAt: now - 2 * day,
+      dueText: '', demo: true, logs: [],
+    },
+    {
+      id: uid(), title: '等快递退款到账', note: '订单号尾号 8821，预计 3-5 天',
+      location: '', assignee: '妈妈', visibility: 'only_me',
+      viewType: 'wait_other', state: 'active', dueAt: now + day * 4,
+      repeat: '', rawText: '那件外套退款还没到', createdAt: now - 3 * day, updatedAt: now - 3 * day,
+      dueText: '', demo: true, logs: [],
+    },
+    {
+      id: uid(), title: '看看王阿姨推荐的钢琴老师', note: '答应过下周回复人家',
+      location: '', assignee: '爸爸', visibility: 'core_family',
+      viewType: 'follow_up', state: 'active', dueAt: now + day * 5,
+      repeat: '', rawText: '王阿姨推荐的钢琴老师，下周问一下', createdAt: now - 4 * day, updatedAt: now - 4 * day,
+      dueText: '', demo: true, logs: [],
+    },
+    {
+      id: uid(), title: '交物业费', note: '已在小程序缴清',
+      location: '', assignee: '妈妈', visibility: 'family',
+      viewType: 'done', state: 'done', dueAt: now - day,
+      repeat: '每季度', rawText: '物业费交一下', createdAt: now - 6 * day, updatedAt: now - 2 * day,
+      dueText: '', demo: true, logs: [{ text: '已完成，附回执：缴清', at: now - 2 * day }],
+    },
+    {
+      id: uid(), title: '今天取快递', note: '菜鸟驿站，凭取件码',
+      location: '菜鸟驿站', assignee: '妈妈', visibility: 'core_family',
+      viewType: 'todo', state: 'pending', dueAt: todayNoon.getTime(),
+      repeat: '', rawText: '今天取一下快递', createdAt: now, updatedAt: now,
+      dueText: '', demo: true, logs: [],
+    },
+  ];
+  const members = [
+    { id: 'm1', name: '妈妈', role: '管理员', isMe: true, color: '#3157d5', aliases: [], demo: true },
+    { id: 'm2', name: '爸爸', role: '成员', isMe: false, color: '#137a54', aliases: [], demo: true },
+    { id: 'm3', name: '朵朵', role: '孩子', isMe: false, color: '#6941c6', aliases: [], demo: true },
+  ];
+  const memory = [
+    { id: 'p1', kind: 'person', name: '朵朵', detail: '女儿 · 周三游泳/周四兴趣班', refs: 6, demo: true },
+    { id: 'p2', kind: 'person', name: '王阿姨', detail: '邻居 · 推荐过钢琴老师', refs: 2, demo: true },
+    { id: 'l1', kind: 'place', name: '实验小学', detail: '朵朵学校 · 望京', refs: 4, demo: true },
+    { id: 'f1', kind: 'prefer', name: '朵朵忌口', detail: '不吃香菜', refs: 3, demo: true },
+  ];
+  write(K.TASK, tasks);
+  write(K.MEMBER, members);
+  write(K.MEMORY, memory);
+  write(K.SEEDED, true);
+}
+
+// 退出演示：清全部 demo_* key 并切回 live。正式空间不受影响。
+function clearDemo() {
+  [DEMO_KEYS.TASK, DEMO_KEYS.MEMBER, DEMO_KEYS.MEMORY, DEMO_KEYS.SEEDED].forEach(remove);
+  setMode('live');
+}
+
+// ---------- 存量用户迁移（一次性、用户勾选、不自动删） ----------
+// 返回 pending=false 表示无需迁移；pending=true 时 items 为候选清单，逐条可由用户勾选。
+function migrationV2() {
+  if (read(MIGRATION_KEY)) return { pending: false, items: [] };
+  if (!read(LIVE_KEYS.SEEDED)) {
+    write(MIGRATION_KEY, true);
+    return { pending: false, items: [] };
+  }
+  const tasks = read(LIVE_KEYS.TASK) || [];
+  const members = read(LIVE_KEYS.MEMBER) || [];
+  const memory = read(LIVE_KEYS.MEMORY) || [];
+  const hitTasks = tasks.filter(function (t) {
+    return LEGACY_SEED_SIGNATURES.some(function (s) {
+      return t.title === s.title && t.rawText === s.rawText;
+    });
+  }).map(function (t) { return { id: t.id, title: t.title, type: 'task' }; });
+  const hitMembers = members.filter(function (m) {
+    return LEGACY_MEMBER_NAMES.indexOf(m.name) !== -1 && (m.isMe !== undefined || !!m.role);
+  }).map(function (m) { return { id: m.id, title: m.name, type: 'member' }; });
+  const hitMemory = memory.filter(function (m) {
+    return LEGACY_MEMORY_NAMES.indexOf(m.name) !== -1;
+  }).map(function (m) { return { id: m.id, title: m.name, type: 'memory' }; });
+  return { pending: true, items: hitTasks.concat(hitMembers, hitMemory) };
+}
+
+function markMigrationDone() {
+  write(MIGRATION_KEY, true);
+}
+
+// selected: [{ id, type }]，仅删除用户勾选的项；未勾选项完整保留。
+function applyMigration(selected) {
+  const idsOf = function (type) {
+    return (selected || []).filter(function (x) {
+      return x && x.type === type && x.id !== undefined;
+    }).map(function (x) { return String(x.id); });
+  };
+  const taskIds = idsOf('task');
+  const memberIds = idsOf('member');
+  const memoryIds = idsOf('memory');
+  if (taskIds.length) {
+    write(LIVE_KEYS.TASK, (read(LIVE_KEYS.TASK) || []).filter(function (t) {
+      return taskIds.indexOf(String(t.id)) === -1;
+    }));
+  }
+  if (memberIds.length) {
+    write(LIVE_KEYS.MEMBER, (read(LIVE_KEYS.MEMBER) || []).filter(function (m) {
+      return memberIds.indexOf(String(m.id)) === -1;
+    }));
+  }
+  if (memoryIds.length) {
+    write(LIVE_KEYS.MEMORY, (read(LIVE_KEYS.MEMORY) || []).filter(function (m) {
+      return memoryIds.indexOf(String(m.id)) === -1;
+    }));
+  }
+  markMigrationDone();
+}
+
+// 相似事务匹配：标题全等或一方包含另一方（短的一边≥2字），排除已完成，
+// 且若两边都有时间则限制在 ±2 天窗口内。返回精简摘要供页面层提示与展示。
+function findSimilar(title, dueAt) {
+  const target = normalizeTitle(title);
+  if (!target) return [];
+  if (isDemoMode()) seedDemo();
+  const items = read(keys().TASK) || [];
+  const windowMs = 2 * 86400000;
+  const matches = items.filter(function (t) {
+    if (t.state === 'done') return false;
+    const t2 = normalizeTitle(t.title);
+    if (!t2) return false;
+    const same = t2 === target;
+    const contained = target.length >= 2 && t2.length >= 2 &&
+      (t2.indexOf(target) !== -1 || target.indexOf(t2) !== -1);
+    if (!same && !contained) return false;
+    if (t.dueAt && dueAt && Math.abs(t.dueAt - dueAt) > windowMs) return false;
+    return true;
+  }).map(function (t) {
+    return {
+      id: t.id, title: t.title, assignee: t.assignee, state: t.state,
+      viewType: t.viewType, dueAt: t.dueAt, repeat: t.repeat, location: t.location,
+    };
+  });
+  return matches;
+}
+
+// ---------- 事务 store（对外契约不变） ----------
+function createTaskStore() {
+  return {
+    list() {
+      return safely(function () {
+        if (isDemoMode()) seedDemo();
+        const items = read(keys().TASK) || [];
+        // 与云端 viewerViewType 对齐：已完成恒为 done。
+        // 否则用户自建事务完成后仍带「待我处理」标记，出现「待我处理 + 已完成」并列。
+        const fixed = items.map(function (t) {
+          return t.state === 'done' && t.viewType !== 'done'
+            ? Object.assign({}, t, { viewType: 'done' })
+            : t;
+        });
+        return { data: fixed, error: null };
+      });
+    },
+    create(payload) {
+      return safely(function () {
+        if (isDemoMode()) seedDemo();
+        if (!isPlainObject(payload) || !normalizeTitle(payload.title)) {
+          return { data: null, error: ERR.INVALID_PAYLOAD };
+        }
+        const title = normalizeTitle(payload.title);
+        const K = keys();
+        const items = read(K.TASK) || [];
+
+        // 默认拦截「相似」的未完成事务；payload.force=true 表示用户已确认仍要创建。
+        // 返回 conflict 而不是 error：这不是保存失败，而是需要页面层先征求用户确认。
+        if (!payload.force) {
+          const matches = findSimilar(title, payload.dueAt);
+          if (matches.length) {
+            return {
+              data: { conflict: true, existing: matches[0], matches: matches },
+              error: null,
+            };
+          }
+        }
+
+        const now = Date.now();
+        const item = {
+          id: uid(), title: title, note: payload.note || '',
+          location: payload.location || '', assignee: payload.assignee || '',
+          visibility: payload.visibility || 'core_family',
+          viewType: payload.viewType || 'todo', state: payload.state || 'pending',
+          dueAt: payload.dueAt || 0, dueText: payload.dueText || '',
+          repeat: payload.repeat || '', rawText: payload.rawText || '',
+          createdAt: now, updatedAt: now, logs: [],
+        };
+        if (isDemoMode()) item.demo = true;
+        items.unshift(item);
+        write(K.TASK, items);
+        return { data: item, error: null };
+      });
+    },
+    update(id, patch) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return safely(function () {
+        const K = keys();
+        const items = read(K.TASK) || [];
+        const idx = findIndex(items, String(id));
+        if (idx === -1) return { data: null, error: ERR.NOT_FOUND };
+        const next = Object.assign({}, items[idx], patch, { updatedAt: Date.now() });
+        items[idx] = next;
+        write(K.TASK, items);
+        return { data: next, error: null };
+      });
+    },
+    remove(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return safely(function () {
+        const K = keys();
+        const items = read(K.TASK) || [];
+        const filtered = items.filter(function (t) { return t.id !== String(id); });
+        if (filtered.length === items.length) return { data: null, error: ERR.NOT_FOUND };
+        write(K.TASK, filtered);
+        return { data: { removed: items.length - filtered.length }, error: null };
+      });
+    },
+    // 追加操作日志（幂等 + 同类合并）
+    // - 同一文案 3 秒内重复写入视为重复提交，直接忽略
+    // - 同一 type 60 秒内连续写入视为同一次操作（如反复调时间），覆盖上一条而非新增
+    addLog(id, text, type, actorId) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return safely(function () {
+        const K = keys();
+        const items = read(K.TASK) || [];
+        const idx = findIndex(items, String(id));
+        if (idx === -1) return { data: null, error: ERR.NOT_FOUND };
+        const logs = Array.isArray(items[idx].logs) ? items[idx].logs : [];
+        const now = Date.now();
+        const last = logs[logs.length - 1];
+        if (last && last.text === text && now - (last.at || 0) < 3000) {
+          return { data: items[idx], error: null };
+        }
+        if (type && last && last.type === type && now - (last.at || 0) < 60000) {
+          last.text = text;
+          last.at = now;
+          last.actorId = actorId || last.actorId || '';
+          items[idx].logs = logs;
+          items[idx].updatedAt = now;
+          write(K.TASK, items);
+          return { data: items[idx], error: null };
+        }
+        logs.push({ id: uid(), text: text, at: now, type: type || '', actorId: actorId || '' });
+        items[idx].logs = logs;
+        items[idx].updatedAt = now;
+        write(K.TASK, items);
+        return { data: items[idx], error: null };
+      });
+    },
+  };
+}
+
+function findIndex(items, id) {
+  for (let i = 0; i < items.length; i++) {
+    if (String(items[i].id) === id) return i;
+  }
+  return -1;
+}
+
+// ---------- 成员 / 记忆 ----------
+// 别名补丁仅对存量 live 数据生效，且不再注入「冯舒雅」演示大名：
+// 产品化后别名由用户配置；存量已有 aliases 原样保留。
+function ensureAliasPatch() {
+  if (read(LIVE_KEYS.ALIAS)) return;
+  const members = read(LIVE_KEYS.MEMBER) || [];
+  members.forEach(function (m) {
+    if (!Array.isArray(m.aliases)) m.aliases = [];
+  });
+  write(LIVE_KEYS.MEMBER, members);
+  write(LIVE_KEYS.ALIAS, true);
+}
+
+function listMembers() {
+  if (isDemoMode()) seedDemo();
+  else ensureAliasPatch();
+  return read(keys().MEMBER) || [];
+}
+function listMemory() {
+  if (isDemoMode()) seedDemo();
+  return read(keys().MEMORY) || [];
+}
+
+// 清空当前模式的数据且不再自动 seed。
+// 演示模式下等价于退出演示（回到 live）；清空后 onboarding 保留，直接落空首页 + 引导卡。
+function resetAll() {
+  if (isDemoMode()) {
+    clearDemo();
+    return;
+  }
+  [LIVE_KEYS.TASK, LIVE_KEYS.MEMBER, LIVE_KEYS.MEMORY, LIVE_KEYS.SEEDED, LIVE_KEYS.ALIAS].forEach(remove);
+  write(GUIDE_KEY, 'pending');
+}
+
+// ---------- 时间消费工具 ----------
+// 历史数据兜底：优先用已存 dueText，否则按 dueAt 生成「X月X日」。
+function dueTextOf(t) {
+  if (!t) return '';
+  if (t.dueText) return t.dueText;
+  if (!t.dueAt) return '';
+  const d = new Date(t.dueAt);
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+}
+
+// 计算下一次到期时间：支持 每天 / 每周X / 每月 / 每季度。
+function nextDueAt(fromTs, repeat) {
+  if (!fromTs) return 0;
+  const d = new Date(fromTs);
+  if (/每天|天天/.test(repeat)) {
+    d.setDate(d.getDate() + 1);
+  } else if (/每周/.test(repeat)) {
+    d.setDate(d.getDate() + 7);
+  } else if (/每季度/.test(repeat)) {
+    d.setMonth(d.getMonth() + 3);
+  } else if (/每月/.test(repeat)) {
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + 1);
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, lastDay));
+  } else {
+    return 0;
+  }
+  return d.getTime();
+}
+
+// 按到期时间升序：有时间的在前，无时间的按创建时间倒序排尾。
+function sortByDue(tasks) {
+  return tasks.slice().sort(function (a, b) {
+    const av = a.dueAt || 0;
+    const bv = b.dueAt || 0;
+    if (av && bv) return av - bv;
+    if (av) return -1;
+    if (bv) return 1;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+}
+
+// 按到期时间分桶：已过期 / 今天 / 稍后 / 未安排时间（空桶不返回）。
+function groupByDue(tasks, nowTs) {
+  const now = nowTs || Date.now();
+  const startToday = new Date(now);
+  startToday.setHours(0, 0, 0, 0);
+  const start = startToday.getTime();
+  const endToday = start + 86400000;
+  const buckets = {
+    overdue: { key: 'overdue', label: '已过期', items: [] },
+    today: { key: 'today', label: '今天', items: [] },
+    later: { key: 'later', label: '稍后', items: [] },
+    none: { key: 'none', label: '未安排时间', items: [] },
+  };
+  sortByDue(tasks).forEach(function (t) {
+    if (!t.dueAt) buckets.none.items.push(t);
+    else if (t.dueAt < start) buckets.overdue.items.push(t);
+    else if (t.dueAt < endToday) buckets.today.items.push(t);
+    else buckets.later.items.push(t);
+  });
+  return ['overdue', 'today', 'later', 'none'].map(function (k) { return buckets[k]; })
+    .filter(function (g) { return g.items.length > 0; });
+}
+
+module.exports = {
+  createTaskStore,
+  findSimilar,
+  listMembers,
+  listMemory,
+  resetAll,
+  seedDemo,
+  clearDemo,
+  currentMode,
+  isDemoMode,
+  setMode,
+  keys,
+  isOnboarded,
+  markOnboarded,
+  guideState,
+  markGuideDone,
+  getCity,
+  setCity,
+  resetGuide,
+  migrationV2,
+  markMigrationDone,
+  applyMigration,
+  dueTextOf,
+  nextDueAt,
+  sortByDue,
+  groupByDue,
+};

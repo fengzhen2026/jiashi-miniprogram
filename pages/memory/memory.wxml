@@ -1,0 +1,33 @@
+<view class="page">
+  <view class="hero">
+    <text class="hero-eyebrow">长期记忆</text>
+    <text class="hero-title">重要的人，记得住</text>
+    <text class="hero-sub">家序记住人物、地点与偏好，下次安排时自动引用。每条都可查看、修改、删除。</text>
+  </view>
+
+  <view class="tabs">
+    <text wx:for="{{filters}}" wx:key="key" class="tab {{item.key === activeFilter ? 'active' : ''}}" bindtap="switchFilter" data-key="{{item.key}}">{{item.label}}</text>
+  </view>
+
+  <view wx:if="{{items.length === 0}}" class="state-card">
+    <text class="state-icon">○</text>
+    <text class="state-title">这里会沉淀你说过的人、地点与偏好</text>
+    <text class="state-desc">随着事务积累，反复出现的人物、地点和习惯会自动记在这里。现在是空的，很正常。</text>
+  </view>
+  <view wx:else>
+    <view wx:for="{{items}}" wx:key="id" class="mem-card">
+      <view class="mem-head">
+        <text class="tag {{item.kindClass}}">{{item.kindLabel}}</text>
+        <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
+        <text class="mem-refs">被引用 {{item.refs}} 次</text>
+      </view>
+      <text class="mem-name">{{item.name}}</text>
+      <text class="mem-detail">{{item.detail}}</text>
+    </view>
+  </view>
+
+  <view class="note-card">
+    <text class="note-title">关于记忆</text>
+    <text class="note-text">记忆只服务于你的家庭事务，默认私密、可导出、可删除。删除前会提示影响范围。</text>
+  </view>
+</view>

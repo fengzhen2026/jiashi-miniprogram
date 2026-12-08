@@ -1,0 +1,181 @@
+page {
+  min-height: 100%;
+  background: #f5f7fb;
+  color: #172033;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif;
+}
+
+view, text { box-sizing: border-box; }
+
+.page {
+  padding: 28rpx 28rpx 60rpx;
+}
+
+/* 品牌色 */
+.brand { color: #3157d5; }
+.green { color: #137a54; }
+.purple { color: #6941c6; }
+.muted { color: #8a93a5; }
+
+/* 顶部标题区 */
+.hero {
+  padding: 20rpx 8rpx 28rpx;
+}
+/* 日期胶囊：与眉标同行两端对齐，不额外占高度 */
+.hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+/* picker 作为 flex 子项需可收缩，否则长文本会顶开眉标 */
+.hero-top picker {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+.date-chip {
+  margin-left: 16rpx;
+  /* 用固定 rpx 而非百分比：百分比在 picker 的 shrink-to-fit 宽度内解析不可靠，
+     会导致 text-overflow 失效。420rpx 可容纳「12月8日 周二 · 多云 22°」。 */
+  max-width: 420rpx;
+  padding: 4rpx 18rpx;
+  background: #f2f5fd;
+  border: 1rpx solid #e2e8f8;
+  border-radius: 999rpx;
+  overflow: hidden;
+}
+.date-chip-text {
+  display: block;
+  font-size: 22rpx;
+  font-weight: 400;
+  color: #4a5568;
+  letter-spacing: 0;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 未设置城市：灰底，文案为「… · 设置城市」，作为可点击入口而非报错 */
+.date-chip-empty {
+  background: #f5f7fb;
+  border-color: #e8ecf4;
+}
+.date-chip-empty .date-chip-text {
+  color: #8a93a5;
+}
+.hero-eyebrow {
+  /* 不参与收缩：胶囊变长时优先让胶囊省略，而不是挤压品牌眉标 */
+  flex: 0 0 auto;
+  font-size: 24rpx;
+  color: #3157d5;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+}
+.hero-title {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 46rpx;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.hero-sub {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 26rpx;
+  color: #667085;
+  line-height: 1.6;
+}
+
+/* 卡片 */
+.card {
+  background: #ffffff;
+  border: 1rpx solid #e8ecf4;
+  border-radius: 22rpx;
+  padding: 28rpx;
+  margin-bottom: 20rpx;
+}
+.card-title {
+  font-size: 30rpx;
+  font-weight: 700;
+}
+.card-sub {
+  font-size: 24rpx;
+  color: #8a93a5;
+  margin-top: 6rpx;
+}
+
+/* 按钮 */
+.primary-button {
+  background: #3157d5;
+  color: #ffffff;
+  font-size: 28rpx;
+  font-weight: 700;
+  border-radius: 14rpx;
+}
+.ghost-button {
+  background: #eef2ff;
+  color: #3157d5;
+  font-size: 26rpx;
+  border-radius: 14rpx;
+}
+
+/* 标签 */
+.tag {
+  display: inline-block;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 700;
+  margin-right: 10rpx;
+}
+.tag-blue { color: #3157d5; background: #eef2ff; }
+.tag-green { color: #137a54; background: #eaf7f1; }
+.tag-amber { color: #9a6700; background: #fff7e0; }
+.tag-purple { color: #6941c6; background: #f3efff; }
+.tag-gray { color: #667085; background: #f2f4f7; }
+
+/* 状态三态 */
+.state-card {
+  display: flex;
+  min-height: 300rpx;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  background: #ffffff;
+  border: 1rpx solid #e8ecf4;
+  border-radius: 22rpx;
+  padding: 40rpx;
+}
+.state-icon {
+  font-size: 72rpx;
+  color: #c7d2e8;
+}
+.state-title {
+  margin-top: 16rpx;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+.state-desc {
+  margin-top: 10rpx;
+  font-size: 26rpx;
+  color: #8a93a5;
+  line-height: 1.6;
+}
+.spinner {
+  width: 48rpx;
+  height: 48rpx;
+  border: 6rpx solid #dbe8fb;
+  border-top-color: #3157d5;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 分割线 */
+.divider {
+  height: 1rpx;
+  background: #eef0f5;
+  margin: 20rpx 0;
+}

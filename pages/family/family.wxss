@@ -1,0 +1,51 @@
+.card-head { display: flex; align-items: baseline; justify-content: space-between; }
+.member { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f0f1f5; }
+.member:last-child { border-bottom: 0; }
+.avatar {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 700;
+  text-align: center;
+  line-height: 72rpx;
+  margin-right: 20rpx;
+  overflow: hidden;
+  flex: none;
+}
+.avatar-img { width: 100%; height: 100%; display: block; }
+.member-info { flex: 1; display: flex; flex-direction: column; }
+.member-name-row { display: flex; align-items: center; }
+.member-name { font-size: 29rpx; font-weight: 700; }
+.member-role { font-size: 23rpx; color: #8a93a5; margin-top: 6rpx; }
+.member-arrow { font-size: 40rpx; color: #c7d2e8; }
+
+.invite-btn { width: 100%; margin: 4rpx 0 12rpx; }
+.invite-hint { display: block; font-size: 22rpx; color: #8a93a5; line-height: 1.6; margin-bottom: 24rpx; }
+.invite-card { margin-top: 20rpx; }
+.invite-code {
+  font-size: 52rpx;
+  font-weight: 800;
+  letter-spacing: 6rpx;
+  color: #3157d5;
+  background: #eef2ff;
+  border: 1rpx dashed #b9c6ff;
+  border-radius: 14rpx;
+  text-align: center;
+  padding: 24rpx 0;
+  margin: 12rpx 0 16rpx;
+}
+
+.vis-row { display: flex; align-items: center; margin-top: 18rpx; }
+.vis-desc { font-size: 24rpx; color: #667085; }
+
+.view-banner {
+  background: #eaf7f1;
+  border: 1rpx solid #cdeadd;
+  border-radius: 18rpx;
+  padding: 24rpx;
+  margin-top: 8rpx;
+}
+.view-banner-title { display: block; font-size: 26rpx; font-weight: 700; color: #137a54; }
+.view-banner-sub { display: block; font-size: 23rpx; color: #4a7c68; margin-top: 8rpx; line-height: 1.6; }

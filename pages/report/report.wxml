@@ -1,0 +1,49 @@
+<view class="page">
+  <view class="hero">
+    <text class="hero-eyebrow">家庭周报</text>
+    <text class="hero-title">这一周，家里的事</text>
+    <text class="hero-sub">{{weekLabel}} · 由事务自动汇聚，定期回看与分享。</text>
+  </view>
+
+  <block wx:if="{{hasData}}">
+    <view class="summary">
+      <view class="summary-item"><text class="summary-num green">{{doneCount}}</text><text class="summary-label">已完成</text></view>
+      <view class="summary-item"><text class="summary-num amber">{{unclosedCount}}</text><text class="summary-label">未闭环</text></view>
+      <view class="summary-item"><text class="summary-num">{{activeCount}}</text><text class="summary-label">进行中</text></view>
+    </view>
+
+    <view class="card">
+      <text class="card-title">✓ 已完成</text>
+      <view wx:if="{{doneList.length === 0}}" class="card-sub">本周暂无完成记录</view>
+      <view wx:for="{{doneList}}" wx:key="id" class="list-line">
+        <text class="list-dot green-dot"></text>
+        <text class="list-text">{{item.title}}</text>
+        <text class="list-who">{{item.assignee}}</text>
+      </view>
+    </view>
+
+    <view class="card">
+      <text class="card-title">! 未闭环 / 需注意</text>
+      <view wx:if="{{riskList.length === 0}}" class="card-sub">没有需要担心的，很好</view>
+      <view wx:for="{{riskList}}" wx:key="id" class="list-line">
+        <text class="list-dot amber-dot"></text>
+        <text class="list-text">{{item.title}}</text>
+        <text class="list-who">{{item.stateLabel}}</text>
+      </view>
+    </view>
+
+    <view class="share-card">
+      <text class="share-brand">家序 · 本周家庭周报</text>
+      <text class="share-line">完成 {{doneCount}} 件 · 待闭环 {{unclosedCount}} 件 · 家人 {{memberCount}} 位</text>
+      <text class="share-slogan">说过的事有人接，重要的人记得住。</text>
+    </view>
+    <button class="primary-button share-btn" bindtap="share">生成分享卡</button>
+    <text class="share-hint">分享卡只含统计不含隐私，可复制到家人群。</text>
+  </block>
+
+  <view wx:else class="state-card">
+    <text class="state-icon">○</text>
+    <text class="state-title">这一周还没有可汇总的事</text>
+    <text class="state-desc">记下并处理几件事之后，这里会自动生成完成数、未闭环项与分享卡。现在不会生成空白周报。</text>
+  </view>
+</view>

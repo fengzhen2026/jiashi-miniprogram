@@ -1,0 +1,190 @@
+// 家序 · 数据层门面（双轨并存）
+// 演示模式 → utils/local-store.js：本地 demo_* 示例数据，免登录、退出即清空。
+// 正式模式 → utils/cloud-store.js：云端数据，需登录并加入家庭。
+// 页面统一 require 本门面；对外契约对齐云版 Promise 风格：
+//   createTaskStore() 返回对象，其 list/create/update/remove/addLog 均返回 Promise<{data,error}>；
+//   listMembers() / listMemory() / findSimilar() 均返回 Promise<数组>；
+//   dueTextOf / nextDueAt / sortByDue / groupByDue / guardError / getFamilyContext / 模式状态为同步工具。
+// 模式、引导、迁移状态属「设备本地状态」，恒由 local-store 管理，不随云端账号迁移。
+
+const localStore = require('./local-store');
+const cloudStore = require('./cloud-store');
+const config = require('./config');
+
+// 回退开关：DEMO_MODE_ENABLED=false 时一切请求走正式（云端）路径，无需回滚数据层。
+function isDemo() {
+  return !!config.DEMO_MODE_ENABLED && localStore.isDemoMode();
+}
+function backend() {
+  return isDemo() ? localStore : cloudStore;
+}
+
+// ---------- 模式 / 引导 / 迁移（设备本地状态，恒走 local-store）----------
+function currentMode() { return isDemo() ? 'demo' : 'live'; }
+function isDemoMode() { return isDemo(); }
+function setMode(mode) { localStore.setMode(mode); }
+function keys() { return localStore.keys(); }
+function isOnboarded() { return localStore.isOnboarded(); }
+function markOnboarded() { localStore.markOnboarded(); }
+function guideState() { return localStore.guideState(); }
+function markGuideDone() { localStore.markGuideDone(); }
+// 所在城市属设备本地状态（演示/正式共用同一份），不随云端账号迁移。
+function getCity() { return localStore.getCity(); }
+function setCity(city) { return localStore.setCity(city); }
+function resetGuide() { localStore.resetGuide(); }
+function seedDemo() { localStore.seedDemo(); }
+function clearDemo() { localStore.clearDemo(); }
+function migrationV2() { return localStore.migrationV2(); }
+function markMigrationDone() { localStore.markMigrationDone(); }
+function applyMigration(selected) { localStore.applyMigration(selected); }
+
+// 仅作用于设备本地存储（演示空间 / 历史本地数据），不触碰云端。
+function resetAll() { return localStore.resetAll(); }
+
+// ---------- 数据读写（按模式委托，统一 Promise 契约）----------
+function createTaskStore() { return backend().createTaskStore(); }
+
+function listMembers() {
+  return isDemo() ? Promise.resolve(localStore.listMembers()) : cloudStore.listMembers();
+}
+function listMemory() {
+  return isDemo() ? Promise.resolve(localStore.listMemory()) : cloudStore.listMemory();
+}
+function findSimilar(title, dueAt) {
+  return isDemo() ? Promise.resolve(localStore.findSimilar(title, dueAt)) : cloudStore.findSimilar(title, dueAt);
+}
+// 名字 → 真实成员 uid；演示模式下按本地成员表同名匹配。
+function findMemberByName(name) {
+  if (!isDemo()) return cloudStore.findMemberByName(name);
+  const hit = (localStore.listMembers() || []).filter(function (m) {
+    return m.name === name;
+  })[0];
+  return Promise.resolve(hit ? hit.id : '');
+}
+function addMemory(kind, name, detail) {
+  if (isDemo()) {
+    return Promise.resolve({ data: null, error: { code: 'DEMO_MODE', message: '演示模式不保存记忆' } });
+  }
+  return cloudStore.addMemory(kind, name, detail);
+}
+// 修改「家人怎么称呼我」；演示模式无真实身份，不落库。
+function updateMyName(name) {
+  if (isDemo()) {
+    return Promise.resolve({ data: null, error: { code: 'DEMO_MODE', message: '演示模式的称呼不可修改' } });
+  }
+  return cloudStore.updateMyName(name);
+}
+// 修改「我的头像」；演示模式无真实身份，不落库。
+function updateMyAvatar(dataUrl) {
+  if (isDemo()) {
+    return Promise.resolve({ data: null, error: { code: 'DEMO_MODE', message: '演示模式的头像不可修改' } });
+  }
+  return cloudStore.updateMyAvatar(dataUrl);
+}
+// 换头像主入口：云存储优先，不通则回落 base64（细节在 cloud-store 内）。
+function uploadMyAvatar(tempPath) {
+  if (isDemo()) {
+    return Promise.resolve({ data: null, error: { code: 'DEMO_MODE', message: '演示模式的头像不可修改' } });
+  }
+  return cloudStore.uploadMyAvatar(tempPath);
+}
+function clearMyAvatar() {
+  if (isDemo()) {
+    return Promise.resolve({ data: null, error: { code: 'DEMO_MODE', message: '演示模式的头像不可修改' } });
+  }
+  return cloudStore.clearMyAvatar();
+}
+
+// ---------- 身份 / 家庭（正式模式委托云端；演示模式安全降级）----------
+// 中性上下文，不含任何演示人设名；供 family 等页读取 meName 时使用。
+const DEMO_CTX = { familyId: 'demo', familyName: '演示', meId: 'demo-me', meName: '我' };
+function demoReject() {
+  return Promise.resolve({ data: null, error: { code: 'DEMO_MODE', message: '演示模式无需登录' } });
+}
+function getSession() {
+  return isDemo() ? Promise.resolve(null) : cloudStore.getSession();
+}
+function getFamilyContext() {
+  return isDemo() ? Object.assign({}, DEMO_CTX) : cloudStore.getFamilyContext();
+}
+function setFamilyContext(ctx) { if (!isDemo()) cloudStore.setFamilyContext(ctx); }
+function clearFamilyContext() { if (!isDemo()) cloudStore.clearFamilyContext(); }
+function createFamily(name, inviteCode, display) {
+  return isDemo() ? demoReject() : cloudStore.createFamily(name, inviteCode, display);
+}
+function joinFamily(inviteCode, displayName) {
+  return isDemo() ? demoReject() : cloudStore.joinFamily(inviteCode, displayName);
+}
+function restoreFamily() {
+  return isDemo() ? demoReject() : cloudStore.restoreFamily();
+}
+
+// 演示模式下「退出」等价退出演示：清 demo_* 并切回 live，引导卡保留。
+// 注意：调用方需在调用前捕获 isDemoMode()，因为 clearDemo() 会把模式切回 live。
+function signOut() {
+  if (isDemo()) {
+    localStore.clearDemo();
+    // 退出演示后引导卡仍在：完成锚点是「第一条真实事务」，不是「点过二选一」。
+    localStore.resetGuide();
+    return Promise.resolve({ data: { mode: 'live' }, error: null });
+  }
+  return cloudStore.signOut();
+}
+
+// 关键降级：演示模式绝不因 NO_SESSION / NO_FAMILY 把用户 reLaunch 到登录页。
+function guardError(err) {
+  return isDemo() ? false : cloudStore.guardError(err);
+}
+
+// ---------- 纯工具（与存储无关，恒取本地实现）----------
+const dueTextOf = localStore.dueTextOf;
+const nextDueAt = localStore.nextDueAt;
+const sortByDue = localStore.sortByDue;
+const groupByDue = localStore.groupByDue;
+
+module.exports = {
+  // 数据
+  createTaskStore,
+  listMembers,
+  listMemory,
+  findSimilar,
+  findMemberByName,
+  addMemory,
+  updateMyName,
+  updateMyAvatar,
+  uploadMyAvatar,
+  clearMyAvatar,
+  resetAll,
+  // 模式 / 引导 / 迁移
+  currentMode,
+  isDemoMode,
+  setMode,
+  keys,
+  isOnboarded,
+  markOnboarded,
+  guideState,
+  markGuideDone,
+  resetGuide,
+  getCity,
+  setCity,
+  seedDemo,
+  clearDemo,
+  migrationV2,
+  markMigrationDone,
+  applyMigration,
+  // 身份 / 家庭
+  getSession,
+  getFamilyContext,
+  setFamilyContext,
+  clearFamilyContext,
+  createFamily,
+  joinFamily,
+  restoreFamily,
+  signOut,
+  guardError,
+  // 纯工具
+  dueTextOf,
+  nextDueAt,
+  sortByDue,
+  groupByDue,
+};
