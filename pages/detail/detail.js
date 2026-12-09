@@ -27,7 +27,6 @@ Page({
   },
 
   onLoad(options) {
-    const self = this;
     const live = !store.isDemoMode();
     const ctx = store.getFamilyContext() || {};
     this.setData({
@@ -37,19 +36,6 @@ Page({
       meName: live ? (ctx.meName || '我') : '',
       // 两种模式都可切换：正式模式切到家人即「代操作」，轨迹强制双重署名。
       canSwitch: true,
-    });
-    store.listMembers().then(function (members) {
-      const list = members || [];
-      const me = list.filter(function (m) { return m.isMe; })[0];
-      const first = me || list[0] || { id: '', name: '我' };
-      self.setData({
-        members: list,
-        activeMemberId: first.id,
-        activeMemberName: first.name,
-      }, function () {
-        self.refreshIdentity();
-        self.loadTask();
-      });
     });
   },
 
@@ -86,7 +72,29 @@ Page({
     this.setData({ isProxy: proxy, signerName: this.signerName() });
   },
 
-  onShow() { this.loadTask(); },
+  // 必须在 onShow 拉成员：从「我的」页设完头像返回时页面实例被复用，
+  // 只刷任务不刷成员会让头像一直是旧的（姓名首字）。首次 onShow 也会触发，无副作用。
+  onShow() { this.refreshMembers(); },
+
+  refreshMembers() {
+    const self = this;
+    const prevId = this.data.activeMemberId;
+    return store.listMembers().then(function (members) {
+      const list = members || [];
+      const me = list.filter(function (m) { return m.isMe; })[0];
+      // 保留当前视角：用户切到家人后从别页返回，不应被重置成「我」。
+      const chosen = list.filter(function (m) { return m.id === prevId; })[0];
+      const first = chosen || me || list[0] || { id: '', name: '我' };
+      self.setData({
+        members: list,
+        activeMemberId: first.id,
+        activeMemberName: first.name,
+      }, function () {
+        self.refreshIdentity();
+        self.loadTask();
+      });
+    });
+  },
 
   loadTask() {
     const self = this;
