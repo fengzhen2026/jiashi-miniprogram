@@ -179,3 +179,41 @@ view, text { box-sizing: border-box; }
   background: #eef0f5;
   margin: 20rpx 0;
 }
+
+/* ---------- 通用确认层（自绘，规避原生 wx.showModal 真机静默失败） ---------- */
+.exit-mask {
+  position: fixed;
+  left: 0; right: 0; top: 0; bottom: 0;
+  background: rgba(16, 24, 40, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 56rpx;
+  z-index: 999;
+}
+.exit-sheet {
+  width: 100%;
+  background: #ffffff;
+  border-radius: 26rpx;
+  padding: 44rpx 36rpx 32rpx;
+  box-shadow: 0 16rpx 48rpx rgba(16, 24, 40, 0.18);
+}
+.exit-title { display: block; font-size: 34rpx; font-weight: 800; color: #172033; }
+.exit-desc { display: block; font-size: 26rpx; color: #667085; line-height: 1.7; margin-top: 18rpx; }
+.exit-actions { display: flex; margin-top: 40rpx; }
+.exit-btn {
+  flex: 1;
+  text-align: center;
+  padding: 26rpx 0;
+  border-radius: 16rpx;
+  font-size: 28rpx;
+  font-weight: 700;
+}
+.exit-btn-hover { opacity: 0.7; }
+.exit-ghost { background: #f2f4f7; color: #475467; margin-right: 20rpx; }
+.exit-danger { background: #b42318; color: #ffffff; }
+.exit-col { flex-direction: column; }
+.exit-col .exit-btn { width: 100%; }
+.exit-primary { background: #3157d5; color: #ffffff; margin-bottom: 20rpx; }
+.exit-row { display: flex; width: 100%; }
+.exit-danger-ghost { background: #ffffff; color: #b42318; border: 1rpx solid #f0c9c4; }

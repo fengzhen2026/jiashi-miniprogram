@@ -230,6 +230,24 @@ function findMemberByName(name) {
     }));
 }
 
+// 从原话或标题中抽取人物。原话优先，避免标题清洗后残留动作词导致漏抽。
+// 兼容「接冯舒雅，」「接冯舒雅 接」「送朵朵放学」等写法，并排除「接送孩子」这类泛称。
+function extractMemoryPerson(text) {
+  const source = normalizeTitle(text);
+  if (!source) return '';
+  const re = /(?:接|送|陪|带)\s*([\u4e00-\u9fa5]{2,4}?)(?=放学|上学|下课|回家|去|到|，|,|。|\s|$)/g;
+  let m;
+  while ((m = re.exec(source)) !== null) {
+    const prev = source.charAt(m.index - 1);
+    const name = m[1];
+    if (prev && '接送陪带'.indexOf(prev) !== -1) continue;
+    if (/^[接送陪带]/.test(name)) continue;
+    if (/^(?:孩子|宝贝|小孩|老人)$/.test(name)) continue;
+    return name;
+  }
+  return '';
+}
+
 // 从事务里沉淀长期记忆：地点直接落库，人物用「接/送/陪/带 + 人名」的模式抽取。
 // 只做新增去重，不改他人记录（memories 的 update 策略限定创建者）。
 function learnFromPayload(payload) {
@@ -238,9 +256,8 @@ function learnFromPayload(payload) {
   const items = [];
   const place = normalizeTitle(payload.location);
   if (place) items.push({ kind: 'place', name: place, detail: '事务地点' });
-  const title = normalizeTitle(payload.title);
-  const m = /(?:接|送|陪|带)([\u4e00-\u9fa5]{2,4}?)(?:放学|上学|下课|回家|去|到|，|,|$)/.exec(title || '');
-  if (m && m[1]) items.push({ kind: 'person', name: m[1], detail: '事务相关' });
+  const person = extractMemoryPerson(payload.rawText || '') || extractMemoryPerson(payload.title || '');
+  if (person) items.push({ kind: 'person', name: person, detail: '事务相关' });
   if (!items.length) return Promise.resolve(null);
   return safe(cloud.database.from('memories')
     .select('name, kind')
@@ -664,6 +681,7 @@ module.exports = {
   createTaskStore,
   findSimilar,
   findMemberByName,
+  extractMemoryPerson,
   listMembers,
   listMemory,
   addMemory,

@@ -55,10 +55,12 @@ function dateKey(ms) {
   return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
 }
 
-// 相对日前缀：今天 / 明天 / 后天 / N天后。
-// 按自然日 0 点对齐求差，跨月（12月31日→1月1日）与跨年结果正确，不受时刻影响。
-// 过去日期返回空串：逾期已由红色样式表达，再叠一层「昨天」会让同一行出现两种时间口径。
-// 8 天以外返回空串：远期事项保留「12月20日」这种绝对日期更有用。
+// 相对日前缀。
+// 未来按自然日 0 点对齐求差（今天/明天/后天/N天后），跨月与跨年正确。
+// 过去按**滚动时长**分两段：不足 24 小时说「超时N小时/N分钟」，满 24 小时转「逾期N天」。
+// 用滚动时长而非自然日，是为了修掉「昨天 23:50 的事今天 00:10 就显示逾期1天」的荒谬；
+// 逾期天数仍用自然日差，口语里「前天的事」就说逾期 2 天。
+// 8 天以外的未来事项返回空串，保留绝对日期更有用。
 function toRelativeDay(dueAt, now, state, hasClock) {
   if (!dueAt) return '';
   const a = new Date(dueAt);
@@ -68,26 +70,27 @@ function toRelativeDay(dueAt, now, state, hasClock) {
     return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
   };
   const diff = dayIndex(a) - dayIndex(b);
-  if (diff === 0) {
-    if (state === 'done') return '今天';
-    // 当天已过时刻：直接给超时时长。只对含具体时刻的事项生效——
-    // 未写时刻的事项按 09:00 占位（见 compose），据此判超时会给出错误信息。
-    if (hasClock) {
-      const ms = b.getTime() - a.getTime();
-      if (ms >= 3600000) return '超时' + Math.floor(ms / 3600000) + '小时';
-    }
-    return '今天';
+  const ms = b.getTime() - a.getTime();
+
+  // 已完成：按日历日回答「哪天做完的」，与逾期口径无关
+  if (state === 'done') {
+    if (diff === 0) return '今天';
+    if (diff === -1) return '昨天';
+    if (diff === -2) return '前天';
+    if (diff < -2 && diff >= -7) return (-diff) + '天前';
+    return '';
   }
+
+  // 未完成且已过时刻：24 小时内用小时/分钟，跨天后仍按实际耽误时长表述。
+  // 只对含具体时刻的事项生效——未写时刻的按 09:00 占位（见 compose），据此判超时会给出错误信息。
+  if (hasClock && ms >= 60000 && ms < 86400000) {
+    if (ms < 3600000) return '超时' + Math.floor(ms / 60000) + '分钟';
+    return '超时' + Math.floor(ms / 3600000) + '小时';
+  }
+
+  if (diff === 0) return '今天';
   if (diff < 0) {
     const n = -diff;
-    // 已完成：说「昨天/前天」，回答「什么时候做完的」
-    if (state === 'done') {
-      if (n === 1) return '昨天';
-      if (n === 2) return '前天';
-      if (n <= 7) return n + '天前';
-      return '';
-    }
-    // 未完成逾期：说「逾期N天」，回答「欠了几天」——比「昨天」少一次心算
     if (n > 30) return '';
     return '逾期' + n + '天';
   }

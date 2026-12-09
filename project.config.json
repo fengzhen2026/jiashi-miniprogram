@@ -5,6 +5,10 @@
       {
         "value": ".workbuddy",
         "type": "folder"
+      },
+      {
+        "value": "_test_",
+        "type": "prefix"
       }
     ],
     "include": []

@@ -47,4 +47,30 @@
       <button class="primary-button" bindtap="enter">进入家序</button>
     </view>
   </block>
+
+  <!-- 演示期记录导入：登录/建家庭成功后询问 -->
+  <view wx:if="{{importOpen}}" class="exit-mask" catchtap="noop">
+    <view class="exit-sheet" catchtap="noop">
+      <text class="exit-title">{{importBusy ? '正在导入' : '导入演示记录'}}</text>
+      <text class="exit-desc" wx:if="{{!importBusy}}">检测到 {{importCount}} 条在演示模式下记的事务。要导入到「{{importTarget}}」吗？导入后家庭成员都能看到。</text>
+
+      <!-- 写入进度：逐条串行写入，数字即真实完成数 -->
+      <view wx:if="{{importBusy}}" class="import-progress">
+        <view class="import-progress-head">
+          <text class="import-progress-count">已导入 {{importDone}} / {{importTotal}}</text>
+          <text class="import-progress-pct">{{importPercent}}%</text>
+        </view>
+        <view class="import-bar">
+          <view class="import-bar-fill" style="width: {{importPercent}}%"></view>
+        </view>
+        <text class="import-progress-tip" wx:if="{{importFail > 0}}">{{importFail}} 条未成功，结束后可重试</text>
+        <text class="import-progress-tip" wx:else>正在写入「{{importTarget}}」，请勿退出</text>
+      </view>
+
+      <view wx:else class="exit-actions exit-col">
+        <view class="exit-btn exit-primary" hover-class="exit-btn-hover" catchtap="doImport">导入 {{importCount}} 条</view>
+        <view class="exit-btn exit-ghost" hover-class="exit-btn-hover" catchtap="skipImport">不要了，丢弃</view>
+      </view>
+    </view>
+  </view>
 </view>

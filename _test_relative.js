@@ -27,15 +27,26 @@ eq(due.toRelativeDay(at(2026, 12, 11, 8, 0), now), '3天后', '12-11 = 3天后')
 eq(due.toRelativeDay(at(2026, 12, 15, 23, 0), now), '7天后', '第 7 天仍给前缀');
 eq(due.toRelativeDay(at(2026, 12, 16, 0, 30), now), '', '第 8 天回到绝对日期');
 
-console.log('[2] 当天已过时刻：超时N小时');
+console.log('[2] 24 小时内已过时刻：超时N小时 / N分钟');
 eq(due.toRelativeDay(at(2026, 12, 8, 9, 0), now, 'todo', true), '超时8小时', '09:00 到 17:30 = 超时8小时');
 eq(due.toRelativeDay(at(2026, 12, 8, 6, 0), now, 'todo', true), '超时11小时', '06:00 = 超时11小时');
-eq(due.toRelativeDay(at(2026, 12, 8, 0, 30), now, 'todo', true), '超时17小时', '最大到 17 小时，跨天由「逾期」接管');
-eq(due.toRelativeDay(at(2026, 12, 8, 16, 45), now, 'todo', true), '今天', '刚过 45 分钟不提示，红字+时刻已足够');
+eq(due.toRelativeDay(at(2026, 12, 8, 0, 30), now, 'todo', true), '超时17小时', '当日零点后 17 小时');
+eq(due.toRelativeDay(at(2026, 12, 8, 16, 45), now, 'todo', true), '超时45分钟', '不足 1 小时给分钟');
+eq(due.toRelativeDay(at(2026, 12, 8, 17, 29), now, 'todo', true), '超时1分钟', '刚过 1 分钟');
+eq(due.toRelativeDay(at(2026, 12, 8, 17, 30), now, 'todo', true), '今天', '刚到点不算超时');
 eq(due.toRelativeDay(at(2026, 12, 8, 18, 0), now, 'todo', true), '今天', '未到点仍是今天');
 eq(due.toRelativeDay(at(2026, 12, 8, 9, 0), now, 'done', true), '今天', '已完成不显示超时');
 eq(due.toRelativeDay(at(2026, 12, 8, 9, 0), now, 'todo', false), '今天', '不含具体时刻的事项不算超时（09:00 是占位值）');
 eq(due.toRelativeDay(at(2026, 12, 8, 9, 0), now, 'todo'), '今天', '缺省 hasClock 视为不含时刻');
+
+console.log('[2b] 跨天未满 24 小时：仍按滚动时长');
+eq(due.toRelativeDay(at(2026, 12, 7, 20, 0), now, 'todo', true), '超时21小时', '昨天 20:00 = 21.5 小时');
+eq(due.toRelativeDay(at(2026, 12, 7, 18, 0), now, 'todo', true), '超时23小时', '昨天 18:00 = 23.5 小时，边界前');
+eq(due.toRelativeDay(at(2026, 12, 7, 17, 35), now, 'todo', true), '超时23小时', '跨零点仅 25 分钟不再跳「逾期1天」');
+eq(due.toRelativeDay(at(2026, 12, 7, 23, 50), at(2026, 12, 8, 0, 20), 'todo', true), '超时30分钟', '昨夜 23:50 到现在 00:20 = 30 分钟');
+eq(due.toRelativeDay(at(2026, 12, 7, 17, 30), now, 'todo', true), '逾期1天', '满 24 小时转「逾期1天」');
+eq(due.toRelativeDay(at(2026, 12, 7, 17, 0), now, 'todo', true), '逾期1天', '24.5 小时 = 逾期1天');
+eq(due.toRelativeDay(at(2026, 12, 7, 20, 0), now, 'todo', false), '逾期1天', '未写时刻按自然日直接逾期');
 
 console.log('[3] 过去：逾期项说「逾期N天」');
 eq(due.toRelativeDay(at(2026, 12, 7, 10, 0), now, 'todo'), '逾期1天', '昨天 → 逾期1天');

@@ -1,8 +1,8 @@
 <view class="page">
-  <!-- 演示模式常驻横幅：边界可见、随时可退 -->
-  <view wx:if="{{demoMode}}" class="demo-banner">
+  <!-- 演示模式常驻横幅：整条可点，避免只有右侧小字可点的误触盲区 -->
+  <view wx:if="{{demoMode}}" class="demo-banner" hover-class="demo-banner-hover" hover-stay-time="80" bindtap="exitDemo">
     <text class="demo-banner-text">演示中 · 这里都是示例数据，不会保留</text>
-    <text class="demo-banner-action" bindtap="exitDemo">退出演示 ›</text>
+    <view class="demo-banner-action">退出演示 ›</view>
   </view>
 
   <view class="hero">
@@ -110,5 +110,31 @@
       <text class="report-sub">已完成、未闭环、下周风险，一键生成分享卡</text>
     </view>
     <text class="report-arrow">›</text>
+  </view>
+
+  <!-- 退出演示确认层：自绘弹层，不依赖原生 wx.showModal（真机上存在静默失败） -->
+  <view wx:if="{{exitConfirm}}" class="exit-mask" catchtap="cancelExitDemo">
+    <view class="exit-sheet" catchtap="noop">
+      <text class="exit-title">退出演示</text>
+
+      <block wx:if="{{exitMineCount > 0}}">
+        <text class="exit-desc">你在这台设备上记了 {{exitMineCount}} 条（不含示例）。可以保留，登录或创建家庭后再导入；也可以全部清空。</text>
+        <view class="exit-actions exit-col">
+          <view class="exit-btn exit-primary" hover-class="exit-btn-hover" catchtap="confirmExitKeep">保留 {{exitMineCount}} 条并退出</view>
+          <view class="exit-row">
+            <view class="exit-btn exit-ghost" hover-class="exit-btn-hover" catchtap="cancelExitDemo">再想想</view>
+            <view class="exit-btn exit-danger-ghost" hover-class="exit-btn-hover" catchtap="confirmExitClear">全部清空</view>
+          </view>
+        </view>
+      </block>
+
+      <block wx:else>
+        <text class="exit-desc">示例数据只存在这台设备上，退出后会被清空，不会保留。接下来需要微信登录或创建家庭，才能记录你自己的事。</text>
+        <view class="exit-actions">
+          <view class="exit-btn exit-ghost" hover-class="exit-btn-hover" catchtap="cancelExitDemo">再想想</view>
+          <view class="exit-btn exit-danger" hover-class="exit-btn-hover" catchtap="confirmExitClear">清空示例并退出</view>
+        </view>
+      </block>
+    </view>
   </view>
 </view>

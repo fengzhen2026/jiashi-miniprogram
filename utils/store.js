@@ -60,6 +60,12 @@ function setCity(city) { return localStore.setCity(city); }
 function resetGuide() { localStore.resetGuide(); }
 function seedDemo() { localStore.seedDemo(); }
 function clearDemo() { localStore.clearDemo(); }
+// 演示数据去留：内置示例（seed）与用户自建可区分，退出时可选择保留自建部分。
+function countUserTasks() { return localStore.countUserTasks(); }
+function extractUserTasks() { return localStore.extractUserTasks(); }
+function getPendingImport() { return localStore.getPendingImport(); }
+function savePendingImport(list) { return localStore.savePendingImport(list); }
+function clearPendingImport() { localStore.clearPendingImport(); }
 function migrationV2() { return localStore.migrationV2(); }
 function markMigrationDone() { localStore.markMigrationDone(); }
 function applyMigration(selected) { localStore.applyMigration(selected); }
@@ -195,6 +201,11 @@ module.exports = {
   setCity,
   seedDemo,
   clearDemo,
+  countUserTasks,
+  extractUserTasks,
+  getPendingImport,
+  savePendingImport,
+  clearPendingImport,
   migrationV2,
   markMigrationDone,
   applyMigration,

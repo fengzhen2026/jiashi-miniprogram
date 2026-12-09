@@ -186,6 +186,12 @@ function seedDemo() {
     { id: 'l1', kind: 'place', name: '实验小学', detail: '朵朵学校 · 望京', refs: 4, demo: true },
     { id: 'f1', kind: 'prefer', name: '朵朵忌口', detail: '不吃香菜', refs: 3, demo: true },
   ];
+  // 内置示例统一打 seed 标记 + 固定 id：
+  // ① 区分「内置示例」与「用户自建」，退出演示时只清前者、可保留后者；
+  // ② 固定 id 避免重复 seed 产生重复条目。
+  tasks.forEach(function (t, i) { t.id = 'seed-task-' + (i + 1); t.seed = true; });
+  members.forEach(function (m) { m.seed = true; });
+  memory.forEach(function (m) { m.seed = true; });
   write(K.TASK, tasks);
   write(K.MEMBER, members);
   write(K.MEMORY, memory);
@@ -197,6 +203,76 @@ function clearDemo() {
   [DEMO_KEYS.TASK, DEMO_KEYS.MEMBER, DEMO_KEYS.MEMORY, DEMO_KEYS.SEEDED].forEach(remove);
   setMode('live');
 }
+
+// ---------- 用户自建 vs 内置示例 ----------
+// 判定：seed 标记优先；升级前写入的存量示例没有 seed 字段，用 title+rawText 签名兜底识别，
+// 避免把 6 条示例误当成「用户自建」提示导入。存量识别失败一律按自建处理——宁多留，不误删。
+const SEED_SIGNATURES = [
+  { title: '接朵朵放学', rawText: '周四下午4点半接朵朵，让爸爸接' },
+  { title: '预约儿童体检', rawText: '下周带朵朵去体检' },
+  { title: '等快递退款到账', rawText: '那件外套退款还没到' },
+  { title: '看看王阿姨推荐的钢琴老师', rawText: '王阿姨推荐的钢琴老师，下周问一下' },
+  { title: '交物业费', rawText: '物业费交一下' },
+  { title: '今天取快递', rawText: '今天取一下快递' },
+];
+function isSeedTask(t) {
+  if (!t) return false;
+  if (t.seed === true) return true;
+  return SEED_SIGNATURES.some(function (s) {
+    return t.title === s.title && t.rawText === s.rawText;
+  });
+}
+function isUserTask(t) {
+  return !!t && !isSeedTask(t);
+}
+function countUserTasks() {
+  if (isDemoMode()) seedDemo();
+  const items = read(keys().TASK) || [];
+  return items.filter(isUserTask).length;
+}
+// 抽取可迁移字段：只带走内容，不带走 demo 身份与本地日志。
+function extractUserTasks() {
+  if (isDemoMode()) seedDemo();
+  const items = read(keys().TASK) || [];
+  return items.filter(isUserTask).map(function (t) {
+    return {
+      title: t.title || '',
+      note: t.note || '',
+      location: t.location || '',
+      assignee: t.assignee || '',
+      visibility: t.visibility || 'core_family',
+      viewType: t.viewType || 'todo',
+      state: t.state || 'pending',
+      dueAt: t.dueAt || 0,
+      repeat: t.repeat || '',
+      rawText: t.rawText || '',
+      createdAt: t.createdAt || Date.now(),
+    };
+  });
+}
+
+// ---------- 待导入清单（本机暂存，登录/建家庭后询问导入） ----------
+// 只存内容，不含身份；按 title+createdAt 去重，支持多次演示叠加。
+const PENDING_KEY = 'jiashi_pending_import_v1';
+function getPendingImport() {
+  const v = read(PENDING_KEY);
+  return Array.isArray(v) ? v : [];
+}
+function savePendingImport(list) {
+  const merged = getPendingImport().slice();
+  const seen = {};
+  merged.forEach(function (t) { seen[(t.title || '') + '|' + (t.createdAt || 0)] = true; });
+  (list || []).forEach(function (t) {
+    if (!t || !t.title) return;
+    const k = (t.title || '') + '|' + (t.createdAt || 0);
+    if (seen[k]) return;
+    seen[k] = true;
+    merged.push(t);
+  });
+  write(PENDING_KEY, merged);
+  return merged.length;
+}
+function clearPendingImport() { remove(PENDING_KEY); }
 
 // ---------- 存量用户迁移（一次性、用户勾选、不自动删） ----------
 // 返回 pending=false 表示无需迁移；pending=true 时 items 为候选清单，逐条可由用户勾选。
@@ -512,6 +588,13 @@ module.exports = {
   resetAll,
   seedDemo,
   clearDemo,
+  isUserTask,
+  isSeedTask,
+  countUserTasks,
+  extractUserTasks,
+  getPendingImport,
+  savePendingImport,
+  clearPendingImport,
   currentMode,
   isDemoMode,
   setMode,

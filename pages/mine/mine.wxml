@@ -92,4 +92,24 @@
   </view>
 
   <view class="version-note">{{versionNote}}</view>
+
+  <!-- 退出确认层：自绘，不依赖原生 wx.showModal -->
+  <view wx:if="{{exitOpen}}" class="exit-mask" catchtap="cancelExit">
+    <view class="exit-sheet" catchtap="noop">
+      <text class="exit-title">{{exitTitle}}</text>
+      <text class="exit-desc">{{exitDesc}}</text>
+
+      <view wx:if="{{exitMineCount > 0}}" class="exit-actions exit-col">
+        <view class="exit-btn exit-primary" hover-class="exit-btn-hover" catchtap="confirmExitKeep">{{exitBtn}}</view>
+        <view class="exit-row">
+          <view class="exit-btn exit-ghost" hover-class="exit-btn-hover" catchtap="cancelExit">再想想</view>
+          <view class="exit-btn exit-danger-ghost" hover-class="exit-btn-hover" catchtap="confirmExitClear">全部清空</view>
+        </view>
+      </view>
+      <view wx:else class="exit-actions">
+        <view class="exit-btn exit-ghost" hover-class="exit-btn-hover" catchtap="cancelExit">再想想</view>
+        <view class="exit-btn exit-danger" hover-class="exit-btn-hover" catchtap="confirmExitClear">{{exitBtn}}</view>
+      </view>
+    </view>
+  </view>
 </view>

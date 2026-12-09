@@ -23,9 +23,122 @@ Page({
     displayName: '',
     loginError: '',
     familyError: '',
+    importOpen: false,
+    importCount: 0,
+    importTarget: '',
+    importBusy: false,
+    // 导入进度：importTotal 总数 / importDone 成功数 / importFail 失败数 / importPercent 百分比
+    importTotal: 0,
+    importDone: 0,
+    importFail: 0,
+    importPercent: 0,
   },
 
   onShow() { this.bootstrap(); },
+
+  // ---------- 演示期记录导入 ----------
+  // 触发点：已登录且拿到 familyId（bootstrap 恢复 / 创建家庭 / 加入家庭）。
+  maybeImportPending(ctx) {
+    if (!ctx || !ctx.familyId) return;
+    const list = facade.getPendingImport();
+    if (!list.length) return;
+    this.setData({
+      importOpen: true,
+      importCount: list.length,
+      importTarget: ctx.familyName || '你的家庭',
+      importBusy: false,
+      importTotal: list.length,
+      importDone: 0,
+      importFail: 0,
+      importPercent: 0,
+    });
+  },
+
+  noop() {},
+
+  skipImport() {
+    if (this.data.importBusy) return; // 写入中不允许丢弃，否则清单已被消费会造成半途丢数据
+    facade.clearPendingImport();
+    this.setData({ importOpen: false });
+    wx.showToast({ title: '已丢弃演示记录', icon: 'none' });
+  },
+
+  doImport() {
+    if (this.data.importBusy) return;
+    const list = facade.getPendingImport();
+    if (!list.length) { this.setData({ importOpen: false }); return; }
+    const self = this;
+    const ctx = facade.getFamilyContext() || {};
+    const meId = ctx.meId || '';
+    const meName = ctx.meName || '';
+    const taskStore = facade.createTaskStore();
+    this.setData({
+      importBusy: true,
+      importTotal: list.length,
+      importDone: 0,
+      importFail: 0,
+      importPercent: 0,
+    });
+
+    facade.listMembers().then(function (members) {
+      // 演示里的负责人是名字字符串，导入时映射到真实成员；映射不到就落到当前登录用户，
+      // 避免出现「未分配」导致没人接。
+      const byName = {};
+      (members || []).forEach(function (m) { if (m && m.name) byName[m.name] = m.id; });
+
+      const failed = [];
+      let ok = 0;
+      // 每处理完一条就刷新进度；N 条串行写入，进度即真实写入进度。
+      const bump = function () {
+        const processed = ok + failed.length;
+        self.setData({
+          importDone: ok,
+          importFail: failed.length,
+          importPercent: Math.min(100, Math.round((processed / list.length) * 100)),
+        });
+      };
+      const step = function (i) {
+        if (i >= list.length) {
+          // 让进度条走满再关层：最后一条写完立刻消失会像「没反应」，280ms 是感知阈值下限。
+          setTimeout(function () {
+            self.setData({ importBusy: false, importOpen: false });
+            facade.clearPendingImport();
+            if (failed.length) {
+              facade.savePendingImport(failed); // 失败项留着重试，不静默丢
+              wx.showToast({ title: '导入 ' + ok + ' 条，' + failed.length + ' 条待重试', icon: 'none', duration: 2000 });
+            } else {
+              wx.showToast({ title: '已导入 ' + ok + ' 条', icon: 'none', duration: 1500 });
+            }
+          }, list.length > 1 ? 280 : 0);
+          return;
+        }
+        const t = list[i];
+        const matched = byName[t.assignee];
+        taskStore.create({
+          title: t.title,
+          note: t.note,
+          location: t.location,
+          assignee: matched ? t.assignee : (meName || t.assignee || ''),
+          assigneeId: matched || meId,
+          visibility: t.visibility,
+          viewType: t.viewType,
+          state: t.state,
+          dueAt: t.dueAt,
+          repeat: t.repeat,
+          rawText: t.rawText,
+          force: true, // 演示记录与云端已有标题相似时也要写入，由用户自己决定去重
+        }).then(function (r) {
+          if (r && r.error) failed.push(t); else ok++;
+          bump();
+          step(i + 1);
+        }).catch(function () { failed.push(t); bump(); step(i + 1); });
+      };
+      step(0);
+    }).catch(function () {
+      self.setData({ importBusy: false });
+      wx.showToast({ title: '导入失败，稍后可在「我的」重试', icon: 'none' });
+    });
+  },
 
   bootstrap() {
     if (this._redirected) return;
@@ -39,6 +152,7 @@ Page({
       const ctx = store.getFamilyContext();
       if (ctx && ctx.familyId) {
         self.setData({ loading: false, session: session, ctx: ctx });
+        self.maybeImportPending(ctx);
         return;
       }
       // 本地无家庭上下文，尝试从云端恢复
@@ -49,7 +163,13 @@ Page({
           ctx: r.data || null,
           familyError: r.error && r.error.code !== 'NO_FAMILY' ? r.error.message : '',
         });
+        if (r.data) self.maybeImportPending(r.data);
+      }).catch(function () {
+        self.setData({ loading: false, session: session, ctx: null, familyError: '' });
       });
+    }).catch(function () {
+      // 会话读取失败不能把用户钉死在「正在恢复登录…」，降级到未登录态。
+      self.setData({ loading: false, session: null, ctx: null, loginError: '' });
     });
   },
 
@@ -110,6 +230,7 @@ Page({
         return;
       }
       self.setData({ ctx: r.data });
+      self.maybeImportPending(r.data);
     });
   },
 
@@ -128,6 +249,7 @@ Page({
         return;
       }
       self.setData({ ctx: r.data });
+      self.maybeImportPending(r.data);
     });
   },
 

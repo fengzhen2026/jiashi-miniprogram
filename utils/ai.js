@@ -628,6 +628,9 @@ function cleanTitle(normalized, strip, members) {
   });
 
   t = t.replace(/[，,。]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // 指派短语如「让爷爷接」拆掉成员名后会残留孤立的「接」。
+  // 仅清理末尾独立的接/送/陪/带，不影响「买药」「去接」等正常动作标题。
+  if (t.length > 1) t = t.replace(/\s+(?:接|送|陪|带)(?:一下)?$/, '').trim();
   if (t.length > 22) t = t.slice(0, 22).trim();
   return t || normalized.slice(0, 22);
 }

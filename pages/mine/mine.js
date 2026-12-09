@@ -17,6 +17,12 @@ Page({
     cityArr: [],
     resetLabel: '退出登录',
     versionNote: '',
+    exitOpen: false,
+    exitIsDemo: false,
+    exitMineCount: 0,
+    exitTitle: '',
+    exitDesc: '',
+    exitBtn: '',
   },
 
   onLoad() {
@@ -30,6 +36,8 @@ Page({
   },
 
   onShow() {
+    // 原生 tabBar 盖不住：切走再回来时确认层必须复位，避免误挂
+    if (this.data.exitOpen) this.setData({ exitOpen: false });
     this.refreshMode();
     this.refreshCity();
     this.refreshAvatar();
@@ -134,7 +142,7 @@ Page({
         avatarText: '演',
         profileName: '演示模式',
         profileSub: '示例数据只存这台设备 · 退出即清空',
-        resetLabel: '退出演示并清空示例',
+        resetLabel: '退出演示',
         versionNote: '家序 · 演示模式 · 数据不上传',
       });
       return;
@@ -233,24 +241,72 @@ Page({
   },
 
   // 退出：演示模式清示例并回到正式入口；正式模式退出登录。
+  // 自绘确认层替代 wx.showModal：真机上原生 modal 有静默失败的情况。
   resetDemo() {
     const demo = this.data.demoMode;
-    wx.showModal({
-      title: demo ? '退出演示' : '退出登录',
-      content: demo
-        ? '示例数据会被清空且不会保留。接下来需要微信登录或创建家庭，才能开始记录你自己的事。确认退出？'
-        : '退出后本机不再显示家庭数据；云端数据不会删除，重新登录后仍可恢复。确认？',
-      confirmText: demo ? '退出并清空' : '退出登录',
-      confirmColor: '#b42318',
-      success: (res) => {
-        if (!res.confirm) return;
-        store.signOut().then(function () {
-          wx.showToast({ title: '已退出', icon: 'success' });
-          wx.reLaunch({ url: '/pages/setup/setup' });
-        }).catch(function () {
-          wx.showToast({ title: '退出失败', icon: 'none' });
+    if (demo) {
+      const mine = store.countUserTasks();
+      if (mine > 0) {
+        this.setData({
+          exitOpen: true,
+          exitIsDemo: true,
+          exitMineCount: mine,
+          exitTitle: '退出演示',
+          exitDesc: '你在这台设备上记了 ' + mine + ' 条（不含示例）。可以保留，登录或创建家庭后再导入；也可以全部清空。',
+          exitBtn: '保留 ' + mine + ' 条并退出',
         });
-      },
+        return;
+      }
+    }
+    this.setData({
+      exitOpen: true,
+      exitIsDemo: demo,
+      exitMineCount: 0,
+      exitTitle: demo ? '退出演示' : '退出登录',
+      exitDesc: demo
+        ? '示例数据只存在这台设备上，退出后会被清空，不会保留。接下来需要微信登录或创建家庭，才能记录你自己的事。'
+        : '退出后本机不再显示家庭数据；云端数据不会删除，重新登录后仍可恢复。',
+      exitBtn: demo ? '清空示例并退出' : '退出登录',
+    });
+  },
+
+  cancelExit() {
+    this.setData({ exitOpen: false });
+  },
+
+  noop() {},
+
+  // 保留自建记录 → 写入本机待导入清单，登录/建家庭后由 setup 询问导入。
+  confirmExitKeep() {
+    const list = store.extractUserTasks();
+    store.savePendingImport(list);
+    const pending = store.getPendingImport().length;
+    this.setData({ exitOpen: false });
+    this._leave('已保留 ' + pending + ' 条，登录后可导入');
+  },
+
+  confirmExitClear() {
+    const demo = this.data.exitIsDemo;
+    this.setData({ exitOpen: false });
+    this._leave(demo ? '已退出演示' : '已退出');
+  },
+
+  _leave(tip) {
+    // 清 demo_* 失败也必须回正式入口，避免「点了没反应」。
+    let p = null;
+    try {
+      p = store.signOut();
+    } catch (e) {
+      try { store.setMode('live'); } catch (e2) {}
+    }
+    Promise.resolve(p).catch(function () {
+      try { store.setMode('live'); } catch (e3) {}
+    }).then(function () {
+      wx.showToast({ title: tip || '已退出', icon: 'none', duration: 1500 });
+      wx.reLaunch({
+        url: '/pages/setup/setup',
+        fail: function () { wx.reLaunch({ url: '/pages/onboarding/onboarding' }); },
+      });
     });
   },
 

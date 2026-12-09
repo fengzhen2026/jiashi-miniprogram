@@ -39,6 +39,8 @@ Page({
     todoCount: 0, waitCount: 0, followCount: 0, doneCount: 0,
     unclosedCount: 0, memberCount: 0,
     demoMode: false,
+    exitConfirm: false,
+    exitMineCount: 0,
     showGuide: false,
     starters: STARTERS,
   },
@@ -52,6 +54,8 @@ Page({
 
   onShow() {
     // 从其他 tab 返回或跨天回到前台：日期、节气、逾期判定基准全部失效，必须整页重算。
+    // 原生 tabBar 无法被遮罩覆盖，用户可能切走再回来：确认层状态必须复位，避免残留。
+    if (this.data.exitConfirm) this.setData({ exitConfirm: false });
     this.refreshChrome();
     if (this.data.viewState !== 'loading') this.loadAll();
     this.loadWeather();
@@ -126,6 +130,14 @@ Page({
     wx.stopPullDownRefresh();
   },
 
+  // 页面销毁时清掉 loading 兜底定时器，避免销毁后 setData 告警。
+  onUnload() {
+    if (this._guardTimer) {
+      clearTimeout(this._guardTimer);
+      this._guardTimer = null;
+    }
+  },
+
   loadAll() {
     this.setData({
       viewState: 'loading',
@@ -144,7 +156,18 @@ Page({
       const result = pair[1];
       const me = members.filter(function (m) { return m.isMe; })[0];
       if (result.error) {
-        if (!store.guardError(result.error)) this.setData({ viewState: 'error' });
+        // guardError 为 true 时内部已 reLaunch 到登录页，此时保持 loading 最平滑；
+        // 但若跳转未生效（路径异常、页面栈异常），页面会被永久卡在骨架屏，
+        // 因此加 1.5s 兜底，转成可点「重新加载」的错误态。
+        if (store.guardError(result.error)) {
+          const self = this;
+          this._guardTimer = setTimeout(function () {
+            self._guardTimer = null;
+            if (self.data && self.data.viewState === 'loading') self.setData({ viewState: 'error' });
+          }, 1500);
+        } else {
+          this.setData({ viewState: 'error' });
+        }
         return;
       }
       const tasks = result.data || [];
@@ -192,19 +215,50 @@ Page({
     wx.navigateTo({ url: '/pages/collect/collect?text=' + encodeURIComponent(text) });
   },
 
-  // 退出演示：清 demo_* 后引导到正式入口（登录 / 建家庭）；引导卡保持未消耗。
+  // 退出演示：先统计「用户自建」条数，再弹自绘确认层。
+  // N=0 时不给选择（没什么可保留）；N>0 时默认动作是保留，全部清空降为次要危险动作。
   exitDemo() {
-    wx.showModal({
-      title: '退出演示',
-      content: '示例数据会被清空且不会保留。接下来需要微信登录或创建家庭，才能开始记录你自己的事。确认退出？',
-      confirmText: '退出并清空',
-      confirmColor: '#b42318',
-      success: (res) => {
-        if (!res.confirm) return;
-        store.signOut().then(function () {
-          wx.reLaunch({ url: '/pages/setup/setup' });
-        });
-      },
+    const mine = store.countUserTasks();
+    this.setData({ exitConfirm: true, exitMineCount: mine });
+  },
+
+  cancelExitDemo() {
+    this.setData({ exitConfirm: false });
+  },
+
+  // 保留自建记录：写入本机待导入清单，登录/建家庭后由 setup 询问导入。
+  confirmExitKeep() {
+    const list = store.extractUserTasks();
+    store.savePendingImport(list);
+    const pending = store.getPendingImport().length;
+    this.setData({ exitConfirm: false });
+    this._leaveDemo('已保留 ' + pending + ' 条，登录后可导入');
+  },
+
+  // 全部清空：示例与自建一并删除，不可恢复。
+  confirmExitClear() {
+    this.setData({ exitConfirm: false });
+    this._leaveDemo('已退出演示');
+  },
+
+  noop() {},
+
+  _leaveDemo(tip) {
+    // clearDemo 内部已切回 live；若中途抛错则强制 setMode('live') 兜底。
+    let p = null;
+    try {
+      p = store.signOut();
+    } catch (e) {
+      try { store.setMode('live'); } catch (e2) {}
+    }
+    Promise.resolve(p).catch(function () {
+      try { store.setMode('live'); } catch (e3) {}
+    }).then(function () {
+      wx.showToast({ title: tip || '已退出演示', icon: 'none', duration: 1500 });
+      wx.reLaunch({
+        url: '/pages/setup/setup',
+        fail: function () { wx.reLaunch({ url: '/pages/onboarding/onboarding' }); },
+      });
     });
   },
 
