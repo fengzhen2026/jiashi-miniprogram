@@ -41,6 +41,8 @@ console.log('[1] 未设置城市：日期 + 设置城市引导');
 let p = newPage();
 p.refreshChrome();
 p.loadCity();
+p.setData({ festLabel: '', termLabel: '', lunarLabel: '', weatherText: '' });
+p.renderChip();
 ok(/^\d+月\d+日 周[一二三四五六日]$/.test(p.data.dateLine), '日期行格式 = X月X日 周X');
 ok(p.data.chipText === p.data.dateLine + ' · 设置城市', '无城市时追加「设置城市」');
 ok(p.data.hasCity === false, 'hasCity = false');
@@ -77,7 +79,7 @@ ok(p.data.chipText === p.data.dateLine + ' · 多云 22°', '天气正常占位'
 console.log('[6] 有城市但天气失败：静默降级为只有日期');
 p = newPage();
 p.refreshChrome();
-p.setData({ hasCity: true, termLabel: '', weatherText: '' });
+p.setData({ hasCity: true, festLabel: '', termLabel: '', lunarLabel: '', weatherText: '' });
 p.renderChip();
 ok(p.data.chipText === p.data.dateLine, '不出现「获取失败」之类文案');
 

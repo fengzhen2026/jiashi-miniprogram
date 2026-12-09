@@ -56,7 +56,9 @@ eq(due.toRelativeDay(at(2026, 12, 8, 9, 0), now, 'done'), '今天', '今天完�
 console.log('[5] 异常与缺省基准');
 eq(due.toRelativeDay(0, now), '', '无 dueAt 返回空串');
 eq(due.toRelativeDay(NaN, now), '', '非法时间戳返回空串');
-eq(due.toRelativeDay(at(2026, 12, 10, 8, 0)), '后天', '缺省 now 时以当前时间为基准');
+const realNow = new Date();
+const realDayAfterTomorrow = new Date(realNow.getFullYear(), realNow.getMonth(), realNow.getDate() + 2, 8, 0, 0, 0);
+eq(due.toRelativeDay(realDayAfterTomorrow.getTime()), '后天', '缺省 now 时以当前时间为基准');
 
 console.log('[6] 跨月 / 跨年');
 eq(due.toRelativeDay(at(2027, 1, 1, 9, 0), at(2026, 12, 31, 20, 0)), '明天', '12-31 → 次年 01-01 = 明天');

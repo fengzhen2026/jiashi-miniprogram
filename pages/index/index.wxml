@@ -23,7 +23,7 @@
   <view class="collect-entry" bindtap="goCollect">
     <view class="collect-icon">＋</view>
     <view class="collect-text-wrap">
-      <text class="collect-title">说一句，记下一件事</text>
+      <text class="collect-title">收集 · 说一句，记下一件事</text>
       <text class="collect-hint">试试：「明天下午3点从北京回广州的航班」</text>
     </view>
     <view class="collect-arrow">›</view>

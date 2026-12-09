@@ -9,7 +9,7 @@
 | 项目名 | `jiashi-miniprogram` |
 | 版本 | 0.1.0 |
 | 技术栈 | 微信原生小程序（WXML / WXSS / JS，无框架） |
-| AppID | `touristappid`（测试号，发布前替换） |
+| AppID | `wxd60411bbd05cc30b`（正式小程序 AppID） |
 | 主分支 | `main` |
 | 运行时开关 | `utils/config.js` |
 
@@ -72,7 +72,7 @@ node _test_modes.js
 ## 注意事项
 
 - `utils/cloud.js` 内含 publicConfig（`publishableKey` / `workBuddyOAuthClientId`），属前端可公开配置，但仓库应保持私有；若后续改为公开仓库，请先评估该配置是否允许分发。
-- `project.config.json` 中 `appid` 为 `touristappid` 测试号，正式发布前必须替换。
+- `project.config.json` 已配置正式 AppID `wxd60411bbd05cc30b`；更换小程序项目时需同步替换。
 - 天气数据在演示态使用免密钥公共源，正式发布前需替换数据源并配置 request 合法域名。
 - 仓库内不含私钥、AppSecret、访问令牌等私密凭据。
 

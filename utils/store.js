@@ -19,6 +19,32 @@ function backend() {
   return isDemo() ? localStore : cloudStore;
 }
 
+// 任务 store 的方法清单（local/cloud 两版签名一致）。
+// 页面在模块加载时缓存 createTaskStore() 结果，而模式在 onboarding 时才确定；
+// 若直接返回 backend().createTaskStore()，缓存会绑死当时模式，切演示/正式后静默走错后端。
+// 因此这里返回按调用时分发的包装：每次方法调用都按当前模式取实例。
+const TASK_STORE_METHODS = ['list', 'create', 'update', 'remove', 'addLog'];
+function createTaskStore() {
+  let mode = null;
+  let inst = null;
+  const ensure = function () {
+    const cur = isDemo() ? 'demo' : 'live';
+    if (!inst || mode !== cur) {
+      inst = backend().createTaskStore();
+      mode = cur;
+    }
+    return inst;
+  };
+  const wrapper = {};
+  TASK_STORE_METHODS.forEach(function (m) {
+    wrapper[m] = function () {
+      const target = ensure();
+      return target[m].apply(target, arguments);
+    };
+  });
+  return wrapper;
+}
+
 // ---------- 模式 / 引导 / 迁移（设备本地状态，恒走 local-store）----------
 function currentMode() { return isDemo() ? 'demo' : 'live'; }
 function isDemoMode() { return isDemo(); }
@@ -42,7 +68,7 @@ function applyMigration(selected) { localStore.applyMigration(selected); }
 function resetAll() { return localStore.resetAll(); }
 
 // ---------- 数据读写（按模式委托，统一 Promise 契约）----------
-function createTaskStore() { return backend().createTaskStore(); }
+// createTaskStore 见上方按调用时分发的实现；此处不再重复声明，避免函数提升覆盖包装版。
 
 function listMembers() {
   return isDemo() ? Promise.resolve(localStore.listMembers()) : cloudStore.listMembers();
