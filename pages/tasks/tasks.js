@@ -30,12 +30,13 @@ Page({
     // 头像失败记录按页实例保存：onShow 重拉时仍保留，避免过期签名 URL 反复裂图。
     this._failedAvatars = {};
     this.setData({ scope: scope, title: title, sub: SCOPES[scope].sub });
-    this.load();
+    // 加载统一交给 onShow：生命周期为 onLoad → onShow，避免双入口重复请求；
+    // 且 guardError 跳转时不会因 viewState 停在 loading 而永远卡住骨架屏。
   },
 
   onShow() {
     // 从详情返回时事务状态可能已变（完成 / 接下 / 重新打开），必须整页重算。
-    if (this.data.viewState !== 'loading') this.load();
+    this.load();
   },
 
   onPullDownRefresh() {

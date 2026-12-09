@@ -91,6 +91,7 @@ const realLoad = pageDef.load;
 
 function runScope(scope, title) {
   pageDef.onLoad({ scope: scope, title: title });
+  pageDef.onShow();
   return new Promise(function (r) { setTimeout(r, 0); });
 }
 
