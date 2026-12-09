@@ -9,7 +9,8 @@
     "pages/mine/mine",
     "pages/collect/collect",
     "pages/detail/detail",
-    "pages/report/report"
+    "pages/report/report",
+    "pages/tasks/tasks"
   ],
   "window": {
     "navigationBarTitleText": "家序",

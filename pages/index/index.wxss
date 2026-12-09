@@ -31,6 +31,9 @@
   margin-bottom: 28rpx;
 }
 .stat-box { flex: 1; display: flex; flex-direction: column; align-items: center; }
+/* 概览四卡为可点入口：hover 给即时反馈，计数为 0 时置灰且点击只提示不跳转 */
+.stat-hover { background: #f2f5fd; border-radius: 14rpx; }
+.stat-disabled { opacity: 0.45; }
 .stat-num { font-size: 40rpx; font-weight: 800; color: #3157d5; }
 .stat-num.green { color: #137a54; }
 .stat-num.amber { color: #9a6700; }
@@ -41,22 +44,7 @@
 .section-title { font-size: 30rpx; font-weight: 700; }
 .section-more { font-size: 24rpx; color: #3157d5; }
 
-.task-card {
-  background: #ffffff;
-  border: 1rpx solid #e8ecf4;
-  border-radius: 18rpx;
-  padding: 24rpx;
-  margin-bottom: 16rpx;
-}
-.task-top { display: flex; align-items: center; justify-content: space-between; }
-.task-assignee { font-size: 24rpx; color: #667085; }
-.task-title { display: block; font-size: 30rpx; font-weight: 700; margin-top: 12rpx; }
-.task-meta { display: flex; flex-wrap: wrap; margin-top: 10rpx; }
-.task-due, .task-loc { font-size: 22rpx; color: #8a93a5; margin-right: 20rpx; }
-/* 相对日前缀：与灰色绝对日期区分，让「今天/明天」先被看到 */
-.task-rel { font-size: 22rpx; font-weight: 700; color: #3157d5; margin-right: 8rpx; }
-.task-rel-overdue { color: #b42318; }
-.task-overdue { color: #b42318; }
+/* 事务卡样式已统一至 app.wxss（首页 / 跟进 / 清单共用） */
 
 .report-banner {
   display: flex;

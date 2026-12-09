@@ -320,11 +320,16 @@ Page({
   },
 
   // 重新打开：把归档事务拉回进行中，恢复时间编辑与交接能力。
+  // 演示模式按存库 viewType 分组，只改 state 会让事务仍留在「已完成」（首页已完成+1、
+  // 详情页却显示进行中）。正式模式 viewerViewType 按 state 重算，回写 view_type='todo' 无副作用；
+  // follow_up 是人工标记，必须保留，否则会丢失「需跟进」分类。
   reopen() {
     const self = this;
     if (this._busy) return;
     this._busy = true;
-    this.updateWithLog({ state: 'active' }, this.signerName() + ' 重新打开', 'reopen')
+    const patch = { state: 'active' };
+    if (this.data.task.viewType !== 'follow_up') patch.viewType = 'todo';
+    this.updateWithLog(patch, this.signerName() + ' 重新打开', 'reopen')
       .then(function () { self._busy = false; }, function () { self._busy = false; });
   },
 

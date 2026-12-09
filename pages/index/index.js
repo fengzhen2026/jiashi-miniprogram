@@ -4,6 +4,7 @@ const solar = require('../../utils/solar');
 const lunar = require('../../utils/lunar');
 const weather = require('../../utils/weather');
 const config = require('../../utils/config');
+const taskAvatar = require('../../utils/task-avatar');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -37,7 +38,7 @@ Page({
     viewState: 'loading',
     recent: [],
     todoCount: 0, waitCount: 0, followCount: 0, doneCount: 0,
-    unclosedCount: 0, memberCount: 0,
+    unclosedCount: 0, unclosedTaskCount: 0, memberCount: 0,
     demoMode: false,
     exitConfirm: false,
     exitMineCount: 0,
@@ -46,6 +47,8 @@ Page({
   },
 
   onLoad() {
+    // 头像加载失败记录按页实例保存，onShow 重拉数据时仍保留，避免过期签名 URL 反复裂图。
+    this._failedAvatars = {};
     this.refreshChrome();
     this.loadCity();
     this.loadWeather();
@@ -179,9 +182,14 @@ Page({
       const recent = store.sortByDue(tasks).slice(0, 5).map(function (t) {
         const meta = VIEW_META[t.viewType] || VIEW_META.todo;
         const dueText = store.dueTextOf(t);
+        const av = taskAvatar.of(members, t, self._failedAvatars);
         return {
-          id: t.id, title: t.title, assignee: t.assignee,
+          id: t.id, title: t.title, assignee: t.assignee || '未指定',
           demo: !!t.demo,
+          avatarUrl: av ? av.avatarUrl : '',
+          avatarColor: av ? av.color : '',
+          avatarInitial: av ? av.initial : '',
+          avatarKey: av ? av.key : '',
           viewLabel: meta.label, viewClass: meta.cls,
           dueText: dueText, location: t.location || '',
           // 相对日前缀：未来「今天/明天/N天后」，当天已过时刻「超时N小时」，
@@ -207,6 +215,8 @@ Page({
         recent: recent,
         todoCount: todo, waitCount: wait, followCount: follow, doneCount: done,
         unclosedCount: unclosed, memberCount: members.length,
+        // 首页「进行中」= todo + wait_other + follow_up，与清单页 scope=unclosed 同口径。
+        unclosedTaskCount: todo + wait + follow,
       });
     });
   },
@@ -270,5 +280,34 @@ Page({
   goDetail(e) {
     const id = e.currentTarget.dataset.id;
     wx.navigateTo({ url: '/pages/detail/detail?id=' + id });
+  },
+
+  // 概览卡 → 事务清单。计数为 0 时置灰并给提示，避免进入空白列表像没反应。
+  goScoped(e) {
+    const ds = e.currentTarget.dataset || {};
+    const scope = ds.scope || 'unclosed';
+    let count = this.data.unclosedTaskCount;
+    if (scope === 'done') count = this.data.doneCount;
+    else if (scope === 'pending') count = this.data.unclosedCount;
+    if (count === 0) {
+      wx.showToast({ title: '这一类还没有事务', icon: 'none' });
+      return;
+    }
+    const title = encodeURIComponent(ds.title || '事务清单');
+    wx.navigateTo({ url: '/pages/tasks/tasks?scope=' + scope + '&title=' + title });
+  },
+
+  goFamily() {
+    if (this.data.memberCount === 0) {
+      wx.showToast({ title: '还没有家庭成员', icon: 'none' });
+      return;
+    }
+    wx.switchTab({ url: '/pages/family/family' });
+  },
+
+  onAssigneeAvatarError(e) {
+    const ds = e.currentTarget.dataset || {};
+    if (ds.key) this._failedAvatars[ds.key] = true;
+    if (ds.idx !== undefined) this.setData({ ['recent[' + ds.idx + '].avatarUrl']: '' });
   },
 });

@@ -25,16 +25,22 @@
     <button class="ghost-button" bindtap="goCollect">去记一件</button>
   </view>
   <view wx:else>
-    <block wx:for="{{groups}}" wx:key="key" wx:for-item="group">
+    <block wx:for="{{groups}}" wx:key="key" wx:for-item="group" wx:for-index="gi">
       <view class="group-head">
         <text class="group-title">{{group.label}}</text>
         <text class="group-count">{{group.items.length}}</text>
       </view>
-      <view wx:for="{{group.items}}" wx:key="id" wx:for-item="item" class="task-card" bindtap="goDetail" data-id="{{item.id}}">
+      <view wx:for="{{group.items}}" wx:key="id" wx:for-item="item" wx:for-index="ii" class="task-card" bindtap="goDetail" data-id="{{item.id}}">
         <view class="task-top">
           <text class="tag {{item.stateClass}}">{{item.stateLabel}}</text>
           <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
-          <text class="task-assignee">{{item.assignee}}</text>
+          <view class="task-assignee-wrap">
+            <view wx:if="{{item.avatarColor}}" class="assignee-avatar" style="background:{{item.avatarColor}}">
+              <image wx:if="{{item.avatarUrl}}" class="assignee-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-gi="{{gi}}" data-idx="{{ii}}" data-key="{{item.avatarKey}}" binderror="onAssigneeAvatarError"></image>
+              <text wx:else>{{item.avatarInitial}}</text>
+            </view>
+            <text class="task-assignee">{{item.assignee}}</text>
+          </view>
         </view>
         <text class="task-title">{{item.title}}</text>
         <view class="task-meta">

@@ -16,8 +16,16 @@ const ERR = {
   INVALID_PAYLOAD: { code: 'INVALID_PAYLOAD', message: '没有可提交的字段' },
 };
 
-// 成员底色板：按加入顺序分配，保证每个成员可区分；头像上线后透传 avatar_url。
+// 成员底色板：按 owner_id 稳定哈希取色，不依赖云端返回顺序。
+// 原实现按数组下标分配，而 select('*') 无稳定排序：成员增减或查询顺序变化会让同一个人的底色漂移，
+// 首页/跟进页上线头像后用户靠颜色认人，漂移会造成误认。
 const MEMBER_COLORS = ['#3157d5', '#137a54', '#6941c6', '#b45309', '#0e7490', '#be123c'];
+function memberColor(id) {
+  const s = String(id || '');
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return MEMBER_COLORS[h % MEMBER_COLORS.length];
+}
 
 function fail(msg) {
   return { data: null, error: { code: 'CLIENT_EXCEPTION', message: (msg && msg.message) || String(msg) } };
@@ -611,14 +619,14 @@ function listMembers() {
       const rows = r.data;
       const keys = rows.map(function (m) { return m.avatar_key || ''; }).filter(Boolean);
       return avatarCache.resolve(keys).then(function (urlMap) {
-        return rows.map(function (m, i) {
+        return rows.map(function (m) {
           const key = m.avatar_key || '';
           return {
             id: m.owner_id,
             name: m.display_name || '家人',
             role: m.role === 'admin' ? '管理员' : (m.role === 'child' ? '孩子' : '成员'),
             isMe: m.owner_id === ctx.meId,
-            color: MEMBER_COLORS[i % MEMBER_COLORS.length],
+            color: memberColor(m.owner_id),
             // 兜底链：签名 URL → 历史 base64 → 空串（渲染层回落首字色块）
             avatarUrl: (key && urlMap[key]) || m.avatar_url || '',
             avatarKey: key,

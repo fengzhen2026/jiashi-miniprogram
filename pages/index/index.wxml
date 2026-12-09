@@ -29,21 +29,21 @@
     <view class="collect-arrow">›</view>
   </view>
 
-  <!-- 概览：空态隐藏，避免出现 0/0/0/0 -->
+  <!-- 概览：空态隐藏，避免出现 0/0/0/0；四卡可点，「其中待接下」明确是「进行中」的子集 -->
   <view wx:if="{{viewState === 'ready' && recent.length > 0}}" class="stat-row">
-    <view class="stat-box">
-      <text class="stat-num">{{todoCount + waitCount + followCount}}</text>
+    <view class="stat-box {{unclosedTaskCount > 0 ? '' : 'stat-disabled'}}" hover-class="{{unclosedTaskCount > 0 ? 'stat-hover' : 'none'}}" hover-stay-time="80" bindtap="goScoped" data-scope="unclosed" data-title="进行中">
+      <text class="stat-num">{{unclosedTaskCount}}</text>
       <text class="stat-label">进行中</text>
     </view>
-    <view class="stat-box">
+    <view class="stat-box {{doneCount > 0 ? '' : 'stat-disabled'}}" hover-class="{{doneCount > 0 ? 'stat-hover' : 'none'}}" hover-stay-time="80" bindtap="goScoped" data-scope="done" data-title="已完成">
       <text class="stat-num green">{{doneCount}}</text>
       <text class="stat-label">已完成</text>
     </view>
-    <view class="stat-box">
+    <view class="stat-box {{unclosedCount > 0 ? '' : 'stat-disabled'}}" hover-class="{{unclosedCount > 0 ? 'stat-hover' : 'none'}}" hover-stay-time="80" bindtap="goScoped" data-scope="pending" data-title="待接下">
       <text class="stat-num amber">{{unclosedCount}}</text>
-      <text class="stat-label">待接下</text>
+      <text class="stat-label">其中待接下</text>
     </view>
-    <view class="stat-box">
+    <view class="stat-box {{memberCount > 0 ? '' : 'stat-disabled'}}" hover-class="{{memberCount > 0 ? 'stat-hover' : 'none'}}" hover-stay-time="80" bindtap="goFamily">
       <text class="stat-num purple">{{memberCount}}</text>
       <text class="stat-label">家人</text>
     </view>
@@ -92,7 +92,13 @@
       <view class="task-top">
         <text class="tag {{item.viewClass}}">{{item.viewLabel}}</text>
         <text wx:if="{{item.demo}}" class="demo-tag">示例</text>
-        <text class="task-assignee">{{item.assignee}}</text>
+        <view class="task-assignee-wrap">
+          <view wx:if="{{item.avatarColor}}" class="assignee-avatar" style="background:{{item.avatarColor}}">
+            <image wx:if="{{item.avatarUrl}}" class="assignee-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" data-key="{{item.avatarKey}}" binderror="onAssigneeAvatarError"></image>
+            <text wx:else>{{item.avatarInitial}}</text>
+          </view>
+          <text class="task-assignee">{{item.assignee}}</text>
+        </view>
       </view>
       <text class="task-title">{{item.title}}</text>
       <view class="task-meta">

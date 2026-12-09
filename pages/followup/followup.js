@@ -1,5 +1,6 @@
 const store = require('../../utils/store');
 const due = require('../../utils/due');
+const taskAvatar = require('../../utils/task-avatar');
 const taskStore = store.createTaskStore();
 
 const TABS = [
@@ -16,17 +17,23 @@ Page({
     tabs: TABS, activeTab: 'todo', viewState: 'loading', groups: [], allTasks: [],
   },
 
-  onLoad() { this.load(); },
+  onLoad() {
+    // 头像加载失败按页实例记录；onShow 重拉时保留，避免过期签名 URL 反复裂图。
+    this._failedAvatars = {};
+    this.load();
+  },
   onShow() { this.load(); },
   onPullDownRefresh() { this.load(); wx.stopPullDownRefresh(); },
 
   load() {
     const self = this;
-    taskStore.list().then(result => {
+    Promise.all([taskStore.list(), store.listMembers()]).then(pair => {
+      const result = pair[0];
       if (result.error) {
         if (!store.guardError(result.error)) self.setData({ viewState: 'error' });
         return;
       }
+      const members = pair[1] || [];
       const all = result.data || [];
       const counts = { todo: 0, wait_other: 0, follow_up: 0, done: 0 };
       all.forEach(function (t) { if (counts[t.viewType] !== undefined) counts[t.viewType]++; });
@@ -53,8 +60,13 @@ Page({
         items: g.items.map(function (t) {
           const dueText = store.dueTextOf(t);
           const rel = due.toRelativeDay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText));
+          const av = taskAvatar.of(members, t, self._failedAvatars);
           return {
-            id: t.id, title: t.title, assignee: t.assignee, demo: !!t.demo,
+            id: t.id, title: t.title, assignee: t.assignee || '未指定', demo: !!t.demo,
+            avatarUrl: av ? av.avatarUrl : '',
+            avatarColor: av ? av.color : '',
+            avatarInitial: av ? av.initial : '',
+            avatarKey: av ? av.key : '',
             stateLabel: STATE_LABEL[t.state] || t.state,
             stateClass: STATE_CLASS[t.state] || 'tag-gray',
             dueText: dueText, location: t.location || '', repeat: t.repeat || '',
@@ -73,4 +85,12 @@ Page({
     wx.navigateTo({ url: '/pages/detail/detail?id=' + e.currentTarget.dataset.id });
   },
   goCollect() { wx.navigateTo({ url: '/pages/collect/collect' }); },
+
+  onAssigneeAvatarError(e) {
+    const ds = e.currentTarget.dataset || {};
+    if (ds.key) this._failedAvatars[ds.key] = true;
+    if (ds.gi !== undefined && ds.idx !== undefined) {
+      this.setData({ ['groups[' + ds.gi + '].items[' + ds.idx + '].avatarUrl']: '' });
+    }
+  },
 });

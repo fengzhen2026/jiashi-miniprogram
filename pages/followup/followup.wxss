@@ -16,23 +16,4 @@
 }
 .tab.active { background: #eef2ff; color: #3157d5; font-weight: 700; }
 
-.task-card {
-  background: #ffffff;
-  border: 1rpx solid #e8ecf4;
-  border-radius: 18rpx;
-  padding: 24rpx;
-  margin-bottom: 16rpx;
-}
-.task-top { display: flex; align-items: center; justify-content: space-between; }
-.task-assignee { font-size: 24rpx; color: #667085; }
-.task-title { display: block; font-size: 30rpx; font-weight: 700; margin-top: 12rpx; }
-.task-meta { display: flex; flex-wrap: wrap; margin-top: 10rpx; }
-.task-due, .task-loc, .task-repeat { font-size: 22rpx; color: #8a93a5; margin-right: 20rpx; }
-/* 相对日前缀：组头为「今天」的桶不加，其余桶用它区分明天与远期 */
-.task-rel { font-size: 22rpx; font-weight: 700; color: #3157d5; margin-right: 8rpx; }
-.task-rel-overdue { color: #b42318; }
-.task-overdue { color: #b42318; }
-
-.group-head { display: flex; align-items: center; margin: 16rpx 8rpx 12rpx; }
-.group-title { font-size: 24rpx; color: #667085; font-weight: 700; }
-.group-count { font-size: 22rpx; color: #8a93a5; margin-left: 10rpx; }
+/* 事务卡与分组样式已统一至 app.wxss（首页 / 跟进 / 清单共用） */
