@@ -8,7 +8,7 @@ module.exports = {
   // 天气数据源
   // 填了 key 走和风天气（需在小程序后台配置 request 合法域名 devapi.qweather.com）；
   // 留空则走免密钥公共源，仅用于开发与演示，正式发布前必须替换。
-  WEATHER_KEY: '',
+  WEATHER_KEY: '70264de2607e49fc80c28aed2ff09af9',
 
   // 农历显示策略
   // false（默认）：只在节日、初一、十五出现，普通日让位给天气；
