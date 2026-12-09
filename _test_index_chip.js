@@ -62,12 +62,27 @@ p.setData({ hasCity: true, festLabel: '腊八', termLabel: '大雪', weatherText
 p.renderChip();
 ok(p.data.chipText === p.data.dateLine + ' · 腊八', '节日覆盖节气与天气');
 
-console.log('[4] 农历初一/十五在无节日无节气时占位');
+console.log('[4] 天气优先于农历初一/十五');
 p = newPage();
 p.refreshChrome();
 p.setData({ hasCity: true, festLabel: '', termLabel: '', lunarLabel: '十月十五', weatherText: '多云 22°' });
 p.renderChip();
-ok(p.data.chipText === p.data.dateLine + ' · 十月十五', '农历优先于天气');
+ok(p.data.chipText === p.data.dateLine + ' · 多云 22°', '有天气时农历让位');
+ok(p.data.chipText.indexOf('十五') === -1, '不出现农历残留');
+
+console.log('[4b] 天气缺失时农历兜底占位');
+p = newPage();
+p.refreshChrome();
+p.setData({ hasCity: true, festLabel: '', termLabel: '', lunarLabel: '十月十五', weatherText: '' });
+p.renderChip();
+ok(p.data.chipText === p.data.dateLine + ' · 十月十五', '无天气时农历回填');
+
+console.log('[4c] 节气仍优先于天气');
+p = newPage();
+p.refreshChrome();
+p.setData({ hasCity: true, festLabel: '', termLabel: '大雪', lunarLabel: '', weatherText: '多云 22°' });
+p.renderChip();
+ok(p.data.chipText === p.data.dateLine + ' · 大雪', '节气压过天气');
 
 console.log('[5] 无节气无农历时显示天气');
 p = newPage();

@@ -86,13 +86,15 @@ Page({
     this.renderChip();
   },
 
-  // 胶囊文案：日期 ｜ 节日 ＞ 节气 ＞ 农历初一/十五 ＞ 天气 ｜ 未设置城市提示
+  // 胶囊文案：日期 ｜ 节日 ＞ 节气 ＞ 天气 ＞ 农历初一/十五 ＞ 未设置城市提示
   // 只取一个附加位：三段拼接在 375pt 上会截断成断尾，反而不可读。
+  // 天气优先于初一/十五：天气是每日高频信息，初一/十五每月仅两天，让位。
+  // 天气缺失（未设城市 / 请求失败）时农历仍兜底占位，不留空。
   renderChip() {
     const parts = [this.data.dateLine];
-    const addon = this.data.festLabel || this.data.termLabel || this.data.lunarLabel;
+    const addon = this.data.festLabel || this.data.termLabel
+      || this.data.weatherText || this.data.lunarLabel;
     if (addon) parts.push(addon);
-    else if (this.data.weatherText) parts.push(this.data.weatherText);
     else if (!this.data.hasCity) parts.push('设置城市');
     this.setData({ chipText: parts.filter(Boolean).join(' · ') });
   },
