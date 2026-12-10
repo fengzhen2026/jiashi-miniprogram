@@ -31,7 +31,7 @@
           <text class="tag {{item.stateClass}}">{{item.stateLabel}}</text>
           <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
           <view class="task-assignee-wrap">
-            <view wx:if="{{item.avatarColor}}" class="assignee-avatar" style="background:{{item.avatarColor}}">
+            <view class="assignee-avatar" style="background:{{item.avatarColor || '#98a2b3'}}">
               <image wx:if="{{item.avatarUrl}}" class="assignee-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-gi="{{gi}}" data-idx="{{ii}}" data-key="{{item.avatarKey}}" binderror="onAssigneeAvatarError"></image>
               <text wx:else>{{item.avatarInitial}}</text>
             </view>

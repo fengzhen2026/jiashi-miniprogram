@@ -30,7 +30,12 @@ const members = [
 ];
 ok(taskAvatar.of(members, { assigneeId: 'm3', assignee: '妈妈' }, {}).color === '#6941c6', 'AV-01 assigneeId 优先，重名不错配');
 ok(taskAvatar.of(members, { assignee: '爸爸' }, {}).color === '#137a54', 'AV-02 无 assigneeId 时按名字回落');
-ok(taskAvatar.of(members, { assignee: '王阿姨' }, {}) === null, 'AV-03 未知负责人返回 null（只显示文字）');
+const unknown = taskAvatar.of(members, { assignee: '王阿姨' }, {});
+ok(unknown !== null && !!unknown.color, 'AV-03 未知负责人仍返回色块（头像永不消失）');
+ok(unknown.color === '#98a2b3', 'AV-03a 未知负责人用固定中性色，不做姓名哈希');
+ok(unknown.initial === '王', 'AV-03b 未知负责人回落到姓名首字');
+ok(taskAvatar.of(members, {}, {}).initial === '人', 'AV-03c 负责人为空时首字兜底「人」');
+ok(taskAvatar.of(members, { assignee: '王阿姨' }, {}).avatarUrl === '', 'AV-03d 兜底色块不带过期头像 URL');
 ok(taskAvatar.of(members, { assigneeId: 'm2' }, { k2: true }).avatarUrl === '', 'AV-04 失败签名 URL 被屏蔽');
 ok(taskAvatar.of(members, { assigneeId: 'm2' }, {}).avatarUrl === 'https://cdn/a.png', 'AV-05 正常 URL 透传');
 ok(taskAvatar.of(members, { assigneeId: 'm1' }, {}).initial === '妈', 'AV-06 无头像回落首字');
@@ -50,11 +55,14 @@ ok(idx.indexOf('bindtap="goFamily"') !== -1, 'UI-02 家人卡绑定家庭页');
 ok(idx.indexOf('其中待接下') !== -1, 'UI-03 待接下已标注为进行中的子集');
 ok(idx.indexOf('onAssigneeAvatarError') !== -1, 'UI-04 首页头像失败兜底已绑定');
 ok(idx.indexOf('assignee-avatar') !== -1, 'UI-05 首页任务卡有头像节点');
+ok(!/wx:if="\{\{item\.avatarColor\}\}"/.test(idx), 'UI-05a 首页头像不再被 avatarColor 条件关掉');
 
 const fu = fs.readFileSync(path.join(__dirname, 'pages/followup/followup.wxml'), 'utf8');
 ok(fu.indexOf('onAssigneeAvatarError') !== -1, 'UI-06 跟进页头像失败兜底已绑定');
+ok(!/wx:if="\{\{item\.avatarColor\}\}"/.test(fu), 'UI-06a 跟进页头像不再被条件关掉');
 const tk = fs.readFileSync(path.join(__dirname, 'pages/tasks/tasks.wxml'), 'utf8');
 ok(tk.indexOf('onAssigneeAvatarError') !== -1, 'UI-07 清单页头像失败兜底已绑定');
+ok(!/wx:if="\{\{item\.avatarColor\}\}"/.test(tk), 'UI-07a 清单页头像不再被条件关掉');
 const appJson = JSON.parse(fs.readFileSync(path.join(__dirname, 'app.json'), 'utf8'));
 ok(appJson.pages.indexOf('pages/tasks/tasks') !== -1, 'UI-08 清单页已注册到 app.json');
 

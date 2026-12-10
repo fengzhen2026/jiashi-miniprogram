@@ -93,7 +93,7 @@
         <text class="tag {{item.viewClass}}">{{item.viewLabel}}</text>
         <text wx:if="{{item.demo}}" class="demo-tag">示例</text>
         <view class="task-assignee-wrap">
-          <view wx:if="{{item.avatarColor}}" class="assignee-avatar" style="background:{{item.avatarColor}}">
+          <view class="assignee-avatar" style="background:{{item.avatarColor || '#98a2b3'}}">
             <image wx:if="{{item.avatarUrl}}" class="assignee-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" data-key="{{item.avatarKey}}" binderror="onAssigneeAvatarError"></image>
             <text wx:else>{{item.avatarInitial}}</text>
           </view>
