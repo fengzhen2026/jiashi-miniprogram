@@ -34,7 +34,8 @@ function readCache(query) {
   const item = readAll(CACHE_KEY)[query];
   if (!item || !item.text) return null;
   if (Date.now() - item.at > TTL) return null;
-  return item.text;
+  // 缓存里只有纯文案；图标在读取时按文字补，兼容升级前的旧缓存。
+  return composeWeatherText(item.text);
 }
 
 function writeCache(query, text) {
@@ -112,14 +113,58 @@ function resolveLocation(query, cfg) {
   });
 }
 
-// 和风天气：{ code:'200', now:{ temp, text } }
+// 天气图标：和风 icon code 优先，文字关键词兜底（公共源 / 旧缓存无 code）。
+// 只做装饰，映射不到就返回空串，绝不影响文案本身。
+// code 表按百位分组：1xx 晴云、3xx 雨、4xx 雪、5xx 雾霾、6xx 台风；
+// 150-153 是夜间版本，单独给月亮/薄云，避免夜里显示太阳。
+function iconOf(code) {
+  const c = parseInt(code, 10);
+  if (isNaN(c)) return '';
+  if (c === 100) return '☀️';
+  if (c === 150) return '🌙';
+  if (c >= 101 && c <= 103) return '⛅';
+  if (c >= 151 && c <= 153) return '🌤️';
+  if (c === 104) return '☁️';
+  if (c === 303 || c === 311) return '⛈️';
+  if (c >= 300 && c <= 399) return '🌧️';
+  if (c === 404) return '🌨️';
+  if (c >= 400 && c <= 499) return '❄️';
+  if (c >= 500 && c <= 599) return '🌫️';
+  if (c >= 600 && c <= 699) return '🌀';
+  return '';
+}
+
+function iconFromText(text) {
+  const t = String(text || '');
+  if (/雷/.test(t)) return '⛈️';
+  if (/台风|飓风|风暴/.test(t)) return '🌀';
+  if (/雪|冰雹/.test(t)) return '❄️';
+  if (/雨/.test(t)) return '🌧️';
+  if (/雾|霾|沙尘|浮尘|扬沙/.test(t)) return '🌫️';
+  if (/阴/.test(t)) return '☁️';
+  if (/多云|少云/.test(t)) return '⛅';
+  if (/晴/.test(t)) return '☀️';
+  return '';
+}
+
+// 文案 + 图标：图标前置，与「12月10日 周四 · ⛅ 多云 0°」的最终显示一致。
+function composeWeatherText(text, code) {
+  const base = String(text || '').trim();
+  if (!base) return '';
+  const icon = iconOf(code) || iconFromText(base);
+  return (icon ? icon + ' ' : '') + base;
+}
+
+// 和风天气：{ code:'200', now:{ temp, text, icon } }
+// 返回 { text, icon }：text 保持纯文案用于缓存，icon 只参与当次渲染。
 function fromQWeather(id, cfg) {
   return fetchJSON(apiUrl('/v7/weather/now', id, cfg)).then(function (json) {
     if (!json || json.code !== '200' || !json.now) return null;
     const text = String(json.now.text || '').trim();
     const temp = parseInt(json.now.temp, 10);
     if (!text) return null;
-    return isNaN(temp) ? text : text + ' ' + temp + '°';
+    const base = isNaN(temp) ? text : text + ' ' + temp + '°';
+    return { text: base, icon: json.now.icon };
   });
 }
 
@@ -132,7 +177,7 @@ function fromPublic(query) {
     const text = String(info.type || '').trim();
     if (!text) return null;
     const hi = String(info.high || '').replace(/[^\d-]/g, '');
-    return hi ? text + ' ' + hi + '°' : text;
+    return { text: hi ? text + ' ' + hi + '°' : text, icon: '' };
   });
 }
 
@@ -141,25 +186,26 @@ function fetchWeather(query) {
     if (!cfg || !cfg.weather_key || !cfg.weather_host) return fromPublic(query);
     return resolveLocation(query, cfg).then(function (id) {
       if (!id) return fromPublic(query);
-      return fromQWeather(id, cfg).then(function (text) {
-        return text || fromPublic(query);
+      return fromQWeather(id, cfg).then(function (res) {
+        return res || fromPublic(query);
       });
     });
   });
 }
 
 // 对外唯一入口。city 为 picker 选中的市名（可带「市」）。返回 Promise<string|null>
+// 返回值形如「⛅ 多云 0°」；缓存只存纯文案，图标在写出前合成。
 function getWeather(city) {
   const query = shortName(city);
   if (!query) return Promise.resolve(null);
   const hit = readCache(query);
   if (hit) return Promise.resolve(hit);
   if (inflight && inflight.query === query) return inflight.promise;
-  const promise = fetchWeather(query).then(function (text) {
+  const promise = fetchWeather(query).then(function (res) {
     inflight = null;
-    if (!text) return null;
-    writeCache(query, text);
-    return text;
+    if (!res || !res.text) return null;
+    writeCache(query, res.text);
+    return composeWeatherText(res.text, res.icon);
   });
   inflight = { query: query, promise: promise };
   return promise;
@@ -169,4 +215,7 @@ module.exports = {
   getWeather,
   clearCache,
   shortName,
+  iconOf,
+  iconFromText,
+  composeWeatherText,
 };

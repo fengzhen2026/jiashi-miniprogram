@@ -19,7 +19,7 @@ global.wx = {
     if (o.url.indexOf('/geo/v2/city/lookup') !== -1) {
       data = { code: '200', location: [{ id: '101010100' }] };
     } else if (o.url.indexOf('/v7/weather/now') !== -1) {
-      data = { code: '200', now: { text: '晴', temp: '25' } };
+      data = { code: '200', now: { text: '晴', temp: '25', icon: '100' } };
     } else if (o.url.indexOf('api.vvhan.com') !== -1) {
       data = { success: true, data: { info: { type: '多云', high: '30' } } };
     }
@@ -122,7 +122,7 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   const weather = require('./utils/weather');
   requests.length = 0;
   const text = await weather.getWeather('北京');
-  ok(text === '晴 25°', 'RC-06a 和风数据解析正确', String(text));
+  ok(text === '☀️ 晴 25°', 'RC-06a 和风数据解析正确（含图标）', String(text));
   ok(requests.some(function (u) { return u.indexOf('h.re.qweatherapi.com') !== -1 && u.indexOf('key=K_FROM_CLOUD') !== -1; }), 'RC-06b 请求使用下发的 host/key', JSON.stringify(requests));
 
   // RC-07 无配置 → 降级公共源
@@ -135,7 +135,7 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   const weather2 = require('./utils/weather');
   requests.length = 0;
   const text2 = await weather2.getWeather('北京');
-  ok(text2 === '多云 30°', 'RC-07a 降级公共源仍返回天气', String(text2));
+  ok(text2 === '⛅ 多云 30°', 'RC-07a 降级公共源仍返回天气（文字兜底图标）', String(text2));
   ok(requests.some(function (u) { return u.indexOf('api.vvhan.com') !== -1; }) && !requests.some(function (u) { return u.indexOf('qweatherapi') !== -1; }), 'RC-07b 未请求和风域名', JSON.stringify(requests));
 
   console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');

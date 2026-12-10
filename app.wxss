@@ -37,8 +37,8 @@ view, text { box-sizing: border-box; }
 .date-chip {
   margin-left: 16rpx;
   /* 用固定 rpx 而非百分比：百分比在 picker 的 shrink-to-fit 宽度内解析不可靠，
-     会导致 text-overflow 失效。420rpx 可容纳「12月8日 周二 · 多云 22°」。 */
-  max-width: 420rpx;
+     会导致 text-overflow 失效。470rpx 可容纳「12月8日 周二 · ☀️ 晴 22°」（图标约 30rpx）。 */
+  max-width: 470rpx;
   padding: 4rpx 18rpx;
   background: #f2f5fd;
   border: 1rpx solid #e2e8f8;
