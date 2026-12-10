@@ -49,6 +49,16 @@
     </view>
   </view>
 
+  <!-- 状态图例：解释四种标签与示例角标，避免用户看到分类却不知道含义 -->
+  <view wx:if="{{viewState === 'ready' && recent.length > 0}}" class="legend-row">
+    <text class="legend-label">状态</text>
+    <view class="legend-item"><view class="legend-dot legend-blue"></view><text>待我处理</text></view>
+    <view class="legend-item"><view class="legend-dot legend-amber"></view><text>等对方</text></view>
+    <view class="legend-item"><view class="legend-dot legend-purple"></view><text>需跟进</text></view>
+    <view class="legend-item"><view class="legend-dot legend-green"></view><text>已完成</text></view>
+  </view>
+  <view wx:if="{{demoMode && viewState === 'ready'}}" class="legend-note">带「示例」角标的是内置演示内容；你自己记的事不会有这个角标。</view>
+
   <!-- 今日待办 -->
   <view class="section-head">
     <text class="section-title">最近事务</text>

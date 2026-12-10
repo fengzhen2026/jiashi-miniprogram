@@ -9,6 +9,25 @@ function randomInvite() {
   return out;
 }
 
+// 正式模式的成员表由「对方用微信加入」产生，不能由管理员凭空插入。
+// 因此建家庭时的「家里还有谁？」只记成待邀请名单（设备本地），不是已加入成员。
+const PENDING_INVITE_KEY = 'jiashi_pending_members_v1';
+function parseInviteNames(text, selfName) {
+  const out = [];
+  String(text || '').split(/[，,、;；\s]+/).forEach(function (part) {
+    const n = part.trim();
+    if (!n || n === selfName || out.indexOf(n) !== -1) return;
+    if (out.length < 8) out.push(n);
+  });
+  return out;
+}
+function readPendingInvites() {
+  try { return wx.getStorageSync(PENDING_INVITE_KEY) || []; } catch (e) { return []; }
+}
+function savePendingInvites(names) {
+  try { wx.setStorageSync(PENDING_INVITE_KEY, names); } catch (e) { /* 存储不可用不影响建家庭 */ }
+}
+
 Page({
   data: {
     loading: true,
@@ -21,6 +40,9 @@ Page({
     inviteCode: '',
     joinCode: '',
     displayName: '',
+    familyMembersText: '',
+    pendingInviteNames: [],
+    pendingInviteText: '',
     loginError: '',
     familyError: '',
     importOpen: false,
@@ -151,7 +173,12 @@ Page({
       }
       const ctx = store.getFamilyContext();
       if (ctx && ctx.familyId) {
-        self.setData({ loading: false, session: session, ctx: ctx });
+        const pending = readPendingInvites();
+        self.setData({
+          loading: false, session: session, ctx: ctx,
+          pendingInviteNames: pending,
+          pendingInviteText: pending.join('、'),
+        });
         self.maybeImportPending(ctx);
         return;
       }
@@ -209,6 +236,7 @@ Page({
   onInviteCode(e) { this.setData({ inviteCode: e.detail.value.trim().toUpperCase() }); },
   onJoinCode(e) { this.setData({ joinCode: e.detail.value.trim().toUpperCase() }); },
   onDisplayName(e) { this.setData({ displayName: e.detail.value }); },
+  onFamilyMembers(e) { this.setData({ familyMembersText: e.detail.value }); },
 
   createFamily() {
     const self = this;
@@ -229,7 +257,10 @@ Page({
         self.setData({ familyError: r.error.message || '创建失败，邀请码可能已被占用' });
         return;
       }
-      self.setData({ ctx: r.data });
+      // 待邀请名单只存本地：成员必须由对方用邀请码加入，不能代替对方写成员表。
+      const names = parseInviteNames(self.data.familyMembersText, who);
+      savePendingInvites(names);
+      self.setData({ ctx: r.data, pendingInviteNames: names, pendingInviteText: names.join('、') });
       self.maybeImportPending(r.data);
     });
   },

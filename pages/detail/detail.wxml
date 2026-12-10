@@ -101,8 +101,10 @@
         <text class="log-text">{{item.text}}</text>
         <text class="log-time">{{item.timeText}}</text>
       </view>
+      <!-- 删除入口降级：收进轨迹卡片末尾，改用 text 彻底规避微信 button 默认描边与高行距 -->
+      <view class="delete-row">
+        <text class="delete-link" bindtap="removeTask">删除事务</text>
+      </view>
     </view>
-
-    <button class="delete-btn" bindtap="removeTask">删除事务</button>
   </block>
 </view>

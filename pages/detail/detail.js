@@ -170,7 +170,20 @@ Page({
   },
 
   clearDue() {
-    if (!this.data.task || this.data.task.state === 'done') return;
+    const task = this.data.task;
+    if (!task || task.state === 'done') return;
+    const self = this;
+    // 周期事务清除时间会中断「完成时自动排下一次」（见 _completeWithRepeat），
+    // 这是静默副作用，必须先说明再执行；普通事务清除可逆，不打断。
+    if (task.repeat) {
+      wx.showModal({
+        title: '清除时间',
+        content: '这是周期事务（' + task.repeat + '）。清除时间后，完成时将不再自动排下一次。确认清除？',
+        confirmColor: '#b42318',
+        success(res) { if (res.confirm) self._setDue(0, false); },
+      });
+      return;
+    }
     this._setDue(0, false);
   },
 
@@ -189,7 +202,8 @@ Page({
         return taskStore.addLog(self.data.taskId, logText, 'due', actorId);
       })
       .then(function () {
-        wx.showToast({ title: '时间已更新', icon: 'success' });
+        // 清除与修改是两种结果，toast 需区分，避免用户误判操作是否生效。
+        wx.showToast({ title: ts ? '时间已更新' : '时间已清除', icon: 'success' });
         self.loadTask();
       });
   },

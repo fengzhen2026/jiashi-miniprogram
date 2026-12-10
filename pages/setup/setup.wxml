@@ -29,6 +29,8 @@
       <block wx:if="{{tab==='create'}}">
         <input class="field-input" placeholder="家庭名称，如「我们的家」" value="{{familyName}}" bindinput="onFamilyName" />
         <input class="field-input" placeholder="家人怎么称呼你，如「妈妈」" value="{{displayName}}" bindinput="onDisplayName" />
+        <input class="field-input" placeholder="家里还有谁？选填，如「爸爸、朵朵」" value="{{familyMembersText}}" bindinput="onFamilyMembers" />
+        <text class="field-tip">只记为待邀请名单；创建后把邀请码发给他们，各自用微信加入即可。</text>
         <input class="field-input" placeholder="邀请码（字母数字，6–12 位）" value="{{inviteCode}}" bindinput="onInviteCode" />
         <button class="primary-button" bindtap="createFamily" loading="{{busy}}" disabled="{{busy}}">创建并进入</button>
       </block>
@@ -44,6 +46,7 @@
     <view wx:else class="card">
       <view class="card-title">已就绪</view>
       <text class="muted">家庭：{{ctx.familyName}} · 邀请码：{{ctx.inviteCode}}</text>
+      <text wx:if="{{pendingInviteText}}" class="muted">待邀请：{{pendingInviteText}} · 把邀请码发给他们，加入后就是正式成员</text>
       <button class="primary-button" bindtap="enter">进入家序</button>
     </view>
   </block>

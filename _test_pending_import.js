@@ -32,7 +32,7 @@ localStore.setMode('demo');
 localStore.seedDemo();
 
 const seeded = storage.demo_tasks_v1 || [];
-ok(seeded.length === 6, 'IMP-01 内置示例 6 条', String(seeded.length));
+ok(seeded.length === 8, 'IMP-01 内置示例 8 条', String(seeded.length));
 ok(seeded.every(function (t) { return t.seed === true; }), 'IMP-02 内置示例全部带 seed 标记');
 ok(seeded[0].id === 'seed-task-1' && seeded[5].id === 'seed-task-6', 'IMP-03 内置示例使用固定 id', seeded[0].id);
 ok(localStore.countUserTasks() === 0, 'IMP-04 只有示例时自建计数为 0');

@@ -122,8 +122,10 @@ function resetGuide() {
 }
 
 // ---------- 示例数据（仅演示模式写入） ----------
-// 6 条覆盖：todo / wait_other / follow_up / done、pending / active / done、
-// 有/无 dueAt、有/无 repeat，以及 groupByDue 的「今天」桶。每条带 demo:true 供页面加角标。
+// 8 条覆盖：todo / wait_other / follow_up / done、pending / active / done、
+// 有/无 dueAt、有/无 repeat、显式地点/周期、一句话行程识别，以及 groupByDue 的「今天」桶。
+// rawText 与展示字段保持一致：用户照抄示例话术即可复现相同解析结果。
+// 每条带 demo:true 供页面加角标。
 function seedDemo() {
   const K = DEMO_KEYS;
   if (read(K.SEEDED)) return;
@@ -133,17 +135,17 @@ function seedDemo() {
   todayNoon.setHours(12, 0, 0, 0);
   const tasks = [
     {
-      id: uid(), title: '接朵朵放学', note: '实验小学门口，周三兴趣班后',
+      id: uid(), title: '接朵朵放学', note: '实验小学门口，周四兴趣班后',
       location: '实验小学', assignee: '爸爸', visibility: 'core_family',
       viewType: 'wait_other', state: 'active', dueAt: now + day * 2 + 6 * 3600000,
-      repeat: '每周四', rawText: '周四下午4点半接朵朵，让爸爸接', createdAt: now - day, updatedAt: now - day,
+      repeat: '每周四', rawText: '每周四下午4点半去实验小学接朵朵，让爸爸接', createdAt: now - day, updatedAt: now - day,
       dueText: '', demo: true, logs: [{ text: '已转交给爸爸', at: now - day + 3600000 }],
     },
     {
       id: uid(), title: '预约儿童体检', note: '社区医院，带上疫苗本',
       location: '社区医院', assignee: '妈妈', visibility: 'core_family',
       viewType: 'todo', state: 'pending', dueAt: now + day * 3,
-      repeat: '', rawText: '下周带朵朵去体检', createdAt: now - 2 * day, updatedAt: now - 2 * day,
+      repeat: '', rawText: '下周带朵朵去社区医院体检', createdAt: now - 2 * day, updatedAt: now - 2 * day,
       dueText: '', demo: true, logs: [],
     },
     {
@@ -157,22 +159,36 @@ function seedDemo() {
       id: uid(), title: '看看王阿姨推荐的钢琴老师', note: '答应过下周回复人家',
       location: '', assignee: '爸爸', visibility: 'core_family',
       viewType: 'follow_up', state: 'active', dueAt: now + day * 5,
-      repeat: '', rawText: '王阿姨推荐的钢琴老师，下周问一下', createdAt: now - 4 * day, updatedAt: now - 4 * day,
+      repeat: '', rawText: '王阿姨推荐的钢琴老师，让爸爸下周问一下', createdAt: now - 4 * day, updatedAt: now - 4 * day,
       dueText: '', demo: true, logs: [],
     },
     {
       id: uid(), title: '交物业费', note: '已在小程序缴清',
       location: '', assignee: '妈妈', visibility: 'family',
       viewType: 'done', state: 'done', dueAt: now - day,
-      repeat: '每季度', rawText: '物业费交一下', createdAt: now - 6 * day, updatedAt: now - 2 * day,
+      repeat: '每季度', rawText: '物业费每季度交一下', createdAt: now - 6 * day, updatedAt: now - 2 * day,
       dueText: '', demo: true, logs: [{ text: '已完成，附回执：缴清', at: now - 2 * day }],
     },
     {
       id: uid(), title: '今天取快递', note: '菜鸟驿站，凭取件码',
       location: '菜鸟驿站', assignee: '妈妈', visibility: 'core_family',
       viewType: 'todo', state: 'pending', dueAt: todayNoon.getTime(),
-      repeat: '', rawText: '今天取一下快递', createdAt: now, updatedAt: now,
+      repeat: '', rawText: '今天去菜鸟驿站取一下快递', createdAt: now, updatedAt: now,
       dueText: '', demo: true, logs: [],
+    },
+    {
+      id: uid(), title: '交下学期校服费', note: '实验小学 · 每学期一次',
+      location: '实验小学', assignee: '妈妈', visibility: 'family',
+      viewType: 'todo', state: 'pending', dueAt: now + day * 7,
+      repeat: '每学期', rawText: '每学期去实验小学交校服费', createdAt: now - day, updatedAt: now - day,
+      dueText: '', demo: true, logs: [],
+    },
+    {
+      id: uid(), title: '北京到广州的航班', note: '已识别为行程 · 请核对航班号',
+      location: '北京出发', assignee: '我', visibility: 'core_family',
+      viewType: 'todo', state: 'active', dueAt: now + day + 15 * 3600000,
+      repeat: '', rawText: '明天下午3点从北京回广州的航班', createdAt: now - day, updatedAt: now - day,
+      dueText: '', demo: true, logs: [{ text: '已从一句话识别为行程', at: now - day }],
     },
   ];
   const members = [

@@ -73,7 +73,50 @@
   padding: 16rpx;
 }
 
-.trust-sub { margin-top: -24rpx; margin-bottom: 40rpx; }
+.trust-sub { margin-top: -24rpx; margin-bottom: 20rpx; }
+
+/* ---------- 能力卡：首启现场试算，不跳页 ---------- */
+.identity-note {
+  display: block;
+  font-size: 22rpx;
+  color: #98a2b3;
+  line-height: 1.55;
+  margin: 0 8rpx 36rpx;
+}
+.ability-heading { margin: 0 8rpx 20rpx; }
+.ability-heading-title { display: block; font-size: 30rpx; font-weight: 800; color: #172033; }
+.ability-heading-sub { display: block; font-size: 22rpx; color: #98a2b3; margin-top: 8rpx; }
+.ability-list { margin-bottom: 40rpx; }
+.ability-card {
+  background: #ffffff;
+  border: 1rpx solid #e4e9f2;
+  border-radius: 20rpx;
+  padding: 24rpx 26rpx;
+  margin-bottom: 16rpx;
+}
+.ability-top { display: flex; align-items: center; }
+.ability-no {
+  font-size: 22rpx;
+  font-weight: 800;
+  color: #3157d5;
+  background: #eef2ff;
+  border-radius: 8rpx;
+  padding: 4rpx 10rpx;
+  margin-right: 16rpx;
+}
+.ability-title { font-size: 28rpx; font-weight: 700; color: #172033; }
+.ability-desc { display: block; font-size: 23rpx; color: #667085; line-height: 1.6; margin-top: 12rpx; }
+.ability-demo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  background: #f7f9fd;
+  border-radius: 12rpx;
+  padding: 16rpx 18rpx;
+  margin-top: 16rpx;
+}
+.ability-sample { font-size: 23rpx; color: #344054; line-height: 1.6; }
+.ability-result { font-size: 22rpx; color: #137a54; font-weight: 700; margin-left: 12rpx; line-height: 1.6; }
 
 .migration-mask {
   position: fixed;

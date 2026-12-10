@@ -46,7 +46,7 @@ function reset() { mem = {}; }
   ok(Object.prototype.hasOwnProperty.call(mem, 'demo_tasks_v1'), 'P0-07a demo key 已写入');
   ok(!Object.prototype.hasOwnProperty.call(mem, 'jiashi_tasks_v1'), 'P0-07b live key 未被写入');
   const demoList = await taskStore.list();
-  ok(demoList.data.length === 6, 'P0-07c 演示数据 6 条');
+  ok(demoList.data.length === 8, 'P0-07c 演示数据 8 条');
   ok(demoList.data.every(function (t) { return t.demo === true; }), 'P0-07d 演示项均带 demo 标记');
   const buckets = store.groupByDue(demoList.data);
   ok(buckets.some(function (g) { return g.key === 'today'; }), 'P0-07e 今天桶有样本');

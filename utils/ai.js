@@ -12,9 +12,13 @@ const WEEKDAYS = RULES.WEEKDAYS;
 // 若保留硬编码人设，正式模式即使成员为空也会解析出「朵朵/冯舒雅」，造成示例身份泄漏。
 const DEFAULT_MEMBERS = [];
 
+// 视图分类关键词。
+// wait_other：明确在等外部结果（等退款/审核/到账…）。
+// follow_up：需要主动跟进或回复（跟进/问问/问一下/催…）。
+// 词表用「子串包含」匹配，故「问一下」需单列——「问问」匹配不到它。
 const VIEW_HINTS = [
-  { key: 'wait_other', words: ['等', '退款', '审核', '回复', '到账', '发我', '寄来'] },
-  { key: 'follow_up', words: ['跟进', '下次看', '回头', '问问', '再看看', '催'] },
+  { key: 'wait_other', words: ['等', '退款', '审核', '回复', '到账', '发我', '寄来', '没到', '还没', '未到'] },
+  { key: 'follow_up', words: ['跟进', '下次看', '回头', '问问', '问一下', '问下', '再看看', '催'] },
 ];
 
 const CN_NUM = {
@@ -23,7 +27,7 @@ const CN_NUM = {
 };
 
 // 地点候选尾部动作词：截到这里之前的内容才可能是地址。
-const TRAIL_VERBS = /(拿|取|接|送|买|办|交|看|找|吃|喝|玩|上课|下课|写|做|开|见|等|聊|问|谈|签|搬|修|洗|睡|回来|回|上班|下班).*$/;
+const TRAIL_VERBS = /(拿|取|接|送|买|办|交|看|找|吃|喝|玩|上课|下课|写|做|开|见|等|聊|问|谈|签|搬|修|洗|睡|体检|缴费|回来|回|上班|下班).*$/;
 
 // 置信度权重：四个字段各自贡献，合计 1.0。
 const CONF_WEIGHT = { dueAt: 0.4, location: 0.2, assignee: 0.2, title: 0.2 };
@@ -117,8 +121,9 @@ function parseText(raw, ctx) {
   draft.assignee = matchAssignee(normalized, members, me);
 
   // 重复规则
-  if (/每周|每个周|天天|每天|每月|每季度|定期/.test(normalized)) {
-    const rm = normalized.match(/每(周[一二三四五六日天]|月|季度|天)/);
+  // 周期词表覆盖家庭高频场景：每周/每天/每月/每季度/每学期/每半年/定期。
+  if (/每周|每个周|天天|每天|每月|每季度|每学期|每半年|定期/.test(normalized)) {
+    const rm = normalized.match(/每(周[一二三四五六日天]|月|季度|学期|半年|天)/);
     draft.repeat = rm ? '每' + rm[1] : '重复';
   }
 
@@ -129,6 +134,15 @@ function parseText(raw, ctx) {
       if (normalized.indexOf(h.words[j]) !== -1) { draft.viewType = h.key; break; }
     }
     if (draft.viewType !== 'todo') break;
+  }
+
+  // 交接判定：把事情明确交给另一个家庭成员执行 → 属于「等对方」。
+  // 仅在句中出现「让/叫/给/由 + 已知成员名」且带交接类动词时生效；
+  // 负责人是「我」时不生效（自己做的事仍是待我处理）。
+  // 该规则优先于关键词分类：关键词表无法表达「谁该接」这层语义。
+  if (draft.viewType === 'todo' && draft.assignee) {
+    var handover = detectHandover(normalized, draft.assignee, members, me);
+    if (handover) draft.viewType = 'wait_other';
   }
 
   // 隐私：涉及身体/健康默认仅自己
@@ -628,6 +642,8 @@ function cleanTitle(normalized, strip, members) {
   });
 
   t = t.replace(/[，,。]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // 时间剥离后可能留下孤立的「每」（如「每周四下午4点半」strip 掉时间后剩「每」）。
+  t = t.replace(/(^|\s)每(?=\s|$)/g, '$1').replace(/\s+/g, ' ').trim();
   // 指派短语如「让爷爷接」拆掉成员名后会残留孤立的「接」。
   // 仅清理末尾独立的接/送/陪/带，不影响「买药」「去接」等正常动作标题。
   if (t.length > 1) t = t.replace(/\s+(?:接|送|陪|带)(?:一下)?$/, '').trim();
@@ -644,15 +660,41 @@ function matchAssignee(normalized, members, me) {
     for (let j = 0; j < candidates.length; j++) {
       const n = candidates[j];
       if (!n) continue;
+      // 「带/陪/跟/和 + 某人 + 去」表示我陪对方去，不能把对方当成负责人。
+      const goIdx = normalized.indexOf(n + '去');
+      const companion = goIdx > 0 && /[带陪跟和同]$/.test(normalized.slice(0, goIdx));
       if (normalized.indexOf('让' + n) !== -1 || normalized.indexOf('叫' + n) !== -1 ||
           normalized.indexOf('给' + n) !== -1 || normalized.indexOf('由' + n) !== -1 ||
-          normalized.indexOf(n + '接') !== -1 || normalized.indexOf(n + '去') !== -1) {
+          normalized.indexOf(n + '接') !== -1 || (goIdx !== -1 && !companion)) {
         return m.name;
       }
     }
   }
   if (me && /(需要|得|要)(去)?接|我(去|来)?接/.test(normalized)) return me.name;
+  // 「带/陪某人去」的动作发出者是我，兜底到「我」而不是被带的人。
+  if (me && /(带|陪)[^\s，,]{1,8}去/.test(normalized)) return me.name;
   return '';
+}
+
+// 交接判定：把事项明确交给另一位家庭成员执行 → 归入「等对方」。
+// 触发条件同时满足：① 出现「让/叫/给/由 + 指派对象」；② 句中带交接类动作；
+// ③ 指派对象不是「我」。避免把「我自己去接」误判成等别人。
+function detectHandover(text, assignee, members, me) {
+  if (!assignee) return false;
+  if (me && assignee === me.name) return false;
+  if (!/(接|送|带|拿|办|交|去|处理|跟进|回复|搞定|接手)/.test(text)) return false;
+  const list = members || DEFAULT_MEMBERS;
+  let names = [assignee];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].name === assignee) names = names.concat(list[i].aliases || []);
+  }
+  for (let j = 0; j < names.length; j++) {
+    const n = names[j];
+    if (!n) continue;
+    if (text.indexOf('让' + n) !== -1 || text.indexOf('叫' + n) !== -1 ||
+        text.indexOf('给' + n) !== -1 || text.indexOf('由' + n) !== -1) return true;
+  }
+  return false;
 }
 
 function pad(v) { return v < 10 ? '0' + v : String(v); }
