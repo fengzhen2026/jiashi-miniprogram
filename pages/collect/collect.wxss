@@ -52,7 +52,7 @@
   line-height: 1.4;
 }
 .due-empty { color: #8a93a5; }
-.due-clear { font-size: 24rpx; color: #b42318; padding: 8rpx; }
+.due-clear { font-size: 22rpx; color: #98a2b3; padding: 8rpx; }
 .negation-tip {
   margin: 16rpx 0;
   padding: 18rpx 20rpx;

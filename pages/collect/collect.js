@@ -303,6 +303,9 @@ Page({
       // 引导完成锚点：第一条「真实」事务创建成功。演示模式不计入，
       // 保证退出演示后引导卡仍在。
       if (!demo) store.markGuideDone();
+      // 草稿已落库：清空表单，避免从详情页删除后返回时残留「幽灵草稿」，
+      // 也让连续记账从空白开始，避免新内容被误追加到旧句尾。
+      self.setData({ draft: null, similarHint: null, dupExisting: null, rawText: '' });
       wx.showToast({
         title: demo ? '已创建（演示数据不保留）' : '已创建事务',
         icon: 'success',
