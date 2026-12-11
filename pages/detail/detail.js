@@ -14,6 +14,44 @@ const STATE_LABEL = {
 };
 const VIS_LABEL = { only_me: '仅自己', core_family: '核心家人', family: '全家可见' };
 
+// 完成回执推荐：只读取事务已有字段，不依赖 ai.js，避免测试桩替换后调用失败。
+// 词表按「具体动作 → 通用」排列，命中后去重，固定输出 3 项，避免小屏弹窗过高。
+const RECEIPT_RULES = [
+  { words: ['缴费', '交费', '缴', '付费', '付款', '交钱'], list: ['已缴清', '已付款'] },
+  { words: ['接人', '接到', '接回', '去接', '接孩子', '接送'], list: ['已接到', '已接回'] },
+  { words: ['买', '采购', '订购', '下单'], list: ['已买到', '已下单'] },
+  { words: ['维修', '修好', '报修', '修理'], list: ['已修好', '已处理'] },
+  { words: ['还款', '还钱', '还清'], list: ['已还清'] },
+  { words: ['取回', '领取', '拿回', '去取'], list: ['已取回', '已领到'] },
+  { words: ['报名', '提交', '递交', '交材料'], list: ['已报名', '已提交'] },
+  { words: ['看诊', '就诊', '体检', '医院', '挂号'], list: ['已就诊', '已体检'] },
+  { words: ['寄出', '快递', '发货', '邮寄'], list: ['已寄出', '已发货'] },
+  { words: ['退款', '审核', '到账', '回复'], list: ['已收到', '已到账'] },
+];
+const DEFAULT_RECEIPTS = ['已完成', '已办妥', '已处理'];
+
+function buildReceiptSuggestions(task) {
+  const text = task
+    ? [task.title, task.note, task.rawText].filter(Boolean).join(' ')
+    : '';
+  const picked = [];
+  if (text) {
+    RECEIPT_RULES.forEach(function (rule) {
+      for (let i = 0; i < rule.words.length; i++) {
+        if (text.indexOf(rule.words[i]) === -1) continue;
+        rule.list.forEach(function (word) {
+          if (picked.indexOf(word) === -1) picked.push(word);
+        });
+        break;
+      }
+    });
+  }
+  DEFAULT_RECEIPTS.forEach(function (word) {
+    if (picked.length < 3 && picked.indexOf(word) === -1) picked.push(word);
+  });
+  return picked.slice(0, 3);
+}
+
 Page({
   data: {
     task: null, taskId: '',
@@ -24,6 +62,9 @@ Page({
     isOverdue: false, logViews: [],
     dueDate: '', dueDateLabel: '', dueTime: '', hasClock: false,
     doneText: '',
+    // 完成事务回执弹层：自定义弹窗替代原生 showModal，支持推荐 chip、浅色 placeholder、一键清空。
+    // keyboardHeight 用于键盘弹起时把弹层推到键盘上方，避免「确定完成」按钮被遮挡。
+    completeVisible: false, receiptText: '', receiptSuggestions: [], keyboardHeight: 0,
     // 页面栈仅一层时（扫码/分享直达），系统导航栏没有返回箭头，
     // 必须先渲染一个显式出口，否则用户无法离开详情页。
     needHomeEntry: false,
@@ -278,21 +319,59 @@ Page({
       fail() {},
     });
   },
+  // 打开完成回执弹层：每次都重置输入与选中态，避免上次回执残留串到本次。
   complete() {
-    const self = this;
-    wx.showModal({
-      title: '完成事务',
-      content: '',
-      confirmColor: '#137a54',
-      editable: true,
-      placeholderText: '可不填，例如：已缴清 / 已接到',
-      success(res) {
-        if (res.confirm) {
-          const receipt = (res.content || '').trim() || '已完成';
-          self._completeWithRepeat(receipt);
-        }
-      },
+    if (this._busy || this.data.completeVisible) return;
+    const task = this.data.task;
+    this.setData({
+      completeVisible: true,
+      receiptText: '',
+      receiptSuggestions: buildReceiptSuggestions(task),
+      keyboardHeight: 0,
     });
+  },
+
+  // 关闭弹层，清空回执与推荐态、键盘偏移。取消与确认共用，保证下次打开是干净的。
+  closeComplete() {
+    this.setData({ completeVisible: false, receiptText: '', receiptSuggestions: [], keyboardHeight: 0 });
+  },
+
+  // 键盘高度变化：input 关闭了 adjust-position，需手动把弹层上移键盘高度。
+  // 键盘收起（height=0）时归零，弹层回到居中。
+  onKeyboardHeightChange(e) {
+    if (!this.data.completeVisible) return;
+    const height = (e.detail && e.detail.height) || 0;
+    this.setData({ keyboardHeight: height });
+  },
+
+  cancelComplete() { this.closeComplete(); },
+
+  // 弹层内阻止触摸穿透的空处理器，供 wxml catchtouchmove 绑定。
+  noop() {},
+
+  onReceiptInput(e) {
+    this.setData({ receiptText: (e.detail && e.detail.value) || '' });
+  },
+
+  // chip 是填入而非直接提交：填入后仍可手动修改，不做互斥选中态，降低状态复杂度。
+  pickReceipt(e) {
+    const text = e.currentTarget.dataset.text;
+    if (!text) return;
+    this.setData({ receiptText: text });
+  },
+
+  clearReceipt() {
+    if (!this.data.receiptText) return;
+    this.setData({ receiptText: '' });
+  },
+
+  // 确认完成：先加锁并关闭弹层，再走原有的落库/日志/周期排期逻辑。
+  // 原生 modal 点一次即消失自带防重，自定义弹层需显式防重复点击。
+  confirmComplete() {
+    if (this._busy || !this.data.completeVisible) return;
+    const receipt = (this.data.receiptText || '').trim() || '已完成';
+    this.closeComplete();
+    this._completeWithRepeat(receipt);
   },
 
   // 完成事务；若为周期性事务，自动排下一次（force 绕过同标题判重）。

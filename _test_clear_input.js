@@ -209,27 +209,83 @@ require(path.join(appDir, 'pages', 'detail', 'detail.js'));
   await wait(180);
   ok(page.data.draft === null, 'CLR-ASYNC-07 页面卸载作废未执行解析');
 
+  // 完成回执自定义弹层：不再依赖 wx.showModal，直接驱动页面事件方法。
+  const detailWxml = fs.readFileSync(path.join(appDir, 'pages', 'detail', 'detail.wxml'), 'utf8');
+  ok(detailWxml.indexOf('placeholder-class="rc-placeholder"') !== -1 &&
+    detailWxml.indexOf('bindtap="clearReceipt"') !== -1 &&
+    detailWxml.indexOf('bindtap="pickReceipt"') !== -1,
+  'DONE-UI-01 弹层含浅色 placeholder、一键清空、推荐 chip');
+  ok(detailWxml.indexOf('adjust-position="false"') !== -1 &&
+    detailWxml.indexOf('bindkeyboardheightchange="onKeyboardHeightChange"') !== -1 &&
+    detailWxml.indexOf('rc-mask-kb') !== -1,
+  'DONE-UI-02 键盘自适应：关闭系统推页、绑定高度事件、弹层底部对齐样式');
+
   const receipts = [];
   const detail = makePage(detailDef);
   detail._completeWithRepeat = function (receipt) { receipts.push(receipt); };
 
+  // task 为 null（测试桩未 loadTask）时仍须安全打开，推荐回退到默认 3 项。
+  const modalCountBefore = calls.modal.length;
   detail.complete();
-  const modal = calls.modal[calls.modal.length - 1];
-  ok(modal.content === '' && modal.editable === true && modal.placeholderText.indexOf('可不填') !== -1,
-    'DONE-01 完成事务默认值为空且提示使用 placeholder', modal);
+  ok(calls.modal.length === modalCountBefore, 'DONE-01 完成事务不再调用原生 showModal');
+  ok(detail.data.completeVisible === true && detail.data.receiptText === '' &&
+    detail.data.receiptSuggestions.length === 3,
+  'DONE-02 打开弹层输入为空、推荐默认 3 项且空 task 不崩溃', detail.data.receiptSuggestions);
 
-  modalHandler = function (o) { o.success({ confirm: true, content: '   ' }); };
-  detail.complete();
-  ok(receipts[receipts.length - 1] === '已完成', 'DONE-02 回执留空确认默认记录已完成');
+  detail.onReceiptInput({ detail: { value: '   ' } });
+  detail.confirmComplete();
+  ok(receipts[receipts.length - 1] === '已完成', 'DONE-03 回执留空确认默认记录已完成');
+  ok(detail.data.completeVisible === false && detail.data.receiptText === '' &&
+    detail.data.receiptSuggestions.length === 0,
+  'DONE-04 确认后关闭弹层并清空回执与推荐态');
 
-  modalHandler = function (o) { o.success({ confirm: true, content: '已缴清' }); };
   detail.complete();
-  ok(receipts[receipts.length - 1] === '已缴清', 'DONE-03 回执有值时精确记录');
+  detail.onReceiptInput({ detail: { value: '  已缴清  ' } });
+  detail.confirmComplete();
+  ok(receipts[receipts.length - 1] === '已缴清', 'DONE-05 回执有值时 trim 后精确记录');
 
   const beforeCancel = receipts.length;
-  modalHandler = function (o) { o.success({ confirm: false, cancel: true }); };
   detail.complete();
-  ok(receipts.length === beforeCancel, 'DONE-04 取消完成不写入回执');
+  detail.onReceiptInput({ detail: { value: '不该保存' } });
+  detail.cancelComplete();
+  detail.confirmComplete();
+  ok(receipts.length === beforeCancel && detail.data.receiptText === '' &&
+    detail.data.completeVisible === false,
+  'DONE-06 取消完成不写入回执且状态清空');
+
+  // 推荐命中、去重与上限：多组命中合并去重，固定输出 3 项。
+  detail.data.task = { title: '给爸妈缴水电费', note: '顺便取回快递', rawText: '' };
+  detail.complete();
+  const sug = detail.data.receiptSuggestions;
+  const uniq = sug.filter(function (x, i) { return sug.indexOf(x) === i; });
+  ok(sug.length === 3 && uniq.length === 3 && sug[0] === '已缴清',
+    'DONE-07 事务相关推荐命中优先且去重封顶 3 项', sug);
+
+  detail.pickReceipt({ currentTarget: { dataset: { text: '已缴清' } } });
+  ok(detail.data.receiptText === '已缴清', 'DONE-08 点选推荐填入输入框而非直接提交');
+  detail.onReceiptInput({ detail: { value: '改成已线下付' } });
+  ok(detail.data.receiptText === '改成已线下付', 'DONE-09 填入后仍可手动编辑');
+
+  detail.clearReceipt();
+  ok(detail.data.receiptText === '' && detail.data.completeVisible === true,
+    'DONE-10 一键清空回执但弹层保持打开');
+
+  // 重复确认防护：确认后弹层关闭，第二次确认须被幂等丢弃。
+  detail.complete();
+  const beforeRepeat = receipts.length;
+  detail.confirmComplete();
+  detail.confirmComplete();
+  ok(receipts.length === beforeRepeat + 1, 'DONE-11 重复确认不重复写入回执');
+
+  // 键盘自适应：弹层可见时记录键盘高度；收起归零；关闭态忽略事件。
+  detail.complete();
+  detail.onKeyboardHeightChange({ detail: { height: 300 } });
+  ok(detail.data.keyboardHeight === 300, 'DONE-12 键盘弹起记录高度供弹层避让');
+  detail.onKeyboardHeightChange({ detail: { height: 0 } });
+  ok(detail.data.keyboardHeight === 0, 'DONE-13 键盘收起高度归零');
+  detail.cancelComplete();
+  detail.onKeyboardHeightChange({ detail: { height: 280 } });
+  ok(detail.data.keyboardHeight === 0, 'DONE-14 弹层关闭后忽略键盘事件');
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

@@ -110,4 +110,48 @@
       </view>
     </view>
   </block>
+
+  <!-- 完成事务回执弹层：替代原生 showModal，支持推荐 chip、浅色 placeholder、一键清空 -->
+  <view
+    wx:if="{{completeVisible}}"
+    class="rc-mask {{keyboardHeight > 0 ? 'rc-mask-kb' : ''}}"
+    style="padding-bottom: {{keyboardHeight}}px"
+    catchtouchmove="noop"
+  >
+    <view class="rc-dialog" catchtouchmove="noop">
+      <text class="rc-title">完成事务</text>
+      <text class="rc-sub">写一句回执让家人知道结果，不填记为「已完成」</text>
+      <view class="rc-input-wrap">
+        <input
+          class="rc-input"
+          placeholder-class="rc-placeholder"
+          placeholder="例如：已缴清 / 已接到"
+          value="{{receiptText}}"
+          bindinput="onReceiptInput"
+          bindkeyboardheightchange="onKeyboardHeightChange"
+          adjust-position="false"
+          cursor-spacing="24"
+          confirm-type="done"
+          maxlength="60"
+        />
+        <text wx:if="{{receiptText}}" class="rc-clear" bindtap="clearReceipt">清空</text>
+      </view>
+      <view wx:if="{{receiptSuggestions.length}}" class="rc-suggest">
+        <text class="rc-suggest-label">推荐</text>
+        <view class="rc-chips">
+          <text
+            wx:for="{{receiptSuggestions}}"
+            wx:key="*this"
+            class="rc-chip"
+            data-text="{{item}}"
+            bindtap="pickReceipt"
+          >{{item}}</text>
+        </view>
+      </view>
+      <view class="rc-actions">
+        <text class="rc-btn rc-btn-cancel" bindtap="cancelComplete">取消</text>
+        <text class="rc-btn rc-btn-ok" bindtap="confirmComplete">确定完成</text>
+      </view>
+    </view>
+  </view>
 </view>

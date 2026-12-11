@@ -90,6 +90,85 @@
 .raw-card { background: #fbfcff; }
 .raw-text { display: block; font-size: 27rpx; line-height: 1.7; color: #344054; margin: 12rpx 0; }
 
+/* 完成回执弹层：自绘遮罩 + 居中卡片，替代原生 showModal */
+.rc-mask {
+  position: fixed;
+  left: 0; right: 0; top: 0; bottom: 0;
+  background: rgba(16, 24, 40, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32rpx;
+  z-index: 1000;
+}
+/* 键盘弹起：遮罩改为底部对齐，弹层贴在键盘上沿，压缩高度留出可视空间 */
+.rc-mask.rc-mask-kb { align-items: flex-end; padding-top: 24rpx; }
+.rc-dialog {
+  width: 100%;
+  max-height: 70vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 36rpx 32rpx 28rpx;
+  box-sizing: border-box;
+  transition: max-height 150ms ease;
+}
+.rc-mask-kb .rc-dialog { max-height: 52vh; }
+.rc-title { display: block; font-size: 34rpx; font-weight: 800; color: #172033; }
+.rc-sub { display: block; font-size: 23rpx; color: #8a93a5; margin-top: 8rpx; line-height: 1.5; }
+.rc-input-wrap { position: relative; margin-top: 24rpx; padding-right: 96rpx; }
+.rc-input {
+  width: 100%;
+  height: 88rpx;
+  line-height: 88rpx;
+  padding: 0 20rpx;
+  box-sizing: border-box;
+  background: #f5f7fb;
+  border: 1.5rpx solid #e4e8f0;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+  color: #172033;
+}
+.rc-placeholder { color: #b0b6c2; font-weight: 400; }
+.rc-clear {
+  position: absolute;
+  right: 0;
+  top: 16rpx;
+  min-width: 84rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #667085;
+  background: #eef0f4;
+  border-radius: 28rpx;
+}
+.rc-suggest { margin-top: 24rpx; }
+.rc-suggest-label { display: block; font-size: 22rpx; color: #8a93a5; margin-bottom: 12rpx; }
+.rc-chips { display: flex; flex-wrap: wrap; gap: 12rpx; }
+.rc-chip {
+  display: inline-block;
+  padding: 12rpx 24rpx;
+  min-height: 72rpx;
+  line-height: 48rpx;
+  font-size: 26rpx;
+  color: #3157d5;
+  background: #eef2fd;
+  border-radius: 36rpx;
+}
+.rc-actions { display: flex; gap: 16rpx; margin-top: 32rpx; }
+.rc-btn {
+  flex: 1;
+  min-height: 88rpx;
+  line-height: 88rpx;
+  text-align: center;
+  font-size: 28rpx;
+  font-weight: 700;
+  border-radius: 12rpx;
+}
+.rc-btn-cancel { color: #667085; background: #f2f4f7; }
+.rc-btn-ok { color: #ffffff; background: #137a54; }
+
 .log-item { display: flex; align-items: center; padding: 14rpx 0; border-bottom: 1rpx solid #f0f1f5; }
 .log-avatar {
   width: 40rpx;
