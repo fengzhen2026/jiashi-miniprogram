@@ -46,6 +46,7 @@ Page({
     const self = this;
     // 首页空态话术只带入输入框，不写任何数据。
     const prefill = options && options.text ? decodeURIComponent(options.text) : '';
+    this._inputVersion = 1;
     this.setData({
       demoMode: store.isDemoMode(),
       rawText: prefill,
@@ -67,10 +68,33 @@ Page({
     });
   },
 
-  onInput(e) { this.setData({ rawText: e.detail.value }); },
+  onInput(e) {
+    this._inputVersion = (this._inputVersion || 0) + 1;
+    this.setData({ rawText: e.detail.value });
+  },
 
   useExample(e) {
+    this._inputVersion = (this._inputVersion || 0) + 1;
     this.setData({ rawText: e.currentTarget.dataset.text });
+  },
+
+  clearRawText() {
+    // 同时作废尚未执行的规则解析与已经发出的 AI 请求，避免旧内容回填。
+    this._inputVersion = (this._inputVersion || 0) + 1;
+    this._aiRequestVersion = null;
+    if (this._parseTimer) {
+      clearTimeout(this._parseTimer);
+      this._parseTimer = null;
+    }
+    this.setData({
+      rawText: '',
+      draft: null,
+      similarHint: null,
+      dupExisting: null,
+      engineLabel: '',
+      parsing: false,
+      aiBusy: false,
+    });
   },
 
   parse() {
@@ -79,10 +103,16 @@ Page({
       wx.showToast({ title: '先写一句话', icon: 'none' });
       return;
     }
+    // 每次解析都开启新版本，连续解析时旧请求不得覆盖新请求。
+    this._inputVersion = (this._inputVersion || 0) + 1;
+    const version = this._inputVersion;
     this.setData({ parsing: true, engineLabel: '' });
     const self = this;
+    if (this._parseTimer) clearTimeout(this._parseTimer);
     // 规则先行：本地草稿立即可见；低置信时再异步交给云模型修正。
-    setTimeout(function () {
+    this._parseTimer = setTimeout(function () {
+      self._parseTimer = null;
+      if ((self._inputVersion || 0) !== version || self.data.rawText !== raw) return;
       const ctx = self.aiCtx || { members: [], me: { name: self.meName || '我' } };
       const d = ai.parseText(raw, ctx);
       self._applyDraft(d);
@@ -95,6 +125,8 @@ Page({
   _applyDraft(d) {
     if (!d) return;
     const self = this;
+    // 新草稿落地后，旧 AI 请求不再拥有 loading 状态。
+    self._aiRequestVersion = null;
     if (!d.assignee) {
       d.assignee = self.meName || '我';
       d.needsConfirm = (d.needsConfirm || []).filter(function (x) { return x !== '负责人'; });
@@ -130,14 +162,24 @@ Page({
 
   async _runLLM(draft, options) {
     const self = this;
+    const version = this._inputVersion || 0;
     const base = Object.assign({}, draft, { rawText: this.data.rawText || draft.rawText });
     if (!base.rawText) return;
+    this._aiRequestVersion = version;
     this.setData({ aiBusy: true, engineLabel: 'AI 核对中…' });
     const ctx = Object.assign({}, this.aiCtx || {}, { rawText: base.rawText, now: new Date() });
     const refined = await llmEngine.refine(base, ctx, options || {});
-    // 等待期间用户取消草稿或改了原话，则丢弃这次模型结果。
-    if (!self.data.draft || (self.data.rawText && self.data.rawText !== base.rawText)) {
-      self.setData({ aiBusy: false });
+    // 等待期间用户清空、重新输入或取消草稿，则丢弃这次模型结果。
+    if (
+      (self._inputVersion || 0) !== version ||
+      !self.data.draft ||
+      (self.data.rawText && self.data.rawText !== base.rawText)
+    ) {
+      // 只有当前请求自身失效时才清理 loading，不能误清新请求的状态。
+      if (self._aiRequestVersion === version) {
+        self._aiRequestVersion = null;
+        self.setData({ aiBusy: false });
+      }
       return;
     }
     self._applyDraft(refined);
@@ -310,8 +352,18 @@ Page({
         title: demo ? '已创建（演示数据不保留）' : '已创建事务',
         icon: 'success',
       });
-      setTimeout(function () {
-        wx.navigateTo({ url: '/pages/detail/detail?id=' + result.data.id });
+      // redirectTo 用详情页替换创建页：返回时直达来源 tab 页并恢复底部导航，
+      // 不再停在草稿已清空的空白创建页上让用户多点一次返回。
+      // 句柄需保存，供 onUnload 清理掉这段 500ms 的跳转窗口。
+      if (self._jumpTimer) clearTimeout(self._jumpTimer);
+      self._jumpTimer = setTimeout(function () {
+        self._jumpTimer = null;
+        wx.redirectTo({
+          url: '/pages/detail/detail?id=' + result.data.id,
+          // 跳转失败时草稿已清空，停在创建页会让用户以为没保存成功，
+          // 兜底直接回今日页（事务已入库，首页列表可见）。
+          fail: function () { wx.switchTab({ url: '/pages/index/index' }); },
+        });
       }, 500);
     }).catch(function () {
       self._saving = false;
@@ -347,5 +399,24 @@ Page({
     this._saveDraft(true);
   },
 
+  // 二级页不渲染原生 tabBar，此入口是页内主动导航的唯一出口。
+  // switchTab 会关闭创建页，未落库的草稿随之丢弃，与系统左上角返回语义一致。
+  goHome() { wx.switchTab({ url: '/pages/index/index' }); },
+
   noop() {},
+
+  // 用户在 500ms 跳转窗口内手动返回时，创建页已卸载但定时器仍会执行，
+  // 会在来源 tab 页上凭空再压一层详情页。此处必须清掉。
+  onUnload() {
+    this._inputVersion = (this._inputVersion || 0) + 1;
+    this._aiRequestVersion = null;
+    if (this._parseTimer) {
+      clearTimeout(this._parseTimer);
+      this._parseTimer = null;
+    }
+    if (this._jumpTimer) {
+      clearTimeout(this._jumpTimer);
+      this._jumpTimer = null;
+    }
+  },
 });

@@ -24,6 +24,9 @@ Page({
     isOverdue: false, logViews: [],
     dueDate: '', dueDateLabel: '', dueTime: '', hasClock: false,
     doneText: '',
+    // 页面栈仅一层时（扫码/分享直达），系统导航栏没有返回箭头，
+    // 必须先渲染一个显式出口，否则用户无法离开详情页。
+    needHomeEntry: false,
   },
 
   onLoad(options) {
@@ -36,6 +39,7 @@ Page({
       meName: live ? (ctx.meName || '我') : '',
       // 两种模式都可切换：正式模式切到家人即「代操作」，轨迹强制双重署名。
       canSwitch: true,
+      needHomeEntry: !canGoBack(),
     });
   },
 
@@ -277,10 +281,11 @@ Page({
   complete() {
     const self = this;
     wx.showModal({
-      title: '完成事务', content: '完成后可以附一句话回执，让家人知道结果。',
+      title: '完成事务',
+      content: '',
       confirmColor: '#137a54',
       editable: true,
-      placeholderText: '例如：已缴清 / 已接到',
+      placeholderText: '可不填，例如：已缴清 / 已接到',
       success(res) {
         if (res.confirm) {
           const receipt = (res.content || '').trim() || '已完成';
@@ -388,7 +393,11 @@ Page({
         if (!res.confirm) return;
         taskStore.remove(self.data.taskId).then(function (r) {
           if (r.error) { wx.showToast({ title: '删除失败', icon: 'none' }); return; }
-          wx.navigateBack();
+          // 页面栈仅一层时 navigateBack 会静默失败，事务已删却停在失效详情页，
+          // 必须兜底回今日页（switchTab 可清空非 tab 栈）。
+          wx.navigateBack({
+            fail: function () { wx.switchTab({ url: '/pages/index/index' }); },
+          });
         });
       },
     });
@@ -397,7 +406,20 @@ Page({
   onUnload() {
     if (this._switchTimer) clearTimeout(this._switchTimer);
   },
+
+  goHome() { wx.switchTab({ url: '/pages/index/index' }); },
 });
+
+// 页面栈是否还有上一页。getCurrentPages 在部分运行时（单元测试、分包 worker）
+// 不可用，缺失时按「可返回」处理，避免为了兜底反而炸掉主流程。
+function canGoBack() {
+  try {
+    if (typeof getCurrentPages !== 'function') return true;
+    return getCurrentPages().length > 1;
+  } catch (e) {
+    return true;
+  }
+}
 
 // 按「当前选中身份」重算视图分组：与云端 viewerViewType 同规则，
 // 只多一个变量——以谁的视角在看，而不是恒以登录用户。

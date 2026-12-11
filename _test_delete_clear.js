@@ -24,7 +24,7 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 const appDir = __dirname;
 
 // ---------- mock 小程序运行时 ----------
-const calls = { modal: [], toast: [], navigateTo: [], navigateBack: [], removed: [] };
+const calls = { modal: [], toast: [], navigateTo: [], redirectTo: [], navigateBack: [], switchTab: [], removed: [] };
 let modalHandler = null;
 
 global.wx = {
@@ -38,6 +38,8 @@ global.wx = {
     else if (o.success) o.success({ confirm: false, cancel: true });
   },
   navigateTo: function (o) { calls.navigateTo.push(o.url); },
+  redirectTo: function (o) { calls.redirectTo.push(o.url); },
+  switchTab: function (o) { calls.switchTab.push(o.url); },
   navigateBack: function () { calls.navigateBack.push(true); },
   showLoading: function () {},
   hideLoading: function () {},
@@ -233,8 +235,9 @@ require(path.join(appDir, 'pages', 'detail', 'detail.js'));
   ok(cpage.data.rawText === '', 'DRF-01b 创建成功后原文被清空', cpage.data.rawText);
   ok(cpage.data.similarHint === null, 'DRF-01c 相似提示被清空', cpage.data.similarHint);
   ok(cpage.data.dupExisting === null, 'DRF-01d 重复提示被清空', cpage.data.dupExisting);
-  ok(calls.navigateTo.length >= 1 && calls.navigateTo[0].indexOf('/pages/detail/detail?id=t-new') !== -1,
-    'DRF-02 创建成功后跳详情页', calls.navigateTo);
+  ok(calls.redirectTo.length >= 1 && calls.redirectTo[0].indexOf('/pages/detail/detail?id=t-new') !== -1,
+    'DRF-02 创建成功后用 redirectTo 替换创建页', calls.redirectTo);
+  ok(calls.navigateTo.length === 0, 'DRF-03 不再用 navigateTo 叠栈', calls.navigateTo);
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

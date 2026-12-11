@@ -48,6 +48,18 @@
   to { opacity: 1; }
 }
 
+/* 栈底兜底入口：仅在系统导航栏无返回箭头时出现，样式与主色一致 */
+.home-entry {
+  display: inline-block;
+  margin-bottom: 16rpx;
+  padding: 10rpx 24rpx;
+  border-radius: 999rpx;
+  background: #eef2fd;
+  color: #3157d5;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
 .detail-head { display: flex; align-items: center; justify-content: space-between; }
 .state-badge { font-size: 24rpx; color: #8a93a5; }
 .detail-title { display: block; font-size: 36rpx; font-weight: 800; margin-top: 16rpx; line-height: 1.4; }

@@ -1,6 +1,11 @@
 <view class="page">
   <view class="hero">
-    <text class="hero-eyebrow">一句话收集</text>
+    <!-- 与眉标同行两端对齐，不额外占高度。二级页无法渲染原生 tabBar，
+         此处给一个明确的「回今日」出口，避免用户只能依赖左上角系统返回。 -->
+    <view class="hero-top">
+      <text class="hero-eyebrow">一句话收集</text>
+      <view class="today-chip" hover-class="today-chip-hover" bindtap="goHome">今日 ›</view>
+    </view>
     <text class="hero-title">记下一件事</text>
     <text class="hero-sub">说一句人话，家序帮你拆成可执行的事务。AI 只生成草稿，确认后才生效。</text>
   </view>
@@ -9,7 +14,10 @@
 
   <!-- 输入区 -->
   <view class="card">
-    <textarea class="input" placeholder="例如：明天下午三点从北京回广州的航班" value="{{rawText}}" bindinput="onInput" maxlength="200" auto-height focus="{{autoFocus}}" />
+    <view class="raw-input-wrap">
+      <textarea class="input" placeholder="例如：明天下午三点从北京回广州的航班" value="{{rawText}}" bindinput="onInput" maxlength="200" auto-height focus="{{autoFocus}}" />
+      <text wx:if="{{rawText}}" class="raw-clear" bindtap="clearRawText">清空</text>
+    </view>
     <view class="examples">
       <text class="example" wx:for="{{examples}}" wx:key="*this" bindtap="useExample" data-text="{{item}}">{{item}}</text>
     </view>

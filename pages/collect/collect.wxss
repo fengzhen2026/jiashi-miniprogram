@@ -1,9 +1,42 @@
+/* 顶部「今日」出口：二级页不渲染原生 tabBar，此胶囊是主动导航的唯一入口。
+   刻意放在眉标同行而非底部固定栏，避开 textarea 聚焦时键盘顶起底栏的遮挡。 */
+.today-chip {
+  flex: none;
+  padding: 6rpx 20rpx;
+  border-radius: 999rpx;
+  background: #eef2fd;
+  color: #3157d5;
+  font-size: 23rpx;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.today-chip-hover { background: #dfe7fb; }
+
+.raw-input-wrap {
+  position: relative;
+  padding-right: 88rpx;
+}
 .input {
   width: 100%;
   min-height: 120rpx;
+  padding-right: 12rpx;
+  box-sizing: border-box;
   font-size: 30rpx;
   line-height: 1.6;
   color: #172033;
+}
+.raw-clear {
+  position: absolute;
+  right: 0;
+  top: 4rpx;
+  min-width: 72rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #8a93a5;
+  background: #f2f4f7;
+  border-radius: 28rpx;
 }
 .examples { display: flex; flex-wrap: wrap; margin: 16rpx 0 8rpx; }
 .example {

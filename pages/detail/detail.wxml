@@ -1,4 +1,7 @@
 <view class="page {{switching ? 'switch-fade' : ''}}">
+  <!-- 页面栈仅一层时系统导航栏无返回箭头，此入口是唯一出口 -->
+  <view wx:if="{{needHomeEntry}}" class="home-entry" bindtap="goHome">‹ 回到今日</view>
+
   <view wx:if="{{!task}}" class="state-card">
     <text class="state-icon">○</text>
     <text class="state-title">事务不存在</text>
