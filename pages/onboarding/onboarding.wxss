@@ -5,11 +5,25 @@
   box-sizing: border-box;
 }
 .hero {
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(120deg, #3157d5, #5b7cfa);
   border-radius: 28rpx;
   padding: 52rpx 40rpx;
   color: #ffffff;
+  animation: heroRise 240ms ease-out both;
 }
+/* 插画为纯背景层：绝对定位不占文档流，左半留白给标语，right 负值让构图停在右侧 */
+.hero-art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 78%;
+  height: 100%;
+  opacity: 0.85;
+  pointer-events: none;
+}
+.eyebrow, .title, .desc { position: relative; z-index: 1; }
 .eyebrow { font-size: 24rpx; opacity: 0.85; display: block; }
 .title {
   display: block;
@@ -24,9 +38,10 @@
 .trust {
   display: flex;
   align-items: center;
-  margin: 32rpx 8rpx 40rpx;
-  font-size: 24rpx;
+  margin: 28rpx 8rpx 32rpx;
+  font-size: 23rpx;
   color: #475467;
+  animation: fadeIn 320ms ease-out 120ms both;
 }
 .trust-dot {
   width: 14rpx;
@@ -73,26 +88,26 @@
   padding: 16rpx;
 }
 
-.trust-sub { margin-top: -24rpx; margin-bottom: 20rpx; }
-
-/* ---------- 能力卡：首启现场试算，不跳页 ---------- */
-.identity-note {
-  display: block;
-  font-size: 22rpx;
-  color: #98a2b3;
-  line-height: 1.55;
-  margin: 0 8rpx 36rpx;
-}
-.ability-heading { margin: 0 8rpx 20rpx; }
+/* ---------- 能力卡：横向滑动，4 张全保留 ---------- */
+.ability-heading { margin: 0 8rpx 20rpx; animation: fadeIn 320ms ease-out 180ms both; }
 .ability-heading-title { display: block; font-size: 30rpx; font-weight: 800; color: #172033; }
-.ability-heading-sub { display: block; font-size: 22rpx; color: #98a2b3; margin-top: 8rpx; }
-.ability-list { margin-bottom: 40rpx; }
+.ability-heading-sub { display: block; font-size: 22rpx; color: #3157d5; margin-top: 8rpx; }
+.ability-scroll {
+  width: 100%;
+  white-space: nowrap;
+  margin-bottom: 40rpx;
+  animation: fadeIn 320ms ease-out 240ms both;
+}
 .ability-card {
+  display: inline-block;
+  vertical-align: top;
+  width: 540rpx;
+  box-sizing: border-box;
+  margin-right: 20rpx;
   background: #ffffff;
   border: 1rpx solid #e4e9f2;
   border-radius: 20rpx;
   padding: 24rpx 26rpx;
-  margin-bottom: 16rpx;
 }
 .ability-top { display: flex; align-items: center; }
 .ability-no {
@@ -169,3 +184,16 @@
 }
 .migration-btn.ghost { background: #f2f4f8; color: #475467; margin-right: 20rpx; }
 .migration-btn.primary { background: #3157d5; color: #ffffff; }
+
+/* ---------- 入场动效：仅 transform/opacity，走合成层不触发重排 ---------- */
+@keyframes heroRise {
+  from { opacity: 0; transform: translateY(24rpx); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero, .trust, .ability-heading, .ability-scroll { animation: none; }
+}

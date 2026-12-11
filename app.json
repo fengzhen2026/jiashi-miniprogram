@@ -25,11 +25,11 @@
     "backgroundColor": "#ffffff",
     "borderStyle": "black",
     "list": [
-      { "pagePath": "pages/index/index", "text": "今日" },
-      { "pagePath": "pages/followup/followup", "text": "跟进" },
-      { "pagePath": "pages/memory/memory", "text": "记忆" },
-      { "pagePath": "pages/family/family", "text": "家庭" },
-      { "pagePath": "pages/mine/mine", "text": "我的" }
+      { "pagePath": "pages/index/index", "text": "今日", "iconPath": "images/tabbar/home.png", "selectedIconPath": "images/tabbar/home_active.png" },
+      { "pagePath": "pages/followup/followup", "text": "跟进", "iconPath": "images/tabbar/follow.png", "selectedIconPath": "images/tabbar/follow_active.png" },
+      { "pagePath": "pages/memory/memory", "text": "记忆", "iconPath": "images/tabbar/memory.png", "selectedIconPath": "images/tabbar/memory_active.png" },
+      { "pagePath": "pages/family/family", "text": "家庭", "iconPath": "images/tabbar/family.png", "selectedIconPath": "images/tabbar/family_active.png" },
+      { "pagePath": "pages/mine/mine", "text": "我的", "iconPath": "images/tabbar/mine.png", "selectedIconPath": "images/tabbar/mine_active.png" }
     ]
   },
   "style": "v2",

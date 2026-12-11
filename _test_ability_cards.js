@@ -38,9 +38,10 @@ ok(parsed[2].viewType === 'follow_up', 'AC-06 卡片3 覆盖「需跟进」', pa
 ok(parsed[3].repeat === '每学期' && parsed[3].location === '实验小学', 'AC-07 卡片4 覆盖周期+地点');
 
 const obWxml = fs.readFileSync(path.join(__dirname, 'pages/onboarding/onboarding.wxml'), 'utf8');
-ok(obWxml.indexOf('ability-list') !== -1 && obWxml.indexOf('{{item.result}}') !== -1,
+ok((obWxml.indexOf('ability-list') !== -1 || obWxml.indexOf('ability-scroll') !== -1) &&
+  obWxml.indexOf('{{item.result}}') !== -1,
   'AC-08 能力卡内嵌试算结果，不跳页');
-ok(obWxml.indexOf('示例中的家人名字只是演示身份') !== -1,
+ok(obWxml.indexOf('示例名字仅为演示') !== -1 || obWxml.indexOf('示例中的家人名字只是演示身份') !== -1,
   'AC-09 明确示例身份不泄漏到正式模式');
 
 const setupWxml = fs.readFileSync(path.join(__dirname, 'pages/setup/setup.wxml'), 'utf8');

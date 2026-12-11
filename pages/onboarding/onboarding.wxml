@@ -1,5 +1,6 @@
 <view class="page" wx:if="{{ready}}">
   <view class="hero">
+    <image class="hero-art" src="/images/onboarding/hero.png" mode="aspectFit" aria-hidden="true" />
     <text class="eyebrow">家序 · 家庭事务协作</text>
     <text class="title">{{slogan}}</text>
     <text class="desc">把家里的待办、交接与记忆，放在一个地方。</text>
@@ -7,20 +8,15 @@
 
   <view class="trust">
     <view class="trust-dot"></view>
-    <text>先看示例无需登录，示例数据只存这台设备</text>
+    <text>先看示例无需登录 · 示例名字仅为演示 · 正式数据仅家人可见</text>
   </view>
-  <view class="trust trust-sub">
-    <view class="trust-dot"></view>
-    <text>正式数据仅你与家人可见，不对外公开</text>
-  </view>
-  <text class="identity-note">示例中的家人名字只是演示身份；正式模式由你自己添加家人。</text>
 
-  <!-- 能力卡：现场试算，点卡片不跳页，先看懂产品能覆盖哪些场景 -->
+  <!-- 能力卡：现场试算，改为横向滑动，4 张全保留但不占首屏纵向空间 -->
   <view class="ability-heading">
     <text class="ability-heading-title">一句话，家序会怎么拆</text>
-    <text class="ability-heading-sub">下面四句都是引擎现场识别的结果</text>
+    <text class="ability-heading-sub">左右滑动看 4 个真实例子 →</text>
   </view>
-  <view class="ability-list">
+  <scroll-view class="ability-scroll" scroll-x enable-flex="{{true}}">
     <view wx:for="{{abilities}}" wx:key="no" class="ability-card">
       <view class="ability-top">
         <text class="ability-no">{{item.no}}</text>
@@ -32,7 +28,7 @@
         <text class="ability-result">{{item.result}}</text>
       </view>
     </view>
-  </view>
+  </scroll-view>
 
   <view class="choices" wx:if="{{demoEnabled}}">
     <view class="choice primary" bindtap="startLive">
