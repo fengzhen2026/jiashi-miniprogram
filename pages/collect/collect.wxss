@@ -63,17 +63,27 @@
   border-radius: 8rpx;
 }
 .engine-llm { color: #137a54; background: #e7f6ef; }
+/* 自绘按钮：不再用原生 <button>，规避 ::after 双边框 / disabled 灰化 /
+   size=mini 默认内边距三类样式错位；用 view+居中排版保证与同行标签等高对齐。 */
 .ai-refine-btn {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   padding: 0 18rpx;
-  height: 52rpx;
-  line-height: 52rpx;
+  min-height: 48rpx;
   font-size: 22rpx;
+  line-height: 1.2;
   color: #3157d5;
   background: #eef2ff;
   border: 1rpx solid #dbe2f0;
   border-radius: 10rpx;
+  white-space: nowrap;
 }
+.ai-refine-btn-hover { background: #dbe4ff; }
+.refine-static { color: #8a93a5; background: #f2f4f7; border-color: #e4e8f0; }
+.refine-busy { opacity: 0.6; }
 .field { padding: 18rpx 0; border-bottom: 1rpx solid #f0f1f5; }
 .field-label { display: block; font-size: 22rpx; color: #8a93a5; margin-bottom: 8rpx; }
 .field-input { font-size: 28rpx; color: #172033; width: 100%; }
@@ -111,8 +121,22 @@
   border-radius: 12rpx;
 }
 .raw-line { margin-top: 16rpx; font-size: 22rpx; color: #8a93a5; line-height: 1.6; }
-.draft-actions { display: flex; gap: 20rpx; margin-top: 28rpx; }
-.draft-actions button { flex: 1; }
+
+/* 吸底操作栏：草稿出现时常驻底部；z-index 低于 dup-mask(1000)/exit-mask(999)。
+   页面根 .page 已含 padding-bottom，这里额外给内容留白避免末行被遮挡。 */
+.dock-bar {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 100;
+  background: #ffffff;
+  border-top: 1rpx solid #e6eaf2;
+  box-shadow: 0 -4rpx 20rpx rgba(16, 24, 40, 0.06);
+  padding: 16rpx 28rpx calc(16rpx + env(safe-area-inset-bottom));
+}
+.dock-inner { display: flex; gap: 20rpx; }
+.dock-btn { flex: 1; }
+/* 草稿卡片底部留白，避免滚到底时末行被吸底栏遮挡（吸底栏高度约 120rpx） */
+.draft-card { margin-bottom: 120rpx; }
 
 .similar-strip {
   display: flex;

@@ -30,7 +30,7 @@
       <text class="card-title">AI 草稿</text>
       <text wx:if="{{draft.isTrip}}" class="tag tag-green">已识别行程</text>
       <text class="engine-tag {{draft.engine === 'llm' ? 'engine-llm' : ''}}">{{engineLabel || '本地规则'}}</text>
-      <button class="ai-refine-btn" size="mini" bindtap="refineWithLLM" disabled="{{aiBusy || parsing || demoMode}}">{{demoMode ? '仅本地规则' : (aiBusy ? '整理中…' : 'AI 重新整理')}}</button>
+      <view class="ai-refine-btn {{demoMode ? 'refine-static' : ''}} {{aiBusy || parsing ? 'refine-busy' : ''}}" hover-class="{{demoMode || aiBusy || parsing ? 'none' : 'ai-refine-btn-hover'}}" bindtap="refineWithLLM">{{demoMode ? '仅本地规则' : (aiBusy ? '整理中…' : 'AI 重新整理')}}</view>
     </view>
 
     <view wx:if="{{draft.negated}}" class="negation-tip">
@@ -90,11 +90,15 @@
       请确认：{{draft.needsConfirmText}}
     </view>
     <view class="raw-line">原话：{{draft.rawText}}</view>
+  </view>
+</view>
 
-    <view class="draft-actions">
-      <button class="ghost-button" bindtap="cancelDraft">取消</button>
-      <button class="primary-button" bindtap="confirmSave">{{draft.negated ? '仍要创建' : '确认创建'}}</button>
-    </view>
+<!-- 吸底操作栏：草稿出现时常驻屏幕底部，主操作不被长表单挤出首屏。
+     z-index 低于 dup-mask(1000)/exit-mask(999)，不遮挡弹层；安全区由 wxss 处理。 -->
+<view wx:if="{{draft}}" class="dock-bar">
+  <view class="dock-inner">
+    <button class="ghost-button dock-btn" bindtap="cancelDraft">取消</button>
+    <button class="primary-button dock-btn" bindtap="confirmSave">{{draft.negated ? '仍要创建' : '确认创建'}}</button>
   </view>
 </view>
 
