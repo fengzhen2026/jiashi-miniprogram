@@ -2,6 +2,7 @@ const store = require('../../utils/store');
 const ai = require('../../utils/ai');
 const due = require('../../utils/due');
 const llmEngine = require('../../utils/llm-engine');
+const recommend = require('../../utils/recommend');
 const taskStore = store.createTaskStore();
 
 const VISIBILITY = [
@@ -22,13 +23,8 @@ Page({
     aiBusy: false,
     engineLabel: '',
     draft: null,
-    // 中性示例话术：不含任何演示人设，点了只带入输入框、不落库。
-    examples: [
-      '明天下午三点从北京回广州的航班',
-      '周五下午三点开会，带上手提电脑',
-      '周六去菜鸟驿站取快递',
-      '下周一提醒交房租',
-    ],
+    // 推荐话术：初始为中性兜底，onLoad 后按成员/历史聚合个性化替换。点了只带输入框、不落库。
+    examples: recommend.NEUTRAL_POOL.slice(0, 4),
     demoMode: false,
     autoFocus: false,
     memberNames: [],
@@ -52,8 +48,21 @@ Page({
       rawText: prefill,
       autoFocus: !!prefill,
     });
-    store.listMembers().then(function (members) {
-      const list = members || [];
+    // 聚合成员 + 历史两个异步源，一次写入；期间保留中性兜底，不闪空白。
+    // 版本捕获：若用户此刻清空/输入/卸载，旧结果不得覆盖。
+    const version = this._inputVersion;
+    const demoMode = store.isDemoMode();
+    const membersP = store.listMembers().catch(function () { return []; });
+    // 测试桩的 taskStore 可能没有 list 方法，防御式降级为空数组。
+    const tasksP = (typeof taskStore.list === 'function'
+      ? Promise.resolve(taskStore.list())
+      : Promise.resolve({ data: [] }))
+      .then(function (r) { return (r && r.data) || []; })
+      .catch(function () { return []; });
+
+    Promise.all([membersP, tasksP]).then(function (results) {
+      const list = results[0] || [];
+      const tasks = results[1] || [];
       const me = list.filter(function (m) { return m.isMe; })[0] || list[0] || { name: '我' };
       // 注入解析上下文：成员含别名，负责人兜底到「我」，不再回退演示人设。
       self.aiCtx = {
@@ -61,9 +70,15 @@ Page({
         me: { name: me.name },
       };
       self.meName = me.name;
+      const examples = recommend.buildRecommendations({
+        members: list, tasks: tasks, isDemo: demoMode, count: 4,
+      });
+      // 版本校验：异步返回期间用户已操作，则丢弃这次推荐回填。
+      if ((self._inputVersion || 0) !== version) return;
       self.setData({
         memberNames: list.map(function (m) { return m.name; }),
         memberIds: list.map(function (m) { return m.id; }),
+        examples: examples,
       });
     });
   },
@@ -75,7 +90,10 @@ Page({
 
   useExample(e) {
     this._inputVersion = (this._inputVersion || 0) + 1;
-    this.setData({ rawText: e.currentTarget.dataset.text });
+    const text = e.currentTarget.dataset.text || '';
+    this.setData({ rawText: text }, function () {
+      wx.showToast({ title: '已填入，点「让家序整理」即可', icon: 'none', duration: 1500 });
+    });
   },
 
   clearRawText() {

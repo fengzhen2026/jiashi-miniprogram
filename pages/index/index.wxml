@@ -84,7 +84,7 @@
       <view class="starter-wrap">
         <text class="starter-label">不知道写什么？点一句试试（不会保存）</text>
         <view class="starter-list">
-          <view wx:for="{{starters}}" wx:key="*this" class="starter-chip" bindtap="useStarter" data-text="{{item}}">{{item}}</view>
+          <view wx:for="{{starters}}" wx:key="*this" class="starter-chip" hover-class="starter-chip-hover" hover-stay-time="80" bindtap="useStarter" data-text="{{item}}">{{item}}</view>
         </view>
       </view>
     </view>
@@ -94,7 +94,7 @@
       <text class="state-title">还没有事务</text>
       <text class="state-desc">点上方入口，用一句话记下第一件事。</text>
       <view class="starter-list">
-        <view wx:for="{{starters}}" wx:key="*this" class="starter-chip" bindtap="useStarter" data-text="{{item}}">{{item}}</view>
+        <view wx:for="{{starters}}" wx:key="*this" class="starter-chip" hover-class="starter-chip-hover" hover-stay-time="80" bindtap="useStarter" data-text="{{item}}">{{item}}</view>
       </view>
     </view>
 

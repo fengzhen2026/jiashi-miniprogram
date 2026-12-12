@@ -19,7 +19,7 @@
       <text wx:if="{{rawText}}" class="raw-clear" bindtap="clearRawText">清空</text>
     </view>
     <view class="examples">
-      <text class="example" wx:for="{{examples}}" wx:key="*this" bindtap="useExample" data-text="{{item}}">{{item}}</text>
+      <text class="example" wx:for="{{examples}}" wx:key="*this" hover-class="example-hover" hover-stay-time="80" bindtap="useExample" data-text="{{item}}">{{item}}</text>
     </view>
     <button class="primary-button parse-btn" bindtap="parse" disabled="{{parsing}}">{{parsing ? '正在解析…' : '让家序整理'}}</button>
   </view>

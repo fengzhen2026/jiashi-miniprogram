@@ -5,6 +5,7 @@ const lunar = require('../../utils/lunar');
 const weather = require('../../utils/weather');
 const config = require('../../utils/config');
 const taskAvatar = require('../../utils/task-avatar');
+const recommend = require('../../utils/recommend');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -206,6 +207,10 @@ Page({
         if (t.state === 'pending') unclosed++;
       });
       const meName = me ? me.name : '';
+      // 首页空态话术与创建页共用同一推荐逻辑，保持两页一致。
+      const starters = recommend.buildRecommendations({
+        members: members, tasks: tasks, isDemo: !!store.isDemoMode(), count: 3,
+      });
       self.setData({
         viewState: 'ready', greeting: greeting,
         // 正式模式无任何成员时不回退到「妈妈」等演示人设；
@@ -213,6 +218,7 @@ Page({
         meName: meName || '我',
         heroTitle: meName ? greeting + '，' + meName : greeting,
         recent: recent,
+        starters: starters,
         todoCount: todo, waitCount: wait, followCount: follow, doneCount: done,
         unclosedCount: unclosed, memberCount: members.length,
         // 首页「进行中」= todo + wait_other + follow_up，与清单页 scope=unclosed 同口径。

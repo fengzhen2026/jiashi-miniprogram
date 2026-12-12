@@ -130,6 +130,11 @@
   border-radius: 999rpx;
   padding: 12rpx 22rpx;
   margin: 0 14rpx 14rpx 0;
+  transition: background-color 0.12s, transform 0.12s;
+}
+.starter-chip-hover {
+  background: #dbe4ff;
+  transform: scale(0.96);
 }
 
 /* ---------- 状态图例：四种标签 + 示例角标说明 ---------- */
