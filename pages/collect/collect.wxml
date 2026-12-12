@@ -52,7 +52,7 @@
       <text class="field-label">时间</text>
       <view class="due-editor">
         <picker mode="date" value="{{draft.dueDate || ''}}" bindchange="onDueDateChange">
-          <view class="due-pill {{draft.dueAt ? '' : 'due-empty'}}">{{draft.dueDateLabel || '选择日期'}} ›</view>
+          <view class="due-pill {{draft.dueAt ? '' : 'due-empty'}}">{{draft.dueDisplay || draft.dueDateLabel || '选择日期'}} ›</view>
         </picker>
         <picker wx:if="{{draft.hasClock}}" mode="time" value="{{draft.dueTime || '09:00'}}" bindchange="onDueTimeChange">
           <view class="due-pill">{{draft.dueTime}} ›</view>

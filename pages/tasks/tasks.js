@@ -66,7 +66,9 @@ Page({
           key: g.key, label: g.label,
           items: g.items.map(function (t) {
             const dueText = store.dueTextOf(t);
-            const rel = due.toRelativeDay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText));
+            const disp = due.toDueDisplay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText));
+            // 组头已是「今天」，桶内不再重复「今天」，但保留周几（如「周六」）。
+            const relLabel = (g.key === 'today' && disp.rel === '今天') ? disp.week : disp.combo;
             const av = taskAvatar.of(members, t, self._failedAvatars);
             return {
               id: t.id, title: t.title, demo: !!t.demo,
@@ -78,7 +80,7 @@ Page({
               avatarInitial: av ? av.initial : '',
               avatarKey: av ? av.key : '',
               dueText: dueText, location: t.location || '', repeat: t.repeat || '',
-              relLabel: (g.key === 'today' && rel === '今天') ? '' : rel,
+              relLabel: relLabel,
               overdue: !!(t.dueAt && t.dueAt < nowTs && t.state !== 'done'),
             };
           }),

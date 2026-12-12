@@ -55,6 +55,12 @@ function dateKey(ms) {
   return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
 }
 
+// 自然日序号：按本地 0 点对齐求差，跨月跨年正确。
+// 提取到模块级，供 toRelativeDay 与 toDueDisplay 共用，保证「相对词」与「周几」同源。
+function dayIndex(d) {
+  return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
+}
+
 // 相对日前缀。
 // 未来按自然日 0 点对齐求差（今天/明天/后天/N天后），跨月与跨年正确。
 // 过去按**滚动时长**分两段：不足 24 小时说「超时N小时/N分钟」，满 24 小时转「逾期N天」。
@@ -66,9 +72,7 @@ function toRelativeDay(dueAt, now, state, hasClock) {
   const a = new Date(dueAt);
   const b = now ? new Date(now) : new Date();
   if (isNaN(a.getTime()) || isNaN(b.getTime())) return '';
-  const dayIndex = function (d) {
-    return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
-  };
+  // dayIndex 在模块级定义，与 toDueDisplay 共用，保证相对词与周几同源。
   const diff = dayIndex(a) - dayIndex(b);
   const ms = b.getTime() - a.getTime();
 
@@ -118,6 +122,27 @@ function probeHasClock(dueText) {
   return /:\d{2}/.test(String(dueText || ''));
 }
 
+// 统一展示：由 dueAt 一次算出「相对词 + 周几 + 绝对日期」，供各展示位共用。
+// 三者同源（同一 dueAt、同一 dayIndex），杜绝「明天·周四」这类错配。
+// week 衰减窗口：过去 ≤7 天、未来 ≤14 天显示；超出只留绝对日期。done 态不例外。
+// combos 规则：rel 与 week 都在时拼「rel · week」，否则取非空的一个；无 dueAt 返回空串。
+function toDueDisplay(dueAt, now, state, hasClock) {
+  if (!dueAt) return { rel: '', week: '', date: '', combo: '' };
+  const a = new Date(dueAt);
+  const b = now ? new Date(now) : new Date();
+  if (isNaN(a.getTime()) || isNaN(b.getTime())) {
+    return { rel: '', week: '', date: '', combo: '' };
+  }
+  const rel = toRelativeDay(dueAt, now, state, hasClock);
+  const date = toDateLabel(dueAt);
+  let week = '';
+  const diff = dayIndex(a) - dayIndex(b);
+  if (diff >= -7 && diff <= 14) week = toWeekLabel(dueAt);
+  const combo = (rel && week) ? (rel + ' · ' + week)
+    : (rel || week || '');
+  return { rel: rel, week: week, date: date, combo: combo };
+}
+
 module.exports = {
   toDateStr,
   toDateLabel,
@@ -127,6 +152,7 @@ module.exports = {
   toDateLine,
   dateKey,
   toRelativeDay,
+  toDueDisplay,
   compose,
   probeHasClock,
 };

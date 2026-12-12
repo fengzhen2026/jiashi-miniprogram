@@ -72,6 +72,9 @@ const dueStub = {
   toDateLabel: function () { return ''; },
   toTimeStr: function () { return ''; },
   probeHasClock: function () { return false; },
+  // collect._applyDraft/_setDue 现会调用 toDueDisplay 生成展示串；本测试只关心清理逻辑，
+  // 返回与真实结构一致的空对象即可，不参与断言。
+  toDueDisplay: function () { return { rel: '', week: '', date: '', combo: '' }; },
 };
 const llmStub = {
   shouldRefine: function () { return false; },
@@ -286,6 +289,30 @@ require(path.join(appDir, 'pages', 'detail', 'detail.js'));
   detail.cancelComplete();
   detail.onKeyboardHeightChange({ detail: { height: 280 } });
   ok(detail.data.keyboardHeight === 0, 'DONE-14 弹层关闭后忽略键盘事件');
+
+  // 词表扩展：取快递命中原缺口（旧表仅"取回/去取"），标签为「按这件事推荐」。
+  detail.data.task = { title: '今天取快递', note: '菜鸟驿站', rawText: '今天去菜鸟驿站取一下快递' };
+  detail.complete();
+  ok(detail.data.receiptSuggestions[0] === '已取回',
+    'DONE-15 取快递命中推荐（补全取件缺口）', detail.data.receiptSuggestions);
+  ok(detail.data.receiptSuggestLabel === '按这件事推荐',
+    'DONE-16 命中任务词时标签为「按这件事推荐」', detail.data.receiptSuggestLabel);
+  detail.cancelComplete();
+
+  // 回复场景不再错配到「已收到/已到账」，而是「已回复」。
+  detail.data.task = { title: '回复王阿姨钢琴老师', note: '', rawText: '答应过下周回复人家' };
+  detail.complete();
+  ok(detail.data.receiptSuggestions.indexOf('已回复') !== -1 &&
+    detail.data.receiptSuggestions.indexOf('已到账') === -1,
+  'DONE-17 回复命中「已回复」且不再错配到账', detail.data.receiptSuggestions);
+  detail.cancelComplete();
+
+  // 无任务（全兜底）时标签应为「常用回执」，不谎称按这件事推荐。
+  detail.data.task = null;
+  detail.complete();
+  ok(detail.data.receiptSuggestLabel === '常用回执',
+    'DONE-18 空任务兜底标签为「常用回执」', detail.data.receiptSuggestLabel);
+  detail.cancelComplete();
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

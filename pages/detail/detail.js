@@ -22,11 +22,17 @@ const RECEIPT_RULES = [
   { words: ['买', '采购', '订购', '下单'], list: ['已买到', '已下单'] },
   { words: ['维修', '修好', '报修', '修理'], list: ['已修好', '已处理'] },
   { words: ['还款', '还钱', '还清'], list: ['已还清'] },
-  { words: ['取回', '领取', '拿回', '去取'], list: ['已取回', '已领到'] },
+  // 取件场景：原词表只有「取回/去取」，未覆盖 seed 里的「取快递/取件」，补全。
+  { words: ['取回', '领取', '拿回', '去取', '取快递', '取件', '拿快递', '取包裹'], list: ['已取回', '已领到'] },
   { words: ['报名', '提交', '递交', '交材料'], list: ['已报名', '已提交'] },
   { words: ['看诊', '就诊', '体检', '医院', '挂号'], list: ['已就诊', '已体检'] },
   { words: ['寄出', '快递', '发货', '邮寄'], list: ['已寄出', '已发货'] },
-  { words: ['退款', '审核', '到账', '回复'], list: ['已收到', '已到账'] },
+  { words: ['退款', '审核', '到账'], list: ['已收到', '已到账'] },
+  // 以下为高频场景补充组，追加在末尾以不改变既有命中优先级；默认兜底始终保底 3 项。
+  { words: ['回复', '回话', '答复', '回复人家'], list: ['已回复', '已答复'] },
+  { words: ['开会', '会议', '参会', '会面', '面谈'], list: ['已开会', '已沟通'] },
+  { words: ['航班', '飞机', '机票', '登机', '出发', '赶车', '车次'], list: ['已出发', '已到达'] },
+  { words: ['打扫', '清洁', '保洁', '洗衣服', '整理房间'], list: ['已打扫', '已收拾'] },
 ];
 const DEFAULT_RECEIPTS = ['已完成', '已办妥', '已处理'];
 
@@ -52,6 +58,22 @@ function buildReceiptSuggestions(task) {
   return picked.slice(0, 3);
 }
 
+// 任务文本是否命中任一回执规则词：用于把推荐标签区分为「按这件事推荐」（命中）
+// 与「常用回执」（全兜底）。纯函数只读 task 字段，与 buildReceiptSuggestions 同源。
+function hasReceiptMatch(task) {
+  const text = task
+    ? [task.title, task.note, task.rawText].filter(Boolean).join(' ')
+    : '';
+  if (!text) return false;
+  for (let i = 0; i < RECEIPT_RULES.length; i++) {
+    const words = RECEIPT_RULES[i].words;
+    for (let j = 0; j < words.length; j++) {
+      if (text.indexOf(words[j]) !== -1) return true;
+    }
+  }
+  return false;
+}
+
 Page({
   data: {
     task: null, taskId: '',
@@ -60,11 +82,11 @@ Page({
     liveMode: false, canSwitch: false, isProxy: false, signerName: '', switching: false,
     viewLabel: '', viewClass: '', stateLabel: '', visibilityLabel: '',
     isOverdue: false, logViews: [],
-    dueDate: '', dueDateLabel: '', dueTime: '', hasClock: false,
+    dueDate: '', dueDateLabel: '', dueTime: '', hasClock: false, dueDisplay: '',
     doneText: '',
     // 完成事务回执弹层：自定义弹窗替代原生 showModal，支持推荐 chip、浅色 placeholder、一键清空。
     // keyboardHeight 用于键盘弹起时把弹层推到键盘上方，避免「确定完成」按钮被遮挡。
-    completeVisible: false, receiptText: '', receiptSuggestions: [], keyboardHeight: 0,
+    completeVisible: false, receiptText: '', receiptSuggestions: [], receiptSuggestLabel: '推荐', keyboardHeight: 0,
     // 页面栈仅一层时（扫码/分享直达），系统导航栏没有返回箭头，
     // 必须先渲染一个显式出口，否则用户无法离开详情页。
     needHomeEntry: false,
@@ -119,7 +141,27 @@ Page({
 
   // 必须在 onShow 拉成员：从「我的」页设完头像返回时页面实例被复用，
   // 只刷任务不刷成员会让头像一直是旧的（姓名首字）。首次 onShow 也会触发，无副作用。
-  onShow() { this.refreshMembers(); },
+  // 同时重算日期展示：页面跨天停留后「今天/明天/周几」需按新 now 刷新，避免陈旧。
+  onShow() {
+    this.refreshMembers();
+    this._applyDueDisplay();
+  },
+
+  // 由当前 task 的 dueAt 重算展示串（相对词 + 周几 + 绝对日期），供模板 :49/:59 使用。
+  // 单独抽出以便 onShow 时在数据未变的情况下也能刷新（cross-day 保鲜）。
+  _applyDueDisplay() {
+    const t = this.data.task;
+    if (!t || !t.dueAt) {
+      if (this.data.dueDisplay) this.setData({ dueDisplay: '' });
+      return;
+    }
+    const d = due.toDueDisplay(
+      t.dueAt, Date.now(), t.state, due.probeHasClock(store.dueTextOf(t))
+    );
+    // 详情页空间足：显示「rel · week 日期(时间)」全量信息；无 rel/week 时退回纯日期。
+    const display = d.combo ? (d.combo + ' ' + d.date) : d.date;
+    if (display !== this.data.dueDisplay) this.setData({ dueDisplay: display });
+  },
 
   refreshMembers() {
     const self = this;
@@ -197,6 +239,8 @@ Page({
         dueTime: due.toTimeStr(found.dueAt),
         hasClock: due.probeHasClock(taskView.dueText),
       });
+      // setData 后 this.data.task 已更新，据此重算展示串（单一出口，与 onShow 共用）。
+      self._applyDueDisplay();
     });
   },
 
@@ -327,13 +371,15 @@ Page({
       completeVisible: true,
       receiptText: '',
       receiptSuggestions: buildReceiptSuggestions(task),
+      // 命中任务词才称「按这件事推荐」，否则是通用兜底，避免误导。
+      receiptSuggestLabel: hasReceiptMatch(task) ? '按这件事推荐' : '常用回执',
       keyboardHeight: 0,
     });
   },
 
   // 关闭弹层，清空回执与推荐态、键盘偏移。取消与确认共用，保证下次打开是干净的。
   closeComplete() {
-    this.setData({ completeVisible: false, receiptText: '', receiptSuggestions: [], keyboardHeight: 0 });
+    this.setData({ completeVisible: false, receiptText: '', receiptSuggestions: [], receiptSuggestLabel: '推荐', keyboardHeight: 0 });
   },
 
   // 键盘高度变化：input 关闭了 adjust-position，需手动把弹层上移键盘高度。

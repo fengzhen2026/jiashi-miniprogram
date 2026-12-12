@@ -59,7 +59,9 @@ Page({
         key: g.key, label: g.label,
         items: g.items.map(function (t) {
           const dueText = store.dueTextOf(t);
-          const rel = due.toRelativeDay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText));
+          const disp = due.toDueDisplay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText));
+          // 组头已是「今天」，桶内不再重复「今天」，但保留周几。
+          const relLabel = (g.key === 'today' && disp.rel === '今天') ? disp.week : disp.combo;
           const av = taskAvatar.of(members, t, self._failedAvatars);
           return {
             id: t.id, title: t.title, assignee: t.assignee || '未指定', demo: !!t.demo,
@@ -70,9 +72,9 @@ Page({
             stateLabel: STATE_LABEL[t.state] || t.state,
             stateClass: STATE_CLASS[t.state] || 'tag-gray',
             dueText: dueText, location: t.location || '', repeat: t.repeat || '',
-            // 组头已是「今天」，桶内的「今天」不再重复；但「超时N小时」是增量信息，保留。
-            //「已过期」桶用「逾期N天」补充欠账天数。
-            relLabel: (g.key === 'today' && rel === '今天') ? '' : rel,
+            // 组头已是「今天」，桶内的「今天」不再重复，但保留周几；
+            //「已过期」桶用「逾期N天」补充欠账天数，周几按窗口衰减。
+            relLabel: relLabel,
             overdue: !!(t.dueAt && t.dueAt < nowTs && t.state !== 'done'),
           };
         }),

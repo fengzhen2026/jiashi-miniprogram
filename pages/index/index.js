@@ -193,9 +193,9 @@ Page({
           avatarKey: av ? av.key : '',
           viewLabel: meta.label, viewClass: meta.cls,
           dueText: dueText, location: t.location || '',
-          // 相对日前缀：未来「今天/明天/N天后」，当天已过时刻「超时N小时」，
-          // 跨天逾期「逾期N天」，已完成「昨天/前天/N天前」；超出窗口只留绝对日期
-          relLabel: due.toRelativeDay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText)),
+          // 相对词 + 周几组合（如「明天 · 周三」），与右侧绝对日期 dueText 配合展示。
+          // 周几按 [-7,+14] 窗口衰减；首页平铺无分组去重，直接用 combo。
+          relLabel: due.toDueDisplay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText)).combo,
           overdue: !!(t.dueAt && t.dueAt < nowTs && t.state !== 'done'),
         };
       });

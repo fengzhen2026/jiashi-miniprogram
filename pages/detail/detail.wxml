@@ -46,7 +46,7 @@
         <view class="due-edit-wrap">
           <block wx:if="{{task.state !== 'done'}}">
             <picker mode="date" value="{{dueDate}}" bindchange="onDueDateChange">
-              <text class="v">{{dueDateLabel || '未指定'}}<text wx:if="{{dueDate}}" class="edit-mark"> ›</text></text>
+              <text class="v">{{dueDisplay || dueDateLabel || '未指定'}}<text wx:if="{{dueDate}}" class="edit-mark"> ›</text></text>
             </picker>
             <picker wx:if="{{hasClock}}" mode="time" value="{{dueTime}}" bindchange="onDueTimeChange">
               <text class="v edit-mark">{{dueTime}} ›</text>
@@ -56,7 +56,7 @@
             </picker>
             <text wx:if="{{task.dueAt}}" class="clear-time" bindtap="clearDue">清除</text>
           </block>
-          <text wx:else class="v">{{dueDateLabel || '未指定'}}{{hasClock ? ' ' + dueTime : ''}}</text>
+          <text wx:else class="v">{{dueDisplay || dueDateLabel || '未指定'}}{{hasClock ? ' ' + dueTime : ''}}</text>
           <text wx:if="{{isOverdue}}" class="overdue-tag">已过</text>
         </view>
       </view>
@@ -137,7 +137,7 @@
         <text wx:if="{{receiptText}}" class="rc-clear" bindtap="clearReceipt">清空</text>
       </view>
       <view wx:if="{{receiptSuggestions.length}}" class="rc-suggest">
-        <text class="rc-suggest-label">推荐</text>
+        <text class="rc-suggest-label">{{receiptSuggestLabel || '推荐'}}</text>
         <view class="rc-chips">
           <text
             wx:for="{{receiptSuggestions}}"

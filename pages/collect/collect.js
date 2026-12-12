@@ -165,6 +165,9 @@ Page({
     d.dueDateLabel = due.toDateLabel(d.dueAt);
     d.dueTime = due.toTimeStr(d.dueAt);
     d.hasClock = due.probeHasClock(d.dueText);
+    // 解析确认卡：与详情页同一函数算展示串（相对词 + 周几 + 日期），保证各处口径一致。
+    const disp = due.toDueDisplay(d.dueAt, Date.now(), d.state, d.hasClock);
+    d.dueDisplay = disp.combo ? (disp.combo + ' ' + disp.date) : disp.date;
     const engine = d.engine || 'rules';
     const label = engine === 'llm' ? 'AI 已整理'
       : engine === 'throttled' ? '本地结果'
@@ -280,6 +283,8 @@ Page({
     const confirm = (this.data.draft.needsConfirm || []).filter(function (x) {
       return x !== '时间' && x !== '时间已过，确认为今天？' && x !== '解析把握较低，请核对';
     });
+    const disp = due.toDueDisplay(ts, Date.now(), '', hasClock);
+    const dueDisplay = disp.combo ? (disp.combo + ' ' + disp.date) : disp.date;
     this.setData({
       'draft.dueAt': ts,
       'draft.dueText': dueText,
@@ -287,6 +292,7 @@ Page({
       'draft.dueDate': due.toDateStr(ts),
       'draft.dueDateLabel': due.toDateLabel(ts),
       'draft.dueTime': due.toTimeStr(ts),
+      'draft.dueDisplay': dueDisplay,
       'draft.needsConfirm': confirm,
       'draft.needsConfirmText': confirm.join('、'),
     }, () => this._refreshSimilar());
