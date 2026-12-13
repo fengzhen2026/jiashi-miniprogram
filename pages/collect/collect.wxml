@@ -40,7 +40,7 @@
     <view wx:if="{{draft.degradeTip}}" class="degrade-tip">{{draft.degradeTip}}</view>
 
     <view wx:if="{{similarHint}}" class="similar-strip" bindtap="viewSimilar">
-      <view class="similar-icon">!</view>
+      <view class="similar-icon" aria-hidden="true"></view>
       <view class="similar-body">
         <view class="similar-title">库里有一条相似事务：{{similarHint.title}}</view>
         <view class="similar-meta">{{similarHint.dueText}} · {{similarHint.assignee}}负责 · {{similarHint.stateText}} · 点击查看</view>

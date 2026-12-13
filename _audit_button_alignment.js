@@ -1,8 +1,14 @@
 /**
- * 全页面按钮对齐静态审计
- * 覆盖：文字按钮垂直居中一致性 + 并排按钮组间距
+ * 全页面按钮对齐 + Design Token 合规审计
+ * 覆盖：
+ *   A 文字按钮垂直居中一致性
+ *   B 并排按钮组间距
+ *   C 已迁移文件的 Token 合规（禁止裸色值 / 裸字号）
  * 用法：node _audit_button_alignment.js
- * 退出码：0=无 WARN/MISS；1=存在需关注项
+ * 退出码：0=全部通过；1=存在 WARN/MISS
+ *
+ * 说明：B/C 会先把 var(--x) 解析成实际 rpx 值再判定，
+ * 因此 token 化改造后判定口径与改造前一致，不会因用了变量而漏判。
  */
 const fs = require('fs');
 const path = require('path');
@@ -29,12 +35,29 @@ function rules(file) {
 const byFile = {};
 files.forEach(f => (byFile[f] = rules(f)));
 
+/* ---------- Token 表：从 app.wxss 的 page{} 读取，供 var() 解析 ---------- */
+const TOKENS = {};
+(function loadTokens() {
+  const body = (byFile['app.wxss'] && byFile['app.wxss']['page'] || {}).body || '';
+  const re = /(--[\w-]+)\s*:\s*([^;]+);/g;
+  let m;
+  while ((m = re.exec(body))) TOKENS[m[1]] = m[2].trim();
+})();
+
+function resolve(v) {
+  let out = String(v || '');
+  for (let i = 0; i < 3 && /var\(/.test(out); i++) {
+    out = out.replace(/var\(\s*(--[\w-]+)\s*(?:,[^)]*)?\)/g, (s, name) => (TOKENS[name] !== undefined ? TOKENS[name] : s));
+  }
+  return out.trim();
+}
+
 function prop(body, k) {
   const m = body.match(new RegExp('(?:^|[;\\n])\\s*' + k + '\\s*:\\s*([^;\\n]+)'));
   return m ? m[1].trim() : null;
 }
 function num(v) {
-  const m = String(v || '').match(/^([\d.]+)rpx$/);
+  const m = resolve(v).match(/^([\d.]+)rpx$/);
   return m ? parseFloat(m[1]) : null;
 }
 function get(file, sel) { return byFile[file] && byFile[file][sel]; }
@@ -73,7 +96,7 @@ const GROUPS = [
   ['pages/detail/detail.wxss', '.action-grid'], ['pages/detail/detail.wxss', '.rc-actions'],
   ['pages/detail/detail.wxss', '.rc-chips'],
   ['pages/collect/collect.wxss', '.dock-inner'], ['pages/collect/collect.wxss', '.draft-head'],
-  ['pages/collect/collect.wxss', '.due-editor'],
+  ['pages/collect/collect.wxss', '.due-editor'], ['pages/collect/collect.wxss', '.examples'],
   ['app.wxss', '.exit-actions'], ['pages/onboarding/onboarding.wxss', '.migration-actions'],
   ['pages/setup/setup.wxss', '.tabs'], ['pages/index/index.wxss', '.legend-row'],
 ];
@@ -82,6 +105,45 @@ function gapChk(r) {
   const g = num(prop(b, 'gap')) || num(prop(b, 'column-gap'));
   if (g !== null) return g >= 12 ? ['PASS', `gap ${g}rpx`] : ['WARN', `gap 仅 ${g}rpx`];
   return ['INFO', '无显式 gap(子项用 margin 控制)'];
+}
+
+/* ---------- C. Token 合规：已迁移文件不得出现裸色值 / 裸字号 ---------- */
+// 已 token 化、纳入强校验的文件（新迁移一页就加一行）
+const TOKENIZED = ['app.wxss', 'pages/collect/collect.wxss'];
+// 允许保留的字面色值：仅限「语义色阶的中间值」，且全项目只此一处用。
+// 新增前先问：这个色会不会在第二处复用？会 → 提成 token，不要加进这里。
+const LITERAL_OK = new Set([
+  '#ffffff', '#fff',
+  '#6941c6',   // .purple 历史兼容，WXML 无引用
+  '#fff4e5',   // 推测标记底色
+  '#f5dd9f',   // 警示提示条描边
+  '#9a5b00',   // 否定提示前景
+  '#7a5200',   // 相似事务前景
+  '#f5c451',   // 相似事务图标 SVG 填充
+]);
+// 字号豁免：非正文文本，不适用 7 档文字字阶（图标字号 / 头像首字）
+const FS_EXEMPT = {
+  'app.wxss': ['.state-icon', '.assignee-avatar'],
+};
+function tokenAudit(file) {
+  const map = byFile[file];
+  const exempt = FS_EXEMPT[file] || [];
+  const badColor = [];
+  const badFs = [];
+  Object.keys(map).forEach(sel => {
+    if (sel === 'page') return; // token 定义块本身不计
+    const body = map[sel].body;
+    (body.match(/#[0-9A-Fa-f]{3,8}\b/g) || []).forEach(c => {
+      if (!LITERAL_OK.has(c.toLowerCase())) badColor.push(`${sel}:${c}`);
+    });
+    (body.match(/font-size\s*:\s*[^;\n]+/g) || []).forEach(s => {
+      if (/var\(/.test(s)) return;
+      if (exempt.indexOf(sel) !== -1) return;
+      badFs.push(`${sel}:${s.replace(/\s+/g, '')}`);
+    });
+  });
+  const uniq = a => [...new Set(a)];
+  return { badColor: uniq(badColor), badFs: uniq(badFs) };
 }
 
 let issues = 0;
@@ -104,12 +166,27 @@ GROUPS.forEach(([f, s]) => {
   if (st === 'WARN') issues++;
   rows.push(['', f.replace('pages/', ''), s, st, msg]);
 });
+rows.push(['C Token 合规', '文件', '检查项', '判定', '说明']);
+TOKENIZED.forEach(f => {
+  const { badColor, badFs } = tokenAudit(f);
+  if (!badColor.length) rows.push(['', f.replace('pages/', ''), '裸色值', 'PASS', '全部走 var(--*)']);
+  else { issues++; rows.push(['', f.replace('pages/', ''), '裸色值', 'WARN', badColor.join(' ')]); }
+  if (!badFs.length) rows.push(['', f.replace('pages/', ''), '裸字号', 'PASS', '全部走 var(--fs-*)']);
+  else { issues++; rows.push(['', f.replace('pages/', ''), '裸字号', 'WARN', badFs.join(' ')]); }
+  // var(--x) 拼错不会报错、只会静默失效，必须静态拦下
+  const txt = fs.readFileSync(path.join(root, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const undef = [...new Set([...txt.matchAll(/var\(\s*(--[\w-]+)/g)].map(m => m[1]))]
+    .filter(x => TOKENS[x] === undefined);
+  if (!undef.length) rows.push(['', f.replace('pages/', ''), 'token 引用', 'PASS', '无未定义变量']);
+  else { issues++; rows.push(['', f.replace('pages/', ''), 'token 引用', 'WARN', '未定义: ' + undef.join(' ')]); }
+});
 
-const w = [12, 26, 20, 8, 30];
+const w = [12, 22, 20, 8, 34];
 rows.forEach(r => {
   if (r[0]) { console.log('\n===== ' + r[0] + ' ====='); console.log(r.slice(1).map((c, i) => String(c).padEnd(w[i + 1])).join(' | ')); return; }
   console.log(r.slice(1).map((c, i) => String(c).padEnd(w[i + 1])).join(' | '));
 });
 console.log('\n===== 汇总 =====');
-console.log(issues === 0 ? 'PASS：未发现垂直居中偏差，并排按钮组间距均达标' : `需关注 ${issues} 项`);
+console.log(`Token 表读取：${Object.keys(TOKENS).length} 个变量`);
+console.log(issues === 0 ? 'PASS：垂直居中一致、并排间距达标、已迁移文件无裸值' : `需关注 ${issues} 项`);
 process.exit(issues === 0 ? 0 : 1);

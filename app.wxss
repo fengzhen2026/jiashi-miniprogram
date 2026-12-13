@@ -1,8 +1,86 @@
+/* ============================================================
+   Design Token v1.0（P0 单一事实源）
+   所有页面样式只消费这里的变量，不再写裸色值 / 裸字号。
+   换算口径：1pt = 2rpx（iPhone 逻辑像素 → 小程序 rpx），字阶对齐 iOS Dynamic Type。
+   改品牌色只需改 --brand 一处；但须同步 app.json 的 tabBar.selectedColor
+   与 tabBar 图标（scripts 内生成），否则底栏与页面会双色。
+   ============================================================ */
 page {
+  /* 色彩：单品牌色 + 中性灰阶；彩色只承载语义（成功 / 危险 / 警示） */
+  --brand: #3157d5;
+  --brand-strong: #2646b0;
+  --brand-subtle: #eef2ff;
+  --brand-subtle-strong: #dbe4ff;
+  --brand-line: #dbe2f0;
+
+  /* 文字三级层次：层级靠这三档拉开，不靠加粗与彩色 */
+  --label-1: #172033;
+  --label-2: #667085;
+  --label-3: #8a93a5;
+  --label-4: #b6bfd0;
+
+  /* 背景与描边：分层靠底色，不用重边框 */
+  --bg: #f5f7fb;
+  --bg-elevated: #ffffff;
+  --bg-sunken: #f2f4f7;
+  --hairline: #e8ecf4;
+  --hairline-soft: rgba(16, 24, 40, 0.06);
+  --separator: #eef0f5;
+
+  /* 语义色 */
+  --success: #137a54;
+  --success-subtle: #eaf7f1;
+  --danger: #b42318;
+  --danger-subtle: #fdf3f2;
+  --danger-line: #f0c9c4;
+  --warning: #9a6700;
+  --warning-subtle: #fff7e0;
+
+  /* 字阶（rpx = pt × 2） */
+  --fs-hero: 48rpx;
+  --fs-title: 34rpx;
+  --fs-h2: 30rpx;
+  --fs-body: 28rpx;
+  --fs-callout: 26rpx;
+  --fs-footnote: 24rpx;
+  --fs-caption: 22rpx;
+
+  /* 字重：标题靠字号与留白分级，避免 700+ 的笨重感 */
+  --fw-bold: 600;
+  --fw-emphasis: 700;
+
+  /* 间距（4pt 栅格） */
+  --sp-1: 4rpx;
+  --sp-2: 8rpx;
+  --sp-3: 12rpx;
+  --sp-4: 16rpx;
+  --sp-5: 20rpx;
+  --sp-6: 24rpx;
+  --sp-7: 32rpx;
+  --sp-8: 40rpx;
+
+  /* 圆角 */
+  --r-card: 24rpx;
+  --r-control: 20rpx;
+  --r-block: 12rpx;
+  --r-label: 10rpx;
+  --r-pill: 999rpx;
+
+  /* 阴影：极轻，只用于区分层次，不做立体感 */
+  --sh-1: 0 1rpx 3rpx rgba(16, 24, 40, 0.04);
+  --sh-2: 0 8rpx 24rpx rgba(16, 24, 40, 0.08);
+  --sh-bar: 0 -4rpx 20rpx rgba(16, 24, 40, 0.06);
+
+  /* 动效 */
+  --dur-press: 100ms;
+  --dur-micro: 200ms;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+
   min-height: 100%;
-  background: #f5f7fb;
-  color: #172033;
+  background: var(--bg);
+  color: var(--label-1);
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 view, text { box-sizing: border-box; }
@@ -11,15 +89,16 @@ view, text { box-sizing: border-box; }
   padding: 28rpx 28rpx 60rpx;
 }
 
-/* 品牌色 */
-.brand { color: #3157d5; }
-.green { color: #137a54; }
+/* 语义文本色（原四色并列已收敛为「品牌 + 中性 + 三语义」） */
+.brand { color: var(--brand); }
+.muted { color: var(--label-3); }
+/* 兼容保留：WXML 当前无引用，仅防历史动态 class 绑定；新代码不要再用紫色 */
+.green { color: var(--success); }
 .purple { color: #6941c6; }
-.muted { color: #8a93a5; }
 
 /* 顶部标题区 */
 .hero {
-  padding: 20rpx 8rpx 28rpx;
+  padding: var(--sp-5) var(--sp-2) var(--sp-7);
 }
 /* 日期胶囊：与眉标同行两端对齐，不额外占高度 */
 .hero-top {
@@ -39,17 +118,17 @@ view, text { box-sizing: border-box; }
   /* 用固定 rpx 而非百分比：百分比在 picker 的 shrink-to-fit 宽度内解析不可靠，
      会导致 text-overflow 失效。470rpx 可容纳「12月8日 周二 · ☀️ 晴 22°」（图标约 30rpx）。 */
   max-width: 470rpx;
-  padding: 4rpx 18rpx;
-  background: #f2f5fd;
-  border: 1rpx solid #e2e8f8;
-  border-radius: 999rpx;
+  padding: var(--sp-1) 18rpx;
+  background: var(--brand-subtle);
+  border: 1rpx solid var(--brand-line);
+  border-radius: var(--r-pill);
   overflow: hidden;
 }
 .date-chip-text {
   display: block;
-  font-size: 22rpx;
+  font-size: var(--fs-caption);
   font-weight: 400;
-  color: #4a5568;
+  color: var(--label-2);
   letter-spacing: 0;
   line-height: 1.5;
   white-space: nowrap;
@@ -58,82 +137,93 @@ view, text { box-sizing: border-box; }
 }
 /* 未设置城市：灰底，文案为「… · 设置城市」，作为可点击入口而非报错 */
 .date-chip-empty {
-  background: #f5f7fb;
-  border-color: #e8ecf4;
+  background: var(--bg-sunken);
+  border-color: var(--hairline);
 }
 .date-chip-empty .date-chip-text {
-  color: #8a93a5;
+  color: var(--label-3);
 }
 .hero-eyebrow {
   /* 不参与收缩：胶囊变长时优先让胶囊省略，而不是挤压品牌眉标 */
   flex: 0 0 auto;
-  font-size: 24rpx;
-  color: #3157d5;
-  font-weight: 700;
+  font-size: var(--fs-footnote);
+  color: var(--brand);
+  font-weight: var(--fw-bold);
   letter-spacing: 2rpx;
 }
 .hero-title {
   display: block;
-  margin-top: 10rpx;
-  font-size: 46rpx;
-  font-weight: 800;
-  line-height: 1.25;
+  margin-top: var(--sp-3);
+  font-size: var(--fs-hero);
+  font-weight: var(--fw-emphasis);
+  line-height: 1.3;
+  /* 大字号收紧字距，是 iOS 大标题的观感要点 */
+  letter-spacing: -0.4rpx;
 }
 .hero-sub {
   display: block;
-  margin-top: 10rpx;
-  font-size: 26rpx;
-  color: #667085;
+  margin-top: var(--sp-3);
+  font-size: var(--fs-callout);
+  color: var(--label-2);
   line-height: 1.6;
 }
 
 /* 卡片 */
 .card {
-  background: #ffffff;
-  border: 1rpx solid #e8ecf4;
-  border-radius: 22rpx;
-  padding: 28rpx;
-  margin-bottom: 20rpx;
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--hairline);
+  border-radius: var(--r-card);
+  /* 极轻投影替代粗描边：卡片浮起一层，而不是被框住 */
+  box-shadow: var(--sh-1);
+  padding: var(--sp-7);
+  margin-bottom: var(--sp-5);
 }
 .card-title {
-  font-size: 30rpx;
-  font-weight: 700;
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.2rpx;
 }
 .card-sub {
-  font-size: 24rpx;
-  color: #8a93a5;
-  margin-top: 6rpx;
+  font-size: var(--fs-footnote);
+  color: var(--label-3);
+  margin-top: var(--sp-2);
 }
 
-/* 按钮 */
+/* 按钮：统一 88rpx(44pt) 为 Apple 最小可点高度，圆角收敛到 --r-control */
 .primary-button {
-  background: #3157d5;
+  height: 88rpx;
+  line-height: 88rpx;
+  background: var(--brand);
   color: #ffffff;
-  font-size: 28rpx;
-  font-weight: 700;
-  border-radius: 14rpx;
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
+  border-radius: var(--r-control);
 }
 .ghost-button {
-  background: #eef2ff;
-  color: #3157d5;
-  font-size: 26rpx;
-  border-radius: 14rpx;
+  height: 88rpx;
+  line-height: 88rpx;
+  background: var(--brand-subtle);
+  color: var(--brand);
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
+  border-radius: var(--r-control);
 }
 
 /* 标签 */
 .tag {
   display: inline-block;
-  padding: 4rpx 14rpx;
-  border-radius: 999rpx;
-  font-size: 22rpx;
-  font-weight: 700;
+  padding: var(--sp-1) 14rpx;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-bold);
   margin-right: 10rpx;
 }
-.tag-blue { color: #3157d5; background: #eef2ff; }
-.tag-green { color: #137a54; background: #eaf7f1; }
-.tag-amber { color: #9a6700; background: #fff7e0; }
-.tag-purple { color: #6941c6; background: #f3efff; }
-.tag-gray { color: #667085; background: #f2f4f7; }
+.tag-blue { color: var(--brand); background: var(--brand-subtle); }
+.tag-green { color: var(--success); background: var(--success-subtle); }
+.tag-amber { color: var(--warning); background: var(--warning-subtle); }
+/* 紫色退出调色板：归入信息色，避免同一屏出现第四种操作色 */
+.tag-purple { color: var(--brand); background: var(--brand-subtle); }
+.tag-gray { color: var(--label-2); background: var(--bg-sunken); }
 
 /* 状态三态 */
 .state-card {
@@ -143,31 +233,32 @@ view, text { box-sizing: border-box; }
   flex-direction: column;
   justify-content: center;
   text-align: center;
-  background: #ffffff;
-  border: 1rpx solid #e8ecf4;
-  border-radius: 22rpx;
-  padding: 40rpx;
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--hairline);
+  border-radius: var(--r-card);
+  box-shadow: var(--sh-1);
+  padding: var(--sp-8);
 }
 .state-icon {
   font-size: 72rpx;
-  color: #c7d2e8;
+  color: var(--label-4);
 }
 .state-title {
-  margin-top: 16rpx;
-  font-size: 32rpx;
-  font-weight: 700;
+  margin-top: var(--sp-4);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-bold);
 }
 .state-desc {
-  margin-top: 10rpx;
-  font-size: 26rpx;
-  color: #8a93a5;
+  margin-top: var(--sp-3);
+  font-size: var(--fs-callout);
+  color: var(--label-3);
   line-height: 1.6;
 }
 .spinner {
   width: 48rpx;
   height: 48rpx;
-  border: 6rpx solid #dbe8fb;
-  border-top-color: #3157d5;
+  border: 6rpx solid var(--brand-subtle-strong);
+  border-top-color: var(--brand);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -176,8 +267,8 @@ view, text { box-sizing: border-box; }
 /* 分割线 */
 .divider {
   height: 1rpx;
-  background: #eef0f5;
-  margin: 20rpx 0;
+  background: var(--separator);
+  margin: var(--sp-5) 0;
 }
 
 /* ---------- 通用确认层（自绘，规避原生 wx.showModal 真机静默失败） ---------- */
@@ -193,42 +284,43 @@ view, text { box-sizing: border-box; }
 }
 .exit-sheet {
   width: 100%;
-  background: #ffffff;
-  border-radius: 26rpx;
-  padding: 44rpx 36rpx 32rpx;
-  box-shadow: 0 16rpx 48rpx rgba(16, 24, 40, 0.18);
+  background: var(--bg-elevated);
+  border-radius: var(--r-card);
+  padding: var(--sp-8) 36rpx var(--sp-7);
+  box-shadow: var(--sh-2);
 }
-.exit-title { display: block; font-size: 34rpx; font-weight: 800; color: #172033; }
-.exit-desc { display: block; font-size: 26rpx; color: #667085; line-height: 1.7; margin-top: 18rpx; }
-.exit-actions { display: flex; margin-top: 40rpx; }
+.exit-title { display: block; font-size: var(--fs-title); font-weight: var(--fw-emphasis); color: var(--label-1); }
+.exit-desc { display: block; font-size: var(--fs-callout); color: var(--label-2); line-height: 1.7; margin-top: var(--sp-4); }
+.exit-actions { display: flex; margin-top: var(--sp-8); }
 .exit-btn {
   flex: 1;
   text-align: center;
-  padding: 26rpx 0;
-  border-radius: 16rpx;
-  font-size: 28rpx;
-  font-weight: 700;
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: var(--r-control);
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
 }
 .exit-btn-hover { opacity: 0.7; }
-.exit-ghost { background: #f2f4f7; color: #475467; margin-right: 20rpx; }
-.exit-danger { background: #b42318; color: #ffffff; }
+.exit-ghost { background: var(--bg-sunken); color: var(--label-2); margin-right: var(--sp-5); }
+.exit-danger { background: var(--danger); color: #ffffff; }
 .exit-col { flex-direction: column; }
 .exit-col .exit-btn { width: 100%; }
-.exit-primary { background: #3157d5; color: #ffffff; margin-bottom: 20rpx; }
+.exit-primary { background: var(--brand); color: #ffffff; margin-bottom: var(--sp-5); }
 .exit-row { display: flex; width: 100%; }
-.exit-danger-ghost { background: #ffffff; color: #b42318; border: 1rpx solid #f0c9c4; }
+.exit-danger-ghost { background: var(--bg-elevated); color: var(--danger); border: 1rpx solid var(--danger-line); }
 
 /* ---------- 事务卡（首页 / 跟进 / 清单共用） ---------- */
 .task-card {
-  background: #ffffff;
-  border: 1rpx solid #e8ecf4;
-  border-radius: 18rpx;
-  padding: 24rpx;
-  margin-bottom: 16rpx;
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--hairline);
+  border-radius: var(--r-card);
+  padding: var(--sp-6);
+  margin-bottom: var(--sp-4);
 }
 .task-top { display: flex; align-items: center; justify-content: space-between; }
 .task-assignee-wrap { display: flex; align-items: center; flex: 0 0 auto; margin-left: auto; }
-.task-assignee { font-size: 24rpx; color: #667085; }
+.task-assignee { font-size: var(--fs-footnote); color: var(--label-2); }
 /* 负责人头像：无头像时回落首字色块，尺寸与行高对齐（字体 24rpx → 行高 34rpx） */
 .assignee-avatar {
   width: 32rpx;
@@ -244,13 +336,13 @@ view, text { box-sizing: border-box; }
   overflow: hidden;
 }
 .assignee-avatar-img { width: 32rpx; height: 32rpx; border-radius: 50%; display: block; }
-.task-title { display: block; font-size: 30rpx; font-weight: 700; margin-top: 12rpx; }
-.task-meta { display: flex; flex-wrap: wrap; margin-top: 10rpx; }
-.task-due, .task-loc, .task-repeat { font-size: 22rpx; color: #8a93a5; margin-right: 20rpx; }
+.task-title { display: block; font-size: var(--fs-h2); font-weight: var(--fw-bold); margin-top: var(--sp-3); letter-spacing: -0.2rpx; }
+.task-meta { display: flex; flex-wrap: wrap; margin-top: var(--sp-3); }
+.task-due, .task-loc, .task-repeat { font-size: var(--fs-caption); color: var(--label-3); margin-right: var(--sp-5); }
 /* 相对日前缀：与灰色绝对日期区分，让「今天/明天」先被看到 */
-.task-rel { font-size: 22rpx; font-weight: 700; color: #3157d5; margin-right: 8rpx; }
-.task-rel-overdue { color: #b42318; }
-.task-overdue { color: #b42318; }
-.group-head { display: flex; align-items: center; margin: 16rpx 8rpx 12rpx; }
-.group-title { font-size: 24rpx; color: #667085; font-weight: 700; }
-.group-count { font-size: 22rpx; color: #8a93a5; margin-left: 10rpx; }
+.task-rel { font-size: var(--fs-caption); font-weight: var(--fw-bold); color: var(--brand); margin-right: var(--sp-2); }
+.task-rel-overdue { color: var(--danger); }
+.task-overdue { color: var(--danger); }
+.group-head { display: flex; align-items: center; margin: var(--sp-4) var(--sp-2) var(--sp-3); }
+.group-title { font-size: var(--fs-footnote); color: var(--label-2); font-weight: var(--fw-bold); }
+.group-count { font-size: var(--fs-caption); color: var(--label-3); margin-left: 10rpx; }
