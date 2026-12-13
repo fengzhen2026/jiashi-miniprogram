@@ -20,11 +20,13 @@ global.Page = function (o) { onboardingDef = o; };
 require('./pages/onboarding/onboarding.js');
 
 const abilities = (onboardingDef && onboardingDef.data && onboardingDef.data.abilities) || [];
-ok(abilities.length === 8, 'AC-01 首启展示 8 张能力卡', '实际 ' + abilities.length);
+ok(abilities.length === 9, 'AC-01 首启展示 9 张能力卡', '实际 ' + abilities.length);
 ok(abilities.every(function (a) { return a.no && a.title && a.desc && a.sample && a.result && a.domainLabel; }),
   'AC-02 每张卡有编号/域标签/标题/说明/示例/解析结果');
 ok(abilities.every(function (a) { return a.result.indexOf('已拆成结构化草稿') === -1; }),
-  'AC-03 八句示例均被引擎识别出字段');
+  'AC-03 九句示例均被引擎识别出字段');
+ok(abilities.every(function (a, i) { return a.no === String(i + 1).padStart(2, '0'); }),
+  'AC-03a 卡片编号按优先级顺序连续');
 
 const ai = require('./utils/ai');
 const ctx = {
@@ -32,21 +34,38 @@ const ctx = {
   me: { name: '妈妈' },
 };
 const parsed = abilities.map(function (a) { return ai.parseText(a.sample, ctx); });
-ok(parsed[0].isTrip, 'AC-04 卡片1 覆盖行程识别');
-ok(parsed[1].viewType === 'wait_other', 'AC-05 卡片2 覆盖交接「等对方」', parsed[1].viewType);
-ok(parsed[2].viewType === 'follow_up', 'AC-06 卡片3 覆盖「需跟进」', parsed[2].viewType);
-ok(parsed[3].repeat === '每学期' && parsed[3].location === '实验小学', 'AC-07 卡片4 覆盖周期+地点');
+// 卡片1：接娃+交接+周期，conf 1.0，result 首屏信息密度最高
+ok(parsed[0].viewType === 'wait_other' && parsed[0].assignee === '爸爸' &&
+  parsed[0].repeat === '每周四' && parsed[0].location === '实验小学',
+'AC-04 卡片1 覆盖交接+负责人+周期+地点', JSON.stringify({ v: parsed[0].viewType, a: parsed[0].assignee, r: parsed[0].repeat, l: parsed[0].location }));
+// 卡片2：带娃就医，第一人称负责人兜底
+ok(parsed[1].assignee === '妈妈' && parsed[1].location === '医院',
+  'AC-05 卡片2 覆盖带娃就医+负责人兜底', parsed[1].assignee + '/' + parsed[1].location);
+// 卡片3：隐私分级且 result 露出该能力
+ok(parsed[2].visibility === 'only_me' && abilities[2].result.indexOf('仅自己可见') !== -1,
+  'AC-06 卡片3 覆盖隐私分级且 result 展示该能力', abilities[2].result);
+// 卡片4：行程+中文时刻
+ok(parsed[3].isTrip && parsed[3].dueText.indexOf('07:30') !== -1 &&
+  abilities[3].result.indexOf('识别为行程') !== -1,
+'AC-07 卡片4 覆盖行程识别+中文时刻且 result 展示', abilities[3].result);
 
-// 新增 4 张：语义能力解析 + result 展示位不留空
-ok(parsed[4].dueText.indexOf('07:30') !== -1 && parsed[4].assignee === '妈妈',
-  'AC-07a 卡片5 覆盖中文数字时刻+带娃负责人兜底', parsed[4].dueText + '/' + parsed[4].assignee);
-ok(parsed[5].dueText.indexOf('下月10号') !== -1, 'AC-07b 卡片6 覆盖长日期（下月X号）', parsed[5].dueText);
-ok(parsed[6].visibility === 'only_me' && abilities[6].result.indexOf('仅自己可见') !== -1,
-  'AC-07c 卡片7 覆盖隐私分级且 result 展示该能力', abilities[6].result);
-ok(parsed[7].altTimes.length === 1 && abilities[7].result.indexOf('识别到 2 个时间') !== -1,
-  'AC-07d 卡片8 覆盖多时间候选且 result 展示该能力', abilities[7].result);
+// 卡片5~9：生活高频场景，每张 result 至少露出 2 个字段
+ok(parsed[4].location === '菜鸟驿站' && parsed[4].dueText.indexOf('12月19日') !== -1,
+  'AC-07a 卡片5 取件覆盖地点+相对日期', abilities[4].result);
+ok(parsed[5].viewType === 'follow_up' && parsed[5].assignee === '爸爸' &&
+  abilities[5].result.indexOf('需跟进') !== -1,
+'AC-07b 卡片6 跟进覆盖需跟进+负责人且 result 展示', abilities[5].result);
+ok(parsed[6].location === '盒马' && abilities[6].result.indexOf('盒马') !== -1,
+  'AC-07c 卡片7 采购覆盖地点且 result 展示', abilities[6].result);
+ok(parsed[7].repeat === '每周六' && parsed[7].dueText.indexOf('10:00') !== -1,
+  'AC-07d 卡片8 周期覆盖重复规则+时刻', abilities[7].result);
+ok(parsed[8].viewType === 'wait_other' && parsed[8].assignee === '爸爸' && parsed[8].location === '学校',
+  'AC-07e 卡片9 缴费交办覆盖等对方+负责人+地点', abilities[8].result);
 ok(abilities.every(function (a) { return ['记录', '流转', '记忆'].indexOf(a.domainLabel) !== -1; }),
-  'AC-07e 八张卡均带合法能力域标签');
+  'AC-07f 九张卡均带合法能力域标签');
+// 每张 result 至少展示 2 个能力位，杜绝「只有日期」的弱卡
+ok(abilities.every(function (a) { return a.result.split(' · ').length >= 2; }),
+  'AC-07g 每张卡 result 至少展示 2 个能力位', abilities.map(function (a) { return a.result; }).join(' | '));
 
 const obWxml = fs.readFileSync(path.join(__dirname, 'pages/onboarding/onboarding.wxml'), 'utf8');
 ok((obWxml.indexOf('ability-list') !== -1 || obWxml.indexOf('ability-scroll') !== -1) &&
