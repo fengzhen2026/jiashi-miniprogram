@@ -96,6 +96,8 @@
   width: 100%;
   white-space: nowrap;
   margin-bottom: 40rpx;
+  /* 末尾留白：部分 iOS 机型不计入子元素 margin-right，滑到底会贴边 */
+  padding-right: 8rpx;
   animation: fadeIn 320ms ease-out 240ms both;
 }
 .ability-card {
@@ -109,7 +111,9 @@
   border-radius: 20rpx;
   padding: 24rpx 26rpx;
 }
-.ability-top { display: flex; align-items: center; }
+/* 末卡右侧多留 28rpx，保证滑到底时视觉上确实到尽头 */
+.ability-card:last-child { margin-right: 48rpx; }
+.ability-top { display: flex; align-items: center; flex-wrap: wrap; row-gap: 8rpx; }
 .ability-no {
   font-size: 22rpx;
   font-weight: 800;
@@ -117,9 +121,44 @@
   background: #eef2ff;
   border-radius: 8rpx;
   padding: 4rpx 10rpx;
-  margin-right: 16rpx;
+  margin-right: 12rpx;
 }
-.ability-title { font-size: 28rpx; font-weight: 700; color: #172033; }
+/* 能力域角标：记录/流转/记忆三色，横滑时可扫读场景归属 */
+.ability-domain {
+  font-size: 20rpx;
+  font-weight: 700;
+  border-radius: 8rpx;
+  padding: 4rpx 10rpx;
+  margin-right: 12rpx;
+}
+.domain-log { color: #3157d5; background: #eef2ff; }
+.domain-flow { color: #b54708; background: #fff6e6; }
+.domain-memory { color: #137a54; background: #e9f7f0; }
+.ability-title { font-size: 26rpx; font-weight: 700; color: #172033; }
+
+/* ---------- 末卡行动号召 ---------- */
+.ability-cta {
+  background: linear-gradient(140deg, #3157d5, #5b7cfa);
+  border-color: transparent;
+  color: #ffffff;
+  min-height: 268rpx;
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.cta-title { font-size: 34rpx; font-weight: 800; color: #ffffff; }
+.cta-desc { font-size: 23rpx; color: rgba(255,255,255,0.88); margin-top: 14rpx; }
+.cta-btn {
+  align-self: flex-start;
+  margin-top: 28rpx;
+  background: #ffffff;
+  color: #3157d5;
+  font-size: 25rpx;
+  font-weight: 700;
+  border-radius: 999rpx;
+  padding: 16rpx 28rpx;
+}
+.cta-arrow { font-size: 32rpx; margin-left: 8rpx; }
 .ability-desc { display: block; font-size: 23rpx; color: #667085; line-height: 1.6; margin-top: 12rpx; }
 .ability-demo {
   display: flex;

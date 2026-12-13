@@ -11,15 +11,16 @@
     <text>先看示例无需登录 · 示例名字仅为演示 · 正式数据仅家人可见</text>
   </view>
 
-  <!-- 能力卡：现场试算，改为横向滑动，4 张全保留但不占首屏纵向空间 -->
+  <!-- 能力卡：现场试算，横向滑动。8 张能力卡 + 1 张末卡行动号召 -->
   <view class="ability-heading">
     <text class="ability-heading-title">一句话，家序会怎么拆</text>
-    <text class="ability-heading-sub">左右滑动看 4 个真实例子 →</text>
+    <text class="ability-heading-sub">左右滑动看 {{abilities.length}} 个真实例子 →</text>
   </view>
   <scroll-view class="ability-scroll" scroll-x enable-flex="{{true}}">
     <view wx:for="{{abilities}}" wx:key="no" class="ability-card">
       <view class="ability-top">
         <text class="ability-no">{{item.no}}</text>
+        <text class="ability-domain domain-{{item.domain}}">{{item.domainLabel}}</text>
         <text class="ability-title">{{item.title}}</text>
       </view>
       <text class="ability-desc">{{item.desc}}</text>
@@ -27,6 +28,12 @@
         <text class="ability-sample">「{{item.sample}}」</text>
         <text class="ability-result">{{item.result}}</text>
       </view>
+    </view>
+    <!-- 末卡：滑到底的行动号召，点击走现有二选一主流程 -->
+    <view class="ability-card ability-cta" bindtap="startLive">
+      <text class="cta-title">这些事，说出来就行</text>
+      <text class="cta-desc">8 个例子只是开始，剩下的交给家序。</text>
+      <view class="cta-btn">进入家序，创建我的家庭<text class="cta-arrow">›</text></view>
     </view>
   </scroll-view>
 

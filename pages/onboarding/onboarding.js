@@ -20,11 +20,17 @@ const ABILITY_CTX = {
   ],
   me: { name: '妈妈' },
 };
+// 能力域角标：让用户横滑时感知场景归属，不必读完标题才知道这是哪一类能力。
+const DOMAIN_LABEL = { log: '记录', flow: '流转', memory: '记忆' };
 const ABILITY_ITEMS = [
-  { no: '01', title: '一句话收集 · 行程', desc: '时间、地点、出发到达从一句话里拆好，不用填表。', sample: '明天下午3点从北京回广州的航班' },
-  { no: '02', title: '交接给家人', desc: '说清交给谁，事项自动进入「等对方」，谁该接一眼可见。', sample: '每周四下午4点半去实验小学接朵朵，让爸爸接' },
-  { no: '03', title: '跟进不漏', desc: '要问、要催、要回复的事单独成桶，和自己的待办分开。', sample: '王阿姨推荐的钢琴老师，让爸爸下周问一下' },
-  { no: '04', title: '周期与家庭记忆', desc: '重复安排自动排期；出现的人名和地点沉淀成家庭记忆。', sample: '每学期去实验小学交校服费' },
+  { no: '01', domain: 'log', title: '一句话收集 · 行程', desc: '时间、地点、出发到达从一句话里拆好，不用填表。', sample: '明天下午3点从北京回广州的航班' },
+  { no: '02', domain: 'flow', title: '交接给家人', desc: '说清交给谁，事项自动进入「等对方」，谁该接一眼可见。', sample: '每周四下午4点半去实验小学接朵朵，让爸爸接' },
+  { no: '03', domain: 'flow', title: '跟进不漏', desc: '要问、要催、要回复的事单独成桶，和自己的待办分开。', sample: '王阿姨推荐的钢琴老师，让爸爸下周问一下' },
+  { no: '04', domain: 'memory', title: '周期与家庭记忆', desc: '重复安排自动排期；出现的人名和地点沉淀成家庭记忆。', sample: '每学期去实验小学交校服费' },
+  { no: '05', domain: 'log', title: '中文时刻也听得懂', desc: '「七点半」「后天」直接算成提醒时间，不用自己换算。', sample: '后天早上七点半带朵朵去体检' },
+  { no: '06', domain: 'log', title: '长日期一句话定', desc: '下月十号这类日期自动算好，到期自然提醒。', sample: '下个月十号交房租' },
+  { no: '07', domain: 'memory', title: '隐私自动分级', desc: '体检报告等敏感信息默认只有自己可见，不用手动设。', sample: '下周三去医院拿我的体检报告' },
+  { no: '08', domain: 'log', title: '多时间交给你确认', desc: '一句话里出现两个时间，不瞎猜，列出来让你选。', sample: '周六下午三点或者五点去取快递' },
 ];
 const VIEW_LABEL = { todo: '待我处理', wait_other: '等对方', follow_up: '需跟进', done: '已完成' };
 
@@ -36,12 +42,18 @@ function buildAbilities() {
     if (d) {
       if (d.isTrip) bits.push('识别为行程');
       if (d.dueText) bits.push(d.dueText);
+      // 语义型能力放在 location 之前：slice(0,3) 优先展示隐私/多时间/否定这类
+      // 「引擎真的懂了」的信号，避免被地点/负责人挤掉后卡片名不副实。
+      if (d.visibility === 'only_me') bits.push('仅自己可见');
+      if (d.altTimes && d.altTimes.length) bits.push('识别到 ' + (d.altTimes.length + 1) + ' 个时间');
+      if (d.negated) bits.push('提示核对' + (d.negationWord || ''));
       if (d.location) bits.push(d.location);
       if (d.assignee) bits.push('负责人 ' + d.assignee);
       if (d.repeat) bits.push(d.repeat);
       if (d.viewType && d.viewType !== 'todo') bits.push(VIEW_LABEL[d.viewType] || d.viewType);
     }
     return Object.assign({}, item, {
+      domainLabel: DOMAIN_LABEL[item.domain] || '',
       result: bits.length ? bits.slice(0, 3).join(' · ') : '已拆成结构化草稿',
     });
   });
