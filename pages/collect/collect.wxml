@@ -66,6 +66,11 @@
     <view class="field">
       <text class="field-label">地点</text>
       <input class="field-input" value="{{draft.location}}" bindinput="onFieldInput" data-field="location" placeholder="可选" />
+      <text wx:if="{{draft.locationInferred}}" class="loc-inferred-tag">推测</text>
+    </view>
+    <view wx:if="{{draft.locationCandidates.length > 0}}" class="loc-candidates">
+      <text class="loc-candidates-hint">请选地点：</text>
+      <view wx:for="{{draft.locationCandidates}}" wx:key="name" class="loc-chip" data-name="{{item.name}}" bindtap="onLocationCandidate">{{item.name}}</view>
     </view>
     <view class="field">
       <text class="field-label">负责人</text>

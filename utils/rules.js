@@ -30,6 +30,23 @@ const LOC_BLOCK = [
   '旁边', '心里', '手上', '周末', '平时', '一起床',
 ];
 
+// 地点语义映射：原话未写地点时，按「动作 + 对象」到家庭地点库做推断。
+// placeTag 对应 memory place.detail 里的标签；kinds 对应地点名称后缀。
+const ACTION_PLACE_MAP = [
+  { words: ['接', '送', '放学', '上学', '下课', '接送'], placeTag: '学校', kinds: ['学校', '小学', '中学', '幼儿园', '托班'] },
+  { words: ['体检', '看病', '挂号', '复查', '打疫苗'], placeTag: '医院', kinds: ['医院', '诊所', '卫生院', '体检中心'] },
+  { words: ['取快递', '取件', '拿快递', '取包裹', '寄快递'], placeTag: '驿站', kinds: ['驿站', '快递柜'] },
+  { words: ['上课', '兴趣班', '培训班', '游泳课'], placeTag: '兴趣班', kinds: ['培训班', '兴趣班', '游泳馆'] },
+  { words: ['交物业费', '交水电费', '缴费'], placeTag: '物业', kinds: ['小区', '物业'] },
+  { words: ['买菜', '买水果'], placeTag: '商超', kinds: ['超市', '市场', '菜场'] },
+];
+
+// 泛称地点：原话抽出的只是类别而非具体场所，需结合地点库具体化。
+const GENERIC_PLACE = ['学校', '医院', '幼儿园', '诊所', '超市', '驿站', '菜场', '公园', '公司'];
+
+// 学校类地点后缀：命中后推断地点所属事务降为 core_family（儿童信息保护）。
+const SCHOOL_PLACE = ['学校', '小学', '中学', '幼儿园', '托班'];
+
 // 时段词：用于把 12 小时制补成 24 小时制。
 const PERIOD_WORDS = ['凌晨', '早上', '上午', '中午', '下午', '傍晚', '晚上'];
 
@@ -49,6 +66,9 @@ module.exports = {
   DONE_WORDS,
   LOC_SUFFIX,
   LOC_BLOCK,
+  ACTION_PLACE_MAP,
+  GENERIC_PLACE,
+  SCHOOL_PLACE,
   PERIOD_WORDS,
   VAGUE_TIME,
   WEEKDAYS,

@@ -59,15 +59,26 @@ Page({
       : Promise.resolve({ data: [] }))
       .then(function (r) { return (r && r.data) || []; })
       .catch(function () { return []; });
+    // 地点推断源：家庭记忆里的 place 条目，失败降级为空，不阻断解析。
+    const memoryP = (typeof store.listMemory === 'function'
+      ? store.listMemory()
+      : Promise.resolve([]))
+      .then(function (r) { return (Array.isArray(r) ? r : []).filter(function (m) { return m && m.kind === 'place'; }); })
+      .catch(function () { return []; });
 
-    Promise.all([membersP, tasksP]).then(function (results) {
+    Promise.all([membersP, tasksP, memoryP]).then(function (results) {
       const list = results[0] || [];
       const tasks = results[1] || [];
+      const places = results[2] || [];
       const me = list.filter(function (m) { return m.isMe; })[0] || list[0] || { name: '我' };
-      // 注入解析上下文：成员含别名，负责人兜底到「我」，不再回退演示人设。
+      // 注入解析上下文：成员含别名与关联地点，负责人兜底到「我」，不再回退演示人设。
       self.aiCtx = {
-        members: list.map(function (m) { return { name: m.name, aliases: m.aliases || [] }; }),
+        members: list.map(function (m) {
+          return { name: m.name, aliases: m.aliases || [], location: m.location || '' };
+        }),
         me: { name: me.name },
+        places: places,
+        tasks: tasks,
       };
       self.meName = me.name;
       const examples = recommend.buildRecommendations({
@@ -143,6 +154,10 @@ Page({
   _applyDraft(d) {
     if (!d) return;
     const self = this;
+    // 统一推断出口：规则结果与 LLM 结果都经过这里，且都在置信度计算之后，
+    // 推断值不会抬高 confidence、也不会误触发/关闭 LLM 纠错。
+    // 防御式：测试桩/旧版 ai 可能没有推断函数，缺失时保持原草稿不阻断。
+    if (typeof ai.inferLocation === 'function') d = ai.inferLocation(d, self.aiCtx || {});
     // 新草稿落地后，旧 AI 请求不再拥有 loading 状态。
     self._aiRequestVersion = null;
     if (!d.assignee) {
@@ -250,9 +265,42 @@ Page({
     const field = e.currentTarget.dataset.field;
     const key = 'draft.' + field;
     const self = this;
-    this.setData({ [key]: e.detail.value }, function () {
+    // 用户手动改地点：清掉推断标记与候选，视为显式地点。
+    const patch = { [key]: e.detail.value };
+    if (field === 'location') {
+      patch['draft.locationInferred'] = false;
+      patch['draft.locationCandidates'] = [];
+      patch['draft.needsConfirm'] = (this.data.draft.needsConfirm || [])
+        .filter(function (x) { return x.indexOf('地点') !== 0; });
+      patch['draft.needsConfirmText'] = patch['draft.needsConfirm'].join('、');
+    }
+    this.setData(patch, function () {
       if (field === 'title' || field === 'location') self._refreshSimilar();
     });
+  },
+
+  // 推断候选 chip：点选即落为显式地点，清候选与标记，学校类降可见范围。
+  onLocationCandidate(e) {
+    const name = e.currentTarget.dataset.name;
+    if (!name || !this.data.draft) return;
+    const schoolWords = ['学校', '小学', '中学', '幼儿园', '托班'];
+    const isSchool = schoolWords.some(function (w) { return name.indexOf(w) !== -1; });
+    const nc = (this.data.draft.needsConfirm || [])
+      .filter(function (x) { return x.indexOf('地点') !== 0; });
+    const patch = {
+      'draft.location': name,
+      'draft.locationInferred': false,
+      'draft.locationCandidates': [],
+      'draft.needsConfirm': nc,
+      'draft.needsConfirmText': nc.join('、'),
+    };
+    if (isSchool && this.data.draft.visibility === 'family') {
+      patch['draft.visibility'] = 'core_family';
+      patch['draft.visibilityLabel'] = '核心家人';
+      patch['visibilityIndex'] = 1;
+    }
+    const self = this;
+    this.setData(patch, function () { self._refreshSimilar(); });
   },
 
   onDueDateChange(e) {

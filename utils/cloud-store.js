@@ -263,7 +263,15 @@ function learnFromPayload(payload) {
   if (!ctx || !ctx.familyId) return Promise.resolve(null);
   const items = [];
   const place = normalizeTitle(payload.location);
-  if (place) items.push({ kind: 'place', name: place, detail: '事务地点' });
+  // 行程伪地点（「北京出发」等方位描述）不是可复用场所，沉淀会污染地点库。
+  const isPseudoPlace = /出发$/.test(place) || /^(家里|路上|这里|那里)$/.test(place);
+  if (place && !isPseudoPlace) {
+    // 学校类地点带标签，供下次语义推断命中；儿童学校仅核心家人可见，
+    // 这条约束已在解析出口落到任务 visibility，这里只做记忆侧标注。
+    const schoolRe = /学校|小学|中学|幼儿园|托班/;
+    const detail = schoolRe.test(place) ? '事务地点 · 学校' : '事务地点';
+    items.push({ kind: 'place', name: place, detail: detail });
+  }
   const person = extractMemoryPerson(payload.rawText || '') || extractMemoryPerson(payload.title || '');
   if (person) items.push({ kind: 'person', name: person, detail: '事务相关' });
   if (!items.length) return Promise.resolve(null);

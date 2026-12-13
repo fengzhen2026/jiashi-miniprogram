@@ -54,6 +54,27 @@
 }
 .parse-btn { width: 100%; margin-top: 8rpx; }
 
+/* 地点推断：推测标记 + 候选 chip，复用示例话术的视觉语言。 */
+.loc-inferred-tag {
+  font-size: 20rpx;
+  color: #b54708;
+  background: #fff4e5;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  margin-left: 12rpx;
+}
+.loc-candidates { display: flex; flex-wrap: wrap; align-items: center; margin: -4rpx 0 12rpx 132rpx; }
+.loc-candidates-hint { font-size: 22rpx; color: #8a93a5; margin-right: 10rpx; }
+.loc-chip {
+  font-size: 22rpx;
+  color: #3157d5;
+  background: #eef2ff;
+  padding: 10rpx 18rpx;
+  border-radius: 12rpx;
+  margin: 0 12rpx 8rpx 0;
+}
+.loc-chip-hover { background: #dbe4ff; transform: scale(0.96); }
+
 .draft-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; margin-bottom: 12rpx; }
 .engine-tag {
   font-size: 20rpx;

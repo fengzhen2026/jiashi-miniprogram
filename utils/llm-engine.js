@@ -126,7 +126,13 @@ function mergeModel(base, obj, ctx, modelId) {
   if (title) out.title = title;
 
   const location = pick(obj.location, 30);
-  if (location) out.location = location;
+  if (location) {
+    out.location = location;
+    // 模型给出明确地点 → 视为显式抽取，清除规则层的推断标记，
+    // 避免置信度被误扣、needsConfirm 残留「地点为推断」。
+    out.locationInferred = false;
+    out.locationCandidates = [];
+  }
 
   // 负责人必须命中实际成员，否则保留规则层兜底值，防止模型杜撰人名。
   const assignee = normMember(obj.assignee, ctx);
@@ -170,7 +176,8 @@ function mergeModel(base, obj, ctx, modelId) {
 
   const nc = (base.needsConfirm || []).filter(function (x) {
     return x !== '时间' && x !== '负责人' && x !== '解析把握较低，请核对' &&
-      x.indexOf('时间已过') !== 0 && x.indexOf('识别到') !== 0 && x.indexOf('时间表达无法确定') !== 0;
+      x.indexOf('时间已过') !== 0 && x.indexOf('识别到') !== 0 && x.indexOf('时间表达无法确定') !== 0 &&
+      x.indexOf('地点') !== 0; // 地点类标记由统一推断出口重新生成，不沿用规则层旧值
   });
   if (!out.dueAt) nc.push('时间');
   else if (out.expired) nc.push('时间已过，确认为今天？');
@@ -254,6 +261,7 @@ async function refine(draft, ctx, options) {
       '“下个月十号”输出 {"kind":"month_day","day":10,"monthOffset":1}；',
       '“月底前”输出 {"kind":"month_end","monthOffset":0}；“三个月后”输出 {"kind":"offset_months","months":3}。',
       'title 精简为可执行事项，去掉时间、地点和指派前缀。',
+      'location 必须且只能填写原话中明确出现的地点；原话没有地点就填空字符串，不要根据常识推测学校、医院等场所。',
       'assignee 必须原样取自给定成员名单，名单里没有就填空字符串。',
       'visibility 只能是 only_me / core_family / family；viewType 只能是 todo / wait_other / follow_up。',
       'repeat 只能是 每天 / 每周X / 每月 / 每季度 或空字符串；negated 为布尔值。',

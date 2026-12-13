@@ -57,6 +57,8 @@ function baseDraft(text) {
     viewType: 'todo', repeat: '', dueAt: 0, dueText: '', expired: false,
     needsConfirm: [], isTrip: false, rawText: text,
     negated: false, negationWord: '', altTimes: [], confidence: 0,
+    // 地点推断：显式抽取写入 location；推断结果写独立字段，绝不进 confidence。
+    locationInferred: false, locationCandidates: [],
   };
 }
 
@@ -198,7 +200,9 @@ function matchVagueTime(text) {
 function scoreConfidence(draft) {
   let s = 0;
   if (draft.dueAt) s += CONF_WEIGHT.dueAt;
-  if (draft.location) s += CONF_WEIGHT.location;
+  // 推断地点不计入置信度：否则「接孩子放学」从 0.6 虚高到 0.8，
+  // 会让 shouldRefine(<0.8) 不再触发 LLM 纠错，并掩盖低置信核对提示。
+  if (draft.location && !draft.locationInferred) s += CONF_WEIGHT.location;
   if (draft.assignee) s += CONF_WEIGHT.assignee;
   if (draft.title && draft.title.replace(/\s/g, '').length >= 2) s += CONF_WEIGHT.title;
   return Math.round(s * 100) / 100;
@@ -699,6 +703,130 @@ function detectHandover(text, assignee, members, me) {
 
 function pad(v) { return v < 10 ? '0' + v : String(v); }
 
+// ---- 地点语义推断（统一出口，供采集页在规则/LLM 两条链路之后调用）----
+// 约束：①行程短路；②显式地点优先；③推断只写独立字段与 needsConfirm，不改 confidence；
+//      ④候选上限 2；⑤学校类推断把 visibility 从 family 降为 core_family。
+function hitAny(text, words) {
+  for (let i = 0; i < words.length; i++) {
+    if (text.indexOf(words[i]) !== -1) return true;
+  }
+  return false;
+}
+
+function isSchoolPlace(name) {
+  const n = String(name || '');
+  for (let i = 0; i < RULES.SCHOOL_PLACE.length; i++) {
+    if (n.indexOf(RULES.SCHOOL_PLACE[i]) !== -1) return true;
+  }
+  return false;
+}
+
+/**
+ * 地点语义推断：从家庭地点库为「原话未写地点」或「只写泛称地点」的草稿补全。
+ * @param {object} draft 草稿（会被原地补充 location/locationInferred/locationCandidates/needsConfirm）
+ * @param {object} ctx   { places?:[{name,detail}], members?:[{name,location?}], tasks?:[{location}] }
+ * @returns {object} 同一个 draft 引用；任何异常都原样返回，绝不抛错。
+ */
+function inferLocation(draft, ctx) {
+  if (!draft || draft.isTrip) return draft;
+  const text = String(draft.rawText || '');
+  if (!text) return draft;
+  if (!draft.needsConfirm) draft.needsConfirm = [];
+  // 幂等：先清旧地点标记，统一出口（规则/LLM 两条链路）每轮都重建，避免 LLM merge 后标记丢失。
+  draft.needsConfirm = draft.needsConfirm.filter(function (x) { return x.indexOf('地点') !== 0; });
+
+  const c = ctx || {};
+  const places = Array.isArray(c.places) ? c.places : [];
+  const members = Array.isArray(c.members) ? c.members : [];
+  const tasks = Array.isArray(c.tasks) ? c.tasks : [];
+  if (!places.length && !members.length && !tasks.length) return draft;
+
+  const existing = String(draft.location || '');
+  // 已有明确地点：保留。若它来自推断则补回标记（LLM refine 二次经过本出口时标记被清过）。
+  if (existing && RULES.GENERIC_PLACE.indexOf(existing) === -1) {
+    if (draft.locationInferred) draft.needsConfirm.push('地点为推断：' + existing);
+    if (isSchoolPlace(existing) && draft.visibility === 'family') draft.visibility = 'core_family';
+    return draft;
+  }
+
+  // 命中动作语义规则（接/送/体检/取件…），取第一条。
+  let rule = null;
+  for (let i = 0; i < RULES.ACTION_PLACE_MAP.length; i++) {
+    if (hitAny(text, RULES.ACTION_PLACE_MAP[i].words)) { rule = RULES.ACTION_PLACE_MAP[i]; break; }
+  }
+  if (!rule) return draft;
+
+  // 原文提到的人名（用于把「朵朵学校」从多个学校里挑出来）；「孩子」是泛称，不锁定。
+  const persons = [];
+  members.forEach(function (m) {
+    if (m && m.name && text.indexOf(m.name) !== -1) persons.push(m.name);
+  });
+
+  // 候选池：记忆地点 + 成员关联地点 + 历史事务地点。
+  const pool = [];
+  places.forEach(function (p) {
+    if (p && p.name) pool.push({ name: String(p.name), detail: String(p.detail || ''), person: '' });
+  });
+  members.forEach(function (m) {
+    if (!m) return;
+    const loc = m.location || m.place || '';
+    if (loc) pool.push({ name: String(loc), detail: (m.name || '') + '关联地点', person: String(m.name || '') });
+  });
+  tasks.forEach(function (t) {
+    if (t && t.location) pool.push({ name: String(t.location), detail: '历史事务地点', person: '' });
+  });
+
+  // 按 placeTag / kinds 后缀过滤候选。
+  let matched = pool.filter(function (p) {
+    const hay = p.name + ' ' + p.detail;
+    if (hay.indexOf(rule.placeTag) !== -1) return true;
+    for (let k = 0; k < rule.kinds.length; k++) {
+      if (p.name.indexOf(rule.kinds[k]) !== -1 || p.detail.indexOf(rule.kinds[k]) !== -1) return true;
+    }
+    return false;
+  });
+
+  // 去重（按地点名）。
+  const seen = {};
+  matched = matched.filter(function (p) {
+    if (seen[p.name]) return false;
+    seen[p.name] = 1;
+    return true;
+  });
+  if (!matched.length) return draft;
+
+  // 指定人名时，优先带该人标签的候选。
+  if (persons.length) {
+    const byPerson = matched.filter(function (p) {
+      for (let i = 0; i < persons.length; i++) {
+        if ((p.detail || '').indexOf(persons[i]) !== -1 || p.person === persons[i]) return true;
+      }
+      return false;
+    });
+    if (byPerson.length) matched = byPerson;
+  }
+
+  matched = matched.slice(0, 2);
+  draft.locationInferred = true;
+  if (matched.length === 1) {
+    draft.location = matched[0].name;
+    draft.locationCandidates = [];
+    draft.needsConfirm.push('地点为推断：' + matched[0].name);
+  } else {
+    // 多候选：location 保持原值（空或泛称），由 UI 呈现候选 chip 让用户选。
+    draft.locationCandidates = matched.map(function (p) {
+      return { name: p.name, detail: p.detail };
+    });
+    draft.needsConfirm.push('地点有多个候选，请选择');
+  }
+
+  // 学校类推断：从 family 降为 core_family（儿童信息保护）。
+  if (isSchoolPlace(matched[0].name) && draft.visibility === 'family') {
+    draft.visibility = 'core_family';
+  }
+  return draft;
+}
+
 module.exports = {
   parseText,
   parseTime,
@@ -708,4 +836,5 @@ module.exports = {
   detectNegation,
   matchVagueTime,
   scoreConfidence,
+  inferLocation,
 };
