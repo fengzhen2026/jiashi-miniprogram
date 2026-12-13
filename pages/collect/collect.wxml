@@ -21,21 +21,23 @@
     <view class="examples">
       <text class="example" wx:for="{{examples}}" wx:key="*this" hover-class="example-hover" hover-stay-time="80" bindtap="useExample" data-text="{{item}}">{{item}}</text>
     </view>
-    <button class="primary-button parse-btn" bindtap="parse" disabled="{{parsing}}">{{parsing ? '正在解析…' : '让家序整理'}}</button>
+    <button class="primary-button parse-btn" bindtap="parse" disabled="{{parsing}}">{{parsing ? '整理中…' : '帮我整理'}}</button>
   </view>
 
   <!-- 草稿确认 -->
   <view wx:if="{{draft}}" class="card draft-card">
     <view class="draft-head">
-      <text class="card-title">AI 草稿</text>
+      <text class="card-title">待确认草稿</text>
       <text wx:if="{{draft.isTrip}}" class="tag tag-green">已识别行程</text>
-      <text class="engine-tag {{draft.engine === 'llm' ? 'engine-llm' : ''}}">{{engineLabel || '本地规则'}}</text>
-      <view class="ai-refine-btn {{demoMode ? 'refine-static' : ''}} {{aiBusy || parsing ? 'refine-busy' : ''}}" hover-class="{{demoMode || aiBusy || parsing ? 'none' : 'ai-refine-btn-hover'}}" bindtap="refineWithLLM">{{demoMode ? '仅本地规则' : (aiBusy ? '整理中…' : 'AI 重新整理')}}</view>
+      <text wx:if="{{!demoMode}}" class="engine-tag {{draft.engine === 'llm' ? 'engine-llm' : ''}}">{{engineLabel || '快速整理'}}</text>
+      <view class="ai-refine-btn {{demoMode ? 'refine-static' : ''}} {{aiBusy || parsing ? 'refine-busy' : ''}}" hover-class="{{demoMode || aiBusy || parsing ? 'none' : 'ai-refine-btn-hover'}}" bindtap="refineWithLLM"><text>{{demoMode ? '仅本地·不上传' : (aiBusy ? '整理中…' : '让 AI 再优化')}}</text></view>
     </view>
 
     <view wx:if="{{draft.negated}}" class="negation-tip">
       这句话可能表示「{{draft.negationWord}}」，并不需要再次执行。请核对：若只是留痕可继续创建，若无需执行请取消。
     </view>
+
+    <view wx:if="{{draft.degradeTip}}" class="degrade-tip">{{draft.degradeTip}}</view>
 
     <view wx:if="{{similarHint}}" class="similar-strip" bindtap="viewSimilar">
       <view class="similar-icon">!</view>

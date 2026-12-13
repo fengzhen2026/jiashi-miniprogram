@@ -103,7 +103,7 @@ Page({
     this._inputVersion = (this._inputVersion || 0) + 1;
     const text = e.currentTarget.dataset.text || '';
     this.setData({ rawText: text }, function () {
-      wx.showToast({ title: '已填入，点「让家序整理」即可', icon: 'none', duration: 1500 });
+      wx.showToast({ title: '已填入，点「帮我整理」即可', icon: 'none', duration: 1500 });
     });
   },
 
@@ -184,10 +184,14 @@ Page({
     const disp = due.toDueDisplay(d.dueAt, Date.now(), d.state, d.hasClock);
     d.dueDisplay = disp.combo ? (disp.combo + ' ' + disp.date) : disp.date;
     const engine = d.engine || 'rules';
-    const label = engine === 'llm' ? 'AI 已整理'
-      : engine === 'throttled' ? '本地结果'
-      : engine === 'rules-fallback' ? '本地结果' : '本地规则';
+    const label = engine === 'llm' ? 'AI 优化过' : '快速整理';
     d.engineLabel = label;
+    // 降级提示：AI 失败/限流时用模型给出的友好原因显式告知，不再静默用本地结果。
+    const failReason = (engine === 'rules-fallback' || engine === 'throttled')
+      ? String(d.engineError || '').trim() : '';
+    d.degradeTip = failReason
+      ? 'AI 整理未成功（' + failReason + '），已用本地结果。核对无误可直接创建，或点「让 AI 再优化」重试。'
+      : '';
     self.setData({
       parsing: false, aiBusy: false, engineLabel: label, draft: d,
       visibilityIndex: visIdx < 0 ? 1 : visIdx,
@@ -202,7 +206,7 @@ Page({
     const base = Object.assign({}, draft, { rawText: this.data.rawText || draft.rawText });
     if (!base.rawText) return;
     this._aiRequestVersion = version;
-    this.setData({ aiBusy: true, engineLabel: 'AI 核对中…' });
+    this.setData({ aiBusy: true, engineLabel: '优化中…' });
     const ctx = Object.assign({}, this.aiCtx || {}, { rawText: base.rawText, now: new Date() });
     const refined = await llmEngine.refine(base, ctx, options || {});
     // 等待期间用户清空、重新输入或取消草稿，则丢弃这次模型结果。

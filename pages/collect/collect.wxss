@@ -88,14 +88,12 @@
    size=mini 默认内边距三类样式错位；用 view+居中排版保证与同行标签等高对齐。 */
 .ai-refine-btn {
   margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   box-sizing: border-box;
   padding: 0 18rpx;
-  min-height: 48rpx;
+  height: 48rpx;
   font-size: 22rpx;
-  line-height: 1.2;
+  line-height: 46rpx;
   color: #3157d5;
   background: #eef2ff;
   border: 1rpx solid #dbe2f0;
@@ -130,6 +128,16 @@
   border-radius: 12rpx;
   color: #9a5b00;
   font-size: 26rpx;
+  line-height: 1.6;
+}
+.degrade-tip {
+  margin: 16rpx 0;
+  padding: 18rpx 20rpx;
+  background: #eef2ff;
+  border: 1rpx solid #dbe2f0;
+  border-radius: 12rpx;
+  color: #3157d5;
+  font-size: 25rpx;
   line-height: 1.6;
 }
 .confirm-tip {
