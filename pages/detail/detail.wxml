@@ -120,7 +120,7 @@
   >
     <view class="rc-dialog" catchtouchmove="noop">
       <text class="rc-title">完成事务</text>
-      <text class="rc-sub">写一句回执让家人知道结果，不填记为「已完成」</text>
+      <text class="rc-sub">{{receiptHint || '写一句回执让家人知道结果，不填记为「已完成」'}}</text>
       <view class="rc-input-wrap">
         <input
           class="rc-input"

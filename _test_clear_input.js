@@ -312,7 +312,40 @@ require(path.join(appDir, 'pages', 'detail', 'detail.js'));
   detail.complete();
   ok(detail.data.receiptSuggestLabel === '常用回执',
     'DONE-18 空任务兜底标签为「常用回执」', detail.data.receiptSuggestLabel);
+  ok(detail.data.receiptText === '' &&
+    detail.data.receiptHint.indexOf('已按这件事预填') === -1,
+  'DONE-19 未命中不预填兜底词，提示保持通用', detail.data.receiptText);
   detail.cancelComplete();
+
+  // 自动预填：命中任务词时，输入框直接躺第一专项词，且提示明确告知是预填。
+  detail.data.task = { title: '今天取快递', note: '菜鸟驿站', rawText: '' };
+  detail.complete();
+  ok(detail.data.receiptText === '已取回',
+    'DONE-20 命中任务词时预填第一专项词', detail.data.receiptText);
+  ok(detail.data.receiptHint.indexOf('已按这件事预填') !== -1,
+    'DONE-21 预填时提示文案标明「已按这件事预填」', detail.data.receiptHint);
+
+  // 预填后可覆盖：点 chip 与手动输入都切回通用提示，避免「已预填」提示残留。
+  detail.pickReceipt({ currentTarget: { dataset: { text: '已领到' } } });
+  ok(detail.data.receiptText === '已领到' &&
+    detail.data.receiptHint.indexOf('已按这件事预填') === -1,
+  'DONE-22 点 chip 覆盖预填值并切回通用提示', detail.data.receiptText);
+  detail.complete_check = null;
+  detail.cancelComplete();
+
+  detail.data.task = { title: '缴水电费', note: '', rawText: '' };
+  detail.complete();
+  detail.onReceiptInput({ detail: { value: '已线下缴' } });
+  ok(detail.data.receiptHint.indexOf('已按这件事预填') === -1,
+    'DONE-23 手动编辑预填值后切回通用提示', detail.data.receiptHint);
+  const beforePreset = receipts.length;
+  detail.confirmComplete();
+  ok(receipts[receipts.length - 1] === '已线下缴' && receipts.length === beforePreset + 1,
+    'DONE-24 预填值编辑后按最终值落库', receipts[receipts.length - 1]);
+
+  // wxml 绑定：副标题走 receiptHint，否则动态提示无法生效。
+  ok(detailWxml.indexOf('{{receiptHint') !== -1,
+    'DONE-25 弹层副标题绑定 receiptHint 动态提示');
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

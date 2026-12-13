@@ -87,6 +87,8 @@ Page({
     // 完成事务回执弹层：自定义弹窗替代原生 showModal，支持推荐 chip、浅色 placeholder、一键清空。
     // keyboardHeight 用于键盘弹起时把弹层推到键盘上方，避免「确定完成」按钮被遮挡。
     completeVisible: false, receiptText: '', receiptSuggestions: [], receiptSuggestLabel: '推荐', keyboardHeight: 0,
+    // 回执提示文案：命中词表时提示「已按这件事预填」，用户一编辑就切回通用提示。
+    receiptHint: '写一句回执让家人知道结果，不填记为「已完成」',
     // 页面栈仅一层时（扫码/分享直达），系统导航栏没有返回箭头，
     // 必须先渲染一个显式出口，否则用户无法离开详情页。
     needHomeEntry: false,
@@ -367,19 +369,26 @@ Page({
   complete() {
     if (this._busy || this.data.completeVisible) return;
     const task = this.data.task;
+    const suggestions = buildReceiptSuggestions(task);
+    // 命中任务词才预填第一专项词；未命中留空，不替用户猜兜底词。
+    // 预填是「建议」而非代决定：提示文案明确告知，用户可直接改或点 chip 覆盖。
+    const matched = hasReceiptMatch(task);
     this.setData({
       completeVisible: true,
-      receiptText: '',
-      receiptSuggestions: buildReceiptSuggestions(task),
+      receiptText: matched ? (suggestions[0] || '') : '',
+      receiptHint: matched
+        ? '已按这件事预填一句回执，可直接修改'
+        : '写一句回执让家人知道结果，不填记为「已完成」',
+      receiptSuggestions: suggestions,
       // 命中任务词才称「按这件事推荐」，否则是通用兜底，避免误导。
-      receiptSuggestLabel: hasReceiptMatch(task) ? '按这件事推荐' : '常用回执',
+      receiptSuggestLabel: matched ? '按这件事推荐' : '常用回执',
       keyboardHeight: 0,
     });
   },
 
   // 关闭弹层，清空回执与推荐态、键盘偏移。取消与确认共用，保证下次打开是干净的。
   closeComplete() {
-    this.setData({ completeVisible: false, receiptText: '', receiptSuggestions: [], receiptSuggestLabel: '推荐', keyboardHeight: 0 });
+    this.setData({ completeVisible: false, receiptText: '', receiptSuggestions: [], receiptSuggestLabel: '推荐', receiptHint: '写一句回执让家人知道结果，不填记为「已完成」', keyboardHeight: 0 });
   },
 
   // 键盘高度变化：input 关闭了 adjust-position，需手动把弹层上移键盘高度。
@@ -396,19 +405,19 @@ Page({
   noop() {},
 
   onReceiptInput(e) {
-    this.setData({ receiptText: (e.detail && e.detail.value) || '' });
+    this.setData({ receiptText: (e.detail && e.detail.value) || '', receiptHint: '写一句回执让家人知道结果，不填记为「已完成」' });
   },
 
   // chip 是填入而非直接提交：填入后仍可手动修改，不做互斥选中态，降低状态复杂度。
   pickReceipt(e) {
     const text = e.currentTarget.dataset.text;
     if (!text) return;
-    this.setData({ receiptText: text });
+    this.setData({ receiptText: text, receiptHint: '写一句回执让家人知道结果，不填记为「已完成」' });
   },
 
   clearReceipt() {
     if (!this.data.receiptText) return;
-    this.setData({ receiptText: '' });
+    this.setData({ receiptText: '', receiptHint: '写一句回执让家人知道结果，不填记为「已完成」' });
   },
 
   // 确认完成：先加锁并关闭弹层，再走原有的落库/日志/周期排期逻辑。
