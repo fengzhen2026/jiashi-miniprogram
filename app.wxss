@@ -118,9 +118,9 @@ view, text { box-sizing: border-box; }
 .date-chip {
   margin-left: 16rpx;
   /* 用固定 rpx 而非百分比：百分比在 picker 的 shrink-to-fit 宽度内解析不可靠，
-     会导致 text-overflow 失效。500rpx 可容纳「12月14日 周一 · 🌧️ 中雨 12° · 带伞」；
-     屏幕更窄时由 flex-shrink 收窄并尾部省略，日期始终完整。 */
-  max-width: 500rpx;
+     会导致 text-overflow 失效。520rpx 可容纳「12月14日 周一 · 🌧️ 中到大雨 22° · ☔ 带伞」；
+     符号占位比纯文字多约 32rpx。屏幕更窄时由 flex-shrink 收窄并尾部省略，日期始终完整。 */
+  max-width: 520rpx;
   padding: var(--sp-1) 18rpx;
   background: var(--brand-subtle);
   border: 1rpx solid var(--brand-line);
@@ -138,20 +138,12 @@ view, text { box-sizing: border-box; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 行动提示（带伞/防滑/戴口罩/少出门）：做成白底徽标给「形态」而不加第二个图标。
-   只借品牌色与描边，仍是单图标胶囊，深色主题随 token 自动跟随。
-   竖向内边距压到 2rpx，避免把 22rpx 的胶囊撑高。 */
+/* 行动提示（带伞/防滑/戴口罩/少出门）：符号 + 文字，符号不单独出现。
+   符号由 weather.js 的 TIP_ICON 统一映射；这里只管颜色与间距，
+   不加底色与描边——整行保持一个「天气图标」的层级，避免两个图标打架。 */
 .date-chip-tip {
-  display: inline-block;
-  margin-left: 12rpx;
-  padding: 2rpx 12rpx;
-  background: var(--bg-elevated);
-  border: 1rpx solid var(--brand-line);
-  border-radius: var(--r-label);
   color: var(--brand);
   font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
 }
 /* 未设置城市：灰底，文案为「… · 设置城市」，作为可点击入口而非报错 */
 .date-chip-empty {

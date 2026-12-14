@@ -159,14 +159,24 @@ function tipOf(text, code) {
   return '';
 }
 
-// 文案 + 图标 + 提示：「12月10日 周四 · 🌧️ 小雨 12° · 带伞」
+// 提示配图：只在提示文字前加一个符号，不单独出现，避免被读成「天气状态」而非「行动建议」。
+// 防滑/少出门没有贴切的单色符号，退到通用警示与房屋，语义略有折扣但不误导。
+const TIP_ICON = {
+  '带伞': '☔',
+  '防滑': '⚠️',
+  '戴口罩': '😷',
+  '少出门': '🏠',
+};
+
+// 文案 + 图标 + 提示：「12月10日 周四 · 🌧️ 小雨 12° · ☔ 带伞」
 // 图标前置、提示后置；两者都是装饰信息，映射不到就省略，绝不影响基础文案。
 function composeWeatherText(text, code) {
   const base = String(text || '').trim();
   if (!base) return '';
   const icon = iconOf(code) || iconFromText(base);
   const tip = tipOf(base, code);
-  return (icon ? icon + ' ' : '') + base + (tip ? ' · ' + tip : '');
+  const tipText = tip ? ((TIP_ICON[tip] || '') ? TIP_ICON[tip] + ' ' + tip : tip) : '';
+  return (icon ? icon + ' ' : '') + base + (tipText ? ' · ' + tipText : '');
 }
 
 // 和风天气：{ code:'200', now:{ temp, text, icon } }
@@ -241,6 +251,7 @@ module.exports = {
   iconOf,
   iconFromText,
   tipOf,
+  TIP_ICON,
   composeWeatherText,
   splitWeather,
 };
