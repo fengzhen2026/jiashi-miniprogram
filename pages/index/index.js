@@ -1,5 +1,6 @@
 const store = require('../../utils/store');
 const due = require('../../utils/due');
+const calendar = require('../../utils/calendar');
 const solar = require('../../utils/solar');
 const lunar = require('../../utils/lunar');
 const weather = require('../../utils/weather');
@@ -14,6 +15,11 @@ const VIEW_META = {
   follow_up: { label: '需跟进', cls: 'tag-purple' },
   done: { label: '已完成', cls: 'tag-green' },
 };
+
+// 日历圆点颜色：沿用四态色，与首页图例一致，不新增颜色体系。
+const DOT_COLOR = { todo: '#3157d5', wait_other: '#9a6700', follow_up: '#6941c6', done: '#137a54' };
+const CAL_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+// 重复里「每学期」不投影（学期起止不固定，近似会算错），只在原始日期显示一次。
 
 // 空态可点话术：只带入录入框，不落库、不含任何演示人设。
 const STARTERS = [
@@ -45,11 +51,25 @@ Page({
     exitMineCount: 0,
     showGuide: false,
     starters: STARTERS,
+    // ---- 日历模式（P1-a 月视图只读）----
+    viewMode: 'today',        // today | calendar
+    calWeekdays: CAL_WEEKDAYS,
+    calTitle: '',             // '2026年12月'
+    calCells: [],             // 网格单元：{ empty, day, isToday, dots:[color], timeText, lunarText, moreCount }
+    calYear: 0,
+    calMonth: 0,              // 1-12
+    calHasAny: false,         // 当月是否有任何事务，用于空提示
+    daySheetOpen: false,      // 某天清单弹层
+    daySheetTitle: '',        // '12月13日 · 周日'
+    daySheetList: [],         // [{id,title,assignee,avatarColor,avatarInitial,avatarUrl,timeText,viewLabel,viewClass,repeatTag}]
   },
 
   onLoad() {
     // 头像加载失败记录按页实例保存，onShow 重拉数据时仍保留，避免过期签名 URL 反复裂图。
     this._failedAvatars = {};
+    // 日历初始定位到当月。
+    const now = new Date();
+    this.setData({ calYear: now.getFullYear(), calMonth: now.getMonth() + 1 });
     this.refreshChrome();
     this.loadCity();
     this.loadWeather();
@@ -178,6 +198,9 @@ Page({
       }
       const tasks = result.data || [];
       const self = this;
+      // 暂存全量任务与成员，供月视图构建与当天清单复用（避免再查库）。
+      self._allTasks = tasks;
+      self._members = members;
       let todo = 0, wait = 0, follow = 0, done = 0, unclosed = 0;
       const nowTs = Date.now();
       const recent = store.sortByDue(tasks).slice(0, 5).map(function (t) {
@@ -224,6 +247,8 @@ Page({
         // 首页「进行中」= todo + wait_other + follow_up，与清单页 scope=unclosed 同口径。
         unclosedTaskCount: todo + wait + follow,
       });
+      // 若当前处于日历模式，数据刷新后同步重建当月网格。
+      if (self.data.viewMode === 'calendar') self.buildCalendar(self.data.calYear, self.data.calMonth);
     });
   },
 
@@ -231,6 +256,188 @@ Page({
   useStarter(e) {
     const text = e.currentTarget.dataset.text || '';
     wx.navigateTo({ url: '/pages/collect/collect?text=' + encodeURIComponent(text) });
+  },
+
+  // ================= 日历模式（P1-a 月视图只读） =================
+  // 切换 今日 / 日历：不改数据层，仅切换呈现。
+  switchView(e) {
+    const mode = (e.currentTarget.dataset.mode === 'calendar') ? 'calendar' : 'today';
+    if (mode === this.data.viewMode) return;
+    if (mode === 'calendar') {
+      // 首次进入按当前 calYear/calMonth 构建；数据可能尚未就绪，buildCalendar 内部会兜底。
+      this.buildCalendar(this.data.calYear, this.data.calMonth);
+      this.setData({ viewMode: 'calendar' });
+    } else {
+      this.setData({ viewMode: 'today', daySheetOpen: false });
+    }
+  },
+
+  // 计算某年某月，某事务命中哪些「日」（1..N）。
+  // 规则：有 repeat 走 calendar.expandRepeat 投影；无 repeat 仅在 dueAt 当天出现。
+  // 每学期：expandRepeat 返回空（不投影），保留原始 dueAt 当天一次。
+  _taskDaysInMonth(t, year, month) {
+    if (!t.dueAt) return [];
+    const dueDate = new Date(t.dueAt);
+    if (isNaN(dueDate.getTime())) return [];
+    const repeat = String(t.repeat || '');
+    if (repeat) {
+      const days = calendar.expandRepeat(t.dueAt, repeat, year, month);
+      // 无投影（如每学期）时，仍保留原始日期当月那次。
+      if (days.length === 0) {
+        if (dueDate.getFullYear() === year && dueDate.getMonth() + 1 === month) return [dueDate.getDate()];
+        return [];
+      }
+      return days;
+    }
+    if (dueDate.getFullYear() === year && dueDate.getMonth() + 1 === month) return [dueDate.getDate()];
+    return [];
+  },
+
+  // 构建月视图网格。
+  buildCalendar(year, month) {
+    if (!year || !month) return;
+    const tasks = this._allTasks || [];
+    const members = this._members || [];
+    const now = new Date();
+    const isCurMonth = (now.getFullYear() === year && now.getMonth() + 1 === month);
+    const todayD = now.getDate();
+
+    // 按日聚合：day -> { dots:[color], timeText, items:[taskView] }
+    const buckets = {};
+    let hasAny = false;
+    for (let i = 0; i < tasks.length; i++) {
+      const t = tasks[i];
+      const days = this._taskDaysInMonth(t, year, month);
+      if (!days.length) continue;
+      const meta = VIEW_META[t.viewType] || VIEW_META.todo;
+      const color = DOT_COLOR[t.viewType] || DOT_COLOR.todo;
+      const dueText = store.dueTextOf(t);
+      const hasClock = due.probeHasClock(dueText);
+      const timeText = hasClock ? due.toTimeStr(t.dueAt) : '';
+      const av = taskAvatar.of(members, t, this._failedAvatars);
+      const view = {
+        id: t.id, title: t.title, assignee: t.assignee || '未指定',
+        avatarUrl: av ? av.avatarUrl : '', avatarColor: av ? av.color : '',
+        avatarInitial: av ? av.initial : '', avatarKey: av ? av.key : '',
+        viewLabel: meta.label, viewClass: meta.cls,
+        timeText: timeText, location: t.location || '',
+        repeatTag: t.repeat || '', hasClock: hasClock,
+      };
+      for (let k = 0; k < days.length; k++) {
+        const day = days[k];
+        if (!buckets[day]) buckets[day] = { dots: [], timeText: '', items: [] };
+        buckets[day].items.push(view);
+        buckets[day].dots.push(color);
+        // 保留当天最早的具体时刻
+        if (timeText && (!buckets[day].timeText || timeText < buckets[day].timeText)) {
+          buckets[day].timeText = timeText;
+        }
+        hasAny = true;
+      }
+    }
+
+    const meta = calendar.monthGridMeta(year, month);
+    const cells = [];
+    for (let i = 0; i < meta.leading; i++) cells.push({ empty: true, key: 'e' + i });
+    for (let d = 1; d <= meta.total; d++) {
+      const b = buckets[d];
+      // 圆点按状态色去重：同一天同类事务只显示一个点（视觉干净，避免同色重复）。
+      const dots = b ? b.dots.filter(function (c, i, arr) { return arr.indexOf(c) === i; }) : [];
+      const isToday = isCurMonth && d === todayD;
+      let lunarText = '';
+      try {
+        const ts = new Date(year, month - 1, d).getTime();
+        lunarText = solar.termOfDay(ts) || lunar.dayLabel(year, month, d, false) || '';
+      } catch (err) { lunarText = ''; }
+      cells.push({
+        key: 'd' + d, empty: false, day: d, isToday: isToday,
+        dots: dots, moreCount: 0,
+        timeText: b ? b.timeText : '', lunarText: lunarText,
+        count: b ? b.items.length : 0,
+      });
+    }
+
+    this._dayBuckets = buckets;
+    this.setData({
+      calYear: year, calMonth: month,
+      calTitle: year + '年' + month + '月',
+      calCells: cells, calHasAny: hasAny,
+    });
+  },
+
+  prevMonthCal() {
+    let y = this.data.calYear, m = this.data.calMonth - 1;
+    if (m < 1) { m = 12; y -= 1; }
+    this.buildCalendar(y, m);
+  },
+
+  nextMonthCal() {
+    let y = this.data.calYear, m = this.data.calMonth + 1;
+    if (m > 12) { m = 1; y += 1; }
+    this.buildCalendar(y, m);
+  },
+
+  goTodayCal() {
+    const now = new Date();
+    this.buildCalendar(now.getFullYear(), now.getMonth() + 1);
+  },
+
+  // 横滑切月：只认横向主导且位移足够的手势（与预览一致：>50px 且 |dx| > |dy|*1.2）。
+  // 起点存实例字段而非 data，避免每次触摸都 setData；多点触控直接忽略。
+  onCalTouchStart(e) {
+    const ts = e.touches || [];
+    const t = ts[0];
+    if (!t || ts.length > 1) { this._calTouchStart = null; return; }
+    this._calTouchStart = { x: t.clientX, y: t.clientY, t: Date.now() };
+    // 每次新触摸都重置抑制位：上一次横滑若没有伴随 tap，也不会吞掉这次的点格子。
+    this._calSwiped = false;
+  },
+
+  onCalTouchEnd(e) {
+    const s = this._calTouchStart;
+    this._calTouchStart = null;
+    if (!s) return;
+    const ct = e.changedTouches || [];
+    const t = ct[0];
+    if (!t) return;
+    const dx = t.clientX - s.x, dy = t.clientY - s.y;
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    // 方向必须横向主导，否则纵向滚动会被误判成切月。
+    if (adx <= ady * 1.2) return;
+    // 位移达标直接切；「短距离但够快」的轻扫也切（>20px 且速度 >0.4px/ms）。
+    const elapsed = Date.now() - (s.t || 0);
+    const speed = adx / Math.max(elapsed, 1);
+    if (adx <= 50 && !(adx > 20 && speed > 0.4)) return;
+    // 横滑后可能紧跟一次 tap，置位让 openDaySheet 跳过，避免滑完误弹当天清单。
+    this._calSwiped = true;
+    if (dx < 0) this.nextMonthCal();
+    else this.prevMonthCal();
+  },
+
+  // 点某天：弹出当天事务清单。空天只轻提示，不弹空 sheet。
+  openDaySheet(e) {
+    if (this._calSwiped) { this._calSwiped = false; return; }
+    const d = Number(e.currentTarget.dataset.day);
+    if (!d) return;
+    const b = this._dayBuckets && this._dayBuckets[d];
+    if (!b || !b.items.length) {
+      wx.showToast({ title: '这天没有安排', icon: 'none' });
+      return;
+    }
+    const ts = new Date(this.data.calYear, this.data.calMonth - 1, d).getTime();
+    const title = due.toDateLabel(ts) + ' · ' + due.toWeekLabel(ts);
+    this.setData({ daySheetOpen: true, daySheetTitle: title, daySheetList: b.items });
+  },
+
+  closeDaySheet() {
+    this.setData({ daySheetOpen: false });
+  },
+
+  // 从当天清单点条目 -> 详情（先关 sheet 再跳转，避免返回时残留）。
+  goDayDetail(e) {
+    const id = e.currentTarget.dataset.id;
+    this.setData({ daySheetOpen: false });
+    if (id) wx.navigateTo({ url: '/pages/detail/detail?id=' + id });
   },
 
   // 退出演示：先统计「用户自建」条数，再弹自绘确认层。

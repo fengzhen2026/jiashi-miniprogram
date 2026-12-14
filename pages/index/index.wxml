@@ -19,6 +19,13 @@
     <text class="hero-sub">说过的事有人接，重要的人记得住，过去的找得回。</text>
   </view>
 
+  <!-- 视图分段：今日（时间流）/ 日历（月视图）。只切呈现，不动数据层 -->
+  <view class="view-seg">
+    <view class="view-seg-item {{viewMode === 'today' ? 'on' : ''}}" data-mode="today" bindtap="switchView">今日</view>
+    <view class="view-seg-item {{viewMode === 'calendar' ? 'on' : ''}}" data-mode="calendar" bindtap="switchView">日历</view>
+  </view>
+
+  <block wx:if="{{viewMode === 'today'}}">
   <!-- 一句话收集入口 -->
   <view class="collect-entry" bindtap="goCollect">
     <view class="collect-icon">＋</view>
@@ -126,6 +133,82 @@
       <text class="report-sub">已完成、未闭环、下周风险，一键生成分享卡</text>
     </view>
     <text class="report-arrow">›</text>
+  </view>
+  </block>
+
+  <!-- ================= 日历视图（P1-a 月视图只读） ================= -->
+  <block wx:if="{{viewMode === 'calendar'}}">
+    <view class="cal-card">
+      <view class="cal-head">
+        <view class="cal-nav" hover-class="cal-nav-hover" bindtap="prevMonthCal">‹</view>
+        <text class="cal-title">{{calTitle}}</text>
+        <view class="cal-nav" hover-class="cal-nav-hover" bindtap="nextMonthCal">›</view>
+      </view>
+      <view class="cal-today-row">
+        <text class="cal-today-btn" hover-class="cal-today-hover" bindtap="goTodayCal">回到今天</text>
+      </view>
+
+      <view class="cal-week">
+        <text wx:for="{{calWeekdays}}" wx:key="*this" class="cal-week-cell">{{item}}</text>
+      </view>
+
+      <!-- 横滑切月绑在网格容器上，冒泡覆盖所有格子；阈值判定在 onCalTouchEnd，纵向滚动不拦截 -->
+      <view class="cal-grid" bindtouchstart="onCalTouchStart" bindtouchend="onCalTouchEnd">
+        <block wx:for="{{calCells}}" wx:key="key">
+          <view wx:if="{{item.empty}}" class="cal-cell cal-cell-empty"></view>
+          <view wx:else class="cal-cell {{item.isToday ? 'cal-cell-today' : ''}}" hover-class="{{item.count > 0 ? 'cal-cell-hover' : 'none'}}" data-day="{{item.day}}" bindtap="openDaySheet">
+            <text class="cal-day">{{item.day}}</text>
+            <view class="cal-dots">
+              <view wx:for="{{item.dots}}" wx:for-item="dot" wx:key="*this" class="cal-dot" style="background:{{dot}}"></view>
+              <text wx:if="{{item.moreCount > 0}}" class="cal-more">+{{item.moreCount}}</text>
+            </view>
+            <text wx:if="{{item.timeText}}" class="cal-time">{{item.timeText}}</text>
+            <!-- 农历与时刻同占格底一行，格子仅 46pt 宽，同时出现必重叠；事务信息优先，有时刻则让位 -->
+            <text wx:if="{{item.lunarText && !item.timeText}}" class="cal-lunar">{{item.lunarText}}</text>
+          </view>
+        </block>
+      </view>
+
+      <view class="cal-legend">
+        <view class="cal-legend-item"><view class="cal-legend-dot" style="background:#3157d5"></view><text>待我处理</text></view>
+        <view class="cal-legend-item"><view class="cal-legend-dot" style="background:#9a6700"></view><text>等对方</text></view>
+        <view class="cal-legend-item"><view class="cal-legend-dot" style="background:#6941c6"></view><text>需跟进</text></view>
+        <view class="cal-legend-item"><view class="cal-legend-dot" style="background:#137a54"></view><text>已完成</text></view>
+      </view>
+    </view>
+
+    <view wx:if="{{!calHasAny}}" class="cal-empty-tip">这个月还没有安排。用一句话记一件事，就会出现在这里。</view>
+    <view wx:else class="cal-foot-tip">点有圆点的日期，查看当天事务；左右切换月份。</view>
+  </block>
+
+  <!-- 当天事务清单弹层 -->
+  <view wx:if="{{daySheetOpen}}" class="day-mask" catchtap="closeDaySheet">
+    <view class="day-sheet" catchtap="noop">
+      <view class="day-sheet-head">
+        <text class="day-sheet-title">{{daySheetTitle}}</text>
+        <text class="day-sheet-close" catchtap="closeDaySheet">关闭</text>
+      </view>
+      <scroll-view scroll-y class="day-sheet-body">
+        <view wx:for="{{daySheetList}}" wx:key="id" class="day-item" hover-class="day-item-hover" data-id="{{item.id}}" catchtap="goDayDetail">
+          <view class="day-item-avatar" style="background:{{item.avatarColor || '#98a2b3'}}">
+            <image wx:if="{{item.avatarUrl}}" class="day-item-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill"></image>
+            <text wx:else>{{item.avatarInitial}}</text>
+          </view>
+          <view class="day-item-main">
+            <view class="day-item-top">
+              <text class="day-item-title">{{item.title}}</text>
+              <text class="tag {{item.viewClass}} day-item-tag">{{item.viewLabel}}</text>
+            </view>
+            <view class="day-item-meta">
+              <text wx:if="{{item.timeText}}" class="day-item-time">{{item.timeText}}</text>
+              <text class="day-item-who">{{item.assignee}}</text>
+              <text wx:if="{{item.location}}" class="day-item-loc">{{item.location}}</text>
+              <text wx:if="{{item.repeatTag}}" class="day-item-repeat">{{item.repeatTag}}</text>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
   </view>
 
   <!-- 退出演示确认层：自绘弹层，不依赖原生 wx.showModal（真机上存在静默失败） -->
