@@ -48,10 +48,31 @@ eq(w.composeWeatherText('多云 0°'), '⛅ 多云 0°', '无 code 时文字兜�
 eq(w.composeWeatherText('多云 0°', '999'), '⛅ 多云 0°', 'code 不识别时仍用文字兜底');
 eq(w.composeWeatherText('晴 22°', '100'), '☀️ 晴 22°', '晴白天');
 eq(w.composeWeatherText('晴 22°', '150'), '🌙 晴 22°', '晴夜间用月亮');
-eq(w.composeWeatherText('雷阵雨 25°'), '⛈️ 雷阵雨 25°', '公共源雷阵雨');
+eq(w.composeWeatherText('雷阵雨 25°'), '⛈️ 雷阵雨 25° · 带伞', '公共源雷阵雨带伞');
 eq(w.composeWeatherText('晴'), '☀️ 晴', '无温度的文案');
 eq(w.composeWeatherText(''), '', '空文案');
 eq(w.composeWeatherText(null), '', 'null 文案');
+
+console.log('[4] 行动提示：优先级 强对流 > 雨 > 雪 > 雾霾');
+eq(w.tipOf('小雨'), '带伞', '小雨带伞');
+eq(w.tipOf('中到大雨 22°'), '带伞', '中到大雨带伞');
+eq(w.tipOf('雷阵雨'), '带伞', '雷阵雨带伞');
+eq(w.tipOf('雨夹雪'), '带伞', '雨夹雪按降水处理');
+eq(w.tipOf('小雪'), '防滑', '小雪防滑');
+eq(w.tipOf('暴雪 -5°'), '防滑', '暴雪防滑');
+eq(w.tipOf('霾'), '戴口罩', '霾戴口罩');
+eq(w.tipOf('中度雾霾'), '戴口罩', '雾霾戴口罩');
+eq(w.tipOf('扬沙'), '戴口罩', '沙尘戴口罩');
+eq(w.tipOf('台风'), '少出门', '台风少出门');
+eq(w.tipOf('冰雹'), '少出门', '冰雹少出门');
+eq(w.tipOf('晴'), '', '晴天不给多余提示');
+eq(w.tipOf('多云 0°'), '', '多云不给提示');
+eq(w.tipOf(''), '', '空文案无提示');
+eq(w.tipOf(null), '', 'null 无提示');
+eq(w.tipOf('未知天气', '999'), '', '未知 code 无提示');
+eq(w.composeWeatherText('霾 8°'), '🌫️ 霾 8° · 戴口罩', '雾霾完整合成');
+eq(w.composeWeatherText('小雪 0°'), '❄️ 小雪 0° · 防滑', '雪完整合成');
+eq(w.composeWeatherText('晴 25°'), '☀️ 晴 25°', '晴天不追加分隔符');
 
 console.log('\n通过 ' + pass + ' / ' + (pass + fail));
 if (fail) process.exit(1);

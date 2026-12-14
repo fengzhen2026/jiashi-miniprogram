@@ -147,12 +147,26 @@ function iconFromText(text) {
   return '';
 }
 
-// 文案 + 图标：图标前置，与「12月10日 周四 · ⛅ 多云 0°」的最终显示一致。
+// 行动提示：只在有明确行动价值时给 2–3 字，避免撑爆胶囊。
+// 优先级 强对流 > 雨 > 雪 > 雾霾：同一时刻只出一条，雨夹雪按「带伞」处理。
+function tipOf(text, code) {
+  const t = String(text || '');
+  const c = parseInt(code, 10);
+  if (/台风|飓风|冰雹/.test(t) || c === 304 || (c >= 600 && c <= 699)) return '少出门';
+  if (/雨|雷/.test(t) || (c >= 300 && c <= 399)) return '带伞';
+  if (/雪|冻雨/.test(t) || (c >= 400 && c <= 499)) return '防滑';
+  if (/雾|霾|沙尘|浮尘|扬沙/.test(t) || (c >= 500 && c <= 599)) return '戴口罩';
+  return '';
+}
+
+// 文案 + 图标 + 提示：「12月10日 周四 · 🌧️ 小雨 12° · 带伞」
+// 图标前置、提示后置；两者都是装饰信息，映射不到就省略，绝不影响基础文案。
 function composeWeatherText(text, code) {
   const base = String(text || '').trim();
   if (!base) return '';
   const icon = iconOf(code) || iconFromText(base);
-  return (icon ? icon + ' ' : '') + base;
+  const tip = tipOf(base, code);
+  return (icon ? icon + ' ' : '') + base + (tip ? ' · ' + tip : '');
 }
 
 // 和风天气：{ code:'200', now:{ temp, text, icon } }
@@ -217,5 +231,6 @@ module.exports = {
   shortName,
   iconOf,
   iconFromText,
+  tipOf,
   composeWeatherText,
 };
