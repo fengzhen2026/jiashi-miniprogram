@@ -9,6 +9,7 @@ page {
   /* 色彩：单品牌色 + 中性灰阶；彩色只承载语义（成功 / 危险 / 警示） */
   --brand: #3157d5;
   --brand-strong: #2646b0;
+  --brand-light: #6a8bff; /* 品牌渐变亮端（分享卡） */
   --brand-subtle: #eef2ff;
   --brand-subtle-strong: #dbe4ff;
   --brand-line: #dbe2f0;
@@ -30,6 +31,7 @@ page {
   /* 语义色 */
   --success: #137a54;
   --success-subtle: #eaf7f1;
+  --success-line: #cdeadd;
   --danger: #b42318;
   --danger-subtle: #fdf3f2;
   --danger-line: #f0c9c4;

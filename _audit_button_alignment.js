@@ -72,6 +72,8 @@ const BTN = [
   ['pages/collect/collect.wxss', '.example'], ['pages/collect/collect.wxss', '.loc-chip'],
   ['pages/collect/collect.wxss', '.due-pill'], ['pages/collect/collect.wxss', '.due-clear'],
   ['pages/collect/collect.wxss', '.today-chip'],
+  ['pages/followup/followup.wxss', '.tab'],
+  ['pages/memory/memory.wxss', '.tab'],
   ['pages/onboarding/onboarding.wxss', '.migration-btn'],
   ['pages/family/family.wxss', '.invite-btn'], ['pages/report/report.wxss', '.share-btn'],
   ['pages/index/index.wxss', '.starter-chip'], ['pages/setup/setup.wxss', '.tab'],
@@ -95,6 +97,7 @@ function vAlign(r) {
 const GROUPS = [
   ['pages/detail/detail.wxss', '.action-grid'], ['pages/detail/detail.wxss', '.rc-actions'],
   ['pages/detail/detail.wxss', '.rc-chips'],
+  ['pages/detail/detail.wxss', '.due-edit-wrap'],
   ['pages/collect/collect.wxss', '.dock-inner'], ['pages/collect/collect.wxss', '.draft-head'],
   ['pages/collect/collect.wxss', '.due-editor'], ['pages/collect/collect.wxss', '.examples'],
   ['app.wxss', '.exit-actions'], ['pages/onboarding/onboarding.wxss', '.migration-actions'],
@@ -109,7 +112,19 @@ function gapChk(r) {
 
 /* ---------- C. Token 合规：已迁移文件不得出现裸色值 / 裸字号 ---------- */
 // 已 token 化、纳入强校验的文件（新迁移一页就加一行）
-const TOKENIZED = ['app.wxss', 'pages/collect/collect.wxss'];
+const TOKENIZED = [
+  'app.wxss',
+  'pages/collect/collect.wxss',
+  'pages/tasks/tasks.wxss',
+  'pages/followup/followup.wxss',
+  'pages/mine/mine.wxss',
+  'pages/report/report.wxss',
+  'pages/family/family.wxss',
+  'pages/setup/setup.wxss',
+  'pages/memory/memory.wxss',
+  'pages/detail/detail.wxss',
+  'pages/onboarding/onboarding.wxss',
+];
 // 允许保留的字面色值：仅限「语义色阶的中间值」，且全项目只此一处用。
 // 新增前先问：这个色会不会在第二处复用？会 → 提成 token，不要加进这里。
 const LITERAL_OK = new Set([
@@ -120,10 +135,15 @@ const LITERAL_OK = new Set([
   '#9a5b00',   // 否定提示前景
   '#7a5200',   // 相似事务前景
   '#f5c451',   // 相似事务图标 SVG 填充
+  '#4a7c68',   // 成功提示条辅助文字（唯一一处）
 ]);
 // 字号豁免：非正文文本，不适用 7 档文字字阶（图标字号 / 头像首字）
 const FS_EXEMPT = {
   'app.wxss': ['.state-icon', '.assignee-avatar'],
+  'pages/mine/mine.wxss': ['.profile-avatar'],     // 头像首字
+  'pages/report/report.wxss': ['.summary-num'],     // 统计大数
+  'pages/family/family.wxss': ['.member-arrow', '.invite-code'], // 箭头符号 / 邀请码
+  'pages/onboarding/onboarding.wxss': ['.choice-arrow', '.cta-arrow'], // 箭头符号
 };
 function tokenAudit(file) {
   const map = byFile[file];
