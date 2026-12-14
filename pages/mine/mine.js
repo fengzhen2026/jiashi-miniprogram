@@ -132,7 +132,7 @@ Page({
     store.setCity(null);
     weather.clearCache();
     this.refreshCity();
-    wx.showToast({ title: '首页不再显示天气', icon: 'none' });
+    wx.showToast({ title: '已清除城市，首页不再显示天气', icon: 'none' });
   },
 
   refreshMode() {

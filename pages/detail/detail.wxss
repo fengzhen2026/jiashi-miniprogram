@@ -71,7 +71,9 @@
 .edit-mark { color: var(--label-3); font-weight: 400; }
 .add-time { color: var(--brand); font-size: var(--fs-footnote); }
 .clear-time { color: var(--danger); font-size: var(--fs-caption); margin-left: var(--sp-1); }
-.overdue-tag { margin-left: var(--sp-3); font-size: var(--fs-caption); color: var(--danger); background: var(--danger-subtle); padding: var(--sp-1) 10rpx; border-radius: var(--r-label); font-weight: 500; }
+/* 逾期语义只在文案上一处落地：danger 色 + 「逾期N天/超时N小时」，不再叠加「已过」胶囊。
+   选择器需与 `.kv .v` 同权重（0,2,0），再靠后定义覆盖，否则会被 label-1 色压掉。 */
+.kv .v-overdue { color: var(--danger); }
 
 .action-grid { display: flex; flex-wrap: wrap; margin-top: var(--sp-5); gap: var(--sp-5); }
 .act {

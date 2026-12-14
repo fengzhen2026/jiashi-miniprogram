@@ -35,7 +35,7 @@
     </picker>
     <view wx:if="{{cityName}}" class="menu-item" bindtap="clearCity">
       <text class="menu-icon">☁</text>
-      <text class="menu-text">首页不显示天气</text>
+      <text class="menu-text">清除城市（首页不再显示天气）</text>
       <text class="menu-value">›</text>
     </view>
   </view>

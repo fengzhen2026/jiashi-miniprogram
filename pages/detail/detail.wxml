@@ -46,7 +46,7 @@
         <view class="due-edit-wrap">
           <block wx:if="{{task.state !== 'done'}}">
             <picker mode="date" value="{{dueDate}}" bindchange="onDueDateChange">
-              <text class="v">{{dueDisplay || dueDateLabel || '未指定'}}<text wx:if="{{dueDate}}" class="edit-mark"> ›</text></text>
+              <text class="v {{isOverdue ? 'v-overdue' : ''}}">{{dueDisplay || dueDateLabel || '未指定'}}<text wx:if="{{dueDate}}" class="edit-mark"> ›</text></text>
             </picker>
             <picker wx:if="{{hasClock}}" mode="time" value="{{dueTime}}" bindchange="onDueTimeChange">
               <text class="v edit-mark">{{dueTime}} ›</text>
@@ -57,7 +57,7 @@
             <text wx:if="{{task.dueAt}}" class="clear-time" bindtap="clearDue">清除</text>
           </block>
           <text wx:else class="v">{{dueDisplay || dueDateLabel || '未指定'}}{{hasClock ? ' ' + dueTime : ''}}</text>
-          <text wx:if="{{isOverdue}}" class="overdue-tag">已过</text>
+          <!-- 逾期只用「逾期N天」+ danger 色表达一处，不再叠加「已过」胶囊，避免同一信号说两遍 -->
         </view>
       </view>
       <view class="kv"><text class="k">地点</text><text class="v">{{task.location || '—'}}</text></view>
