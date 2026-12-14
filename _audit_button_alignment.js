@@ -62,34 +62,40 @@ function num(v) {
 }
 function get(file, sel) { return byFile[file] && byFile[file][sel]; }
 
-// 文字型按钮：审计垂直居中（头像按钮等标 INFO）
-const BTN = [
-  ['app.wxss', '.primary-button'], ['app.wxss', '.ghost-button'], ['app.wxss', '.exit-btn'],
-  ['pages/detail/detail.wxss', '.act'], ['pages/detail/detail.wxss', '.rc-btn'],
-  ['pages/detail/detail.wxss', '.rc-clear'], ['pages/detail/detail.wxss', '.reopen-btn'],
-  ['pages/collect/collect.wxss', '.ai-refine-btn'], ['pages/collect/collect.wxss', '.parse-btn'],
-  ['pages/collect/collect.wxss', '.dock-btn'], ['pages/collect/collect.wxss', '.dup-btn'],
-  ['pages/collect/collect.wxss', '.example'], ['pages/collect/collect.wxss', '.loc-chip'],
-  ['pages/collect/collect.wxss', '.due-pill'], ['pages/collect/collect.wxss', '.due-clear'],
-  ['pages/collect/collect.wxss', '.today-chip'],
-  ['pages/followup/followup.wxss', '.tab'],
-  ['pages/memory/memory.wxss', '.tab'],
-  ['pages/onboarding/onboarding.wxss', '.migration-btn'],
-  ['pages/family/family.wxss', '.invite-btn'], ['pages/report/report.wxss', '.share-btn'],
-  ['pages/index/index.wxss', '.starter-chip'], ['pages/setup/setup.wxss', '.tab'],
-];
+// 盲区3修复：不再硬编码按钮清单，自动扫描所有 wxss 中含按钮语义的选择器。
+// 新增按钮只要命名含 button/btn/tab/chip 等关键词即自动纳入，杜绝「改了又漏」。
+// 排除图标/头像/圆点/加载/输入框等非文字按钮（它们无中文基线问题，强行判定会误报）。
+const BTN_NAME = /(button|btn|(^|\.)act($|[, ])|action|tab|chip|pill|example|migration|starter|invite|share|clear)/i;
+const BTN_EXCLUDE = /(avatar|icon|dot|spinner|divider|checkbox|import-bar|cal-nav|legend|badge|input)/i;
+const BTN = [];
+Object.keys(byFile).forEach(f => {
+  Object.keys(byFile[f]).forEach(sel => {
+    if (sel === 'page' || !/^\./.test(sel)) return;
+    if (BTN_EXCLUDE.test(sel)) return;
+    if (!BTN_NAME.test(sel)) return;
+    BTN.push([f, sel]);
+  });
+});
 function vAlign(r) {
   const b = r.body, disp = prop(b, 'display') || '', ai = prop(b, 'align-items') || '';
   const h = num(prop(b, 'height')), mh = num(prop(b, 'min-height'));
   const lhRaw = prop(b, 'line-height'), lh = num(lhRaw), pad = prop(b, 'padding');
   if (/flex/.test(disp) && /center/.test(ai)) return ['PASS', 'flex 居中'];
-  if (h !== null && lh !== null) {
-    const d = Math.abs(h - lh);
-    return d <= 2 ? ['PASS', `等高居中 ${h}/${lh}`] : ['WARN', `高/行高差 ${d}rpx`];
+  // 多行/自然高标签：有 padding 且行高明显小于 min-height（多行文本），非等高按钮。
+  // 必须前置：否则这类标签会先落入下面的高/行高判定被误报。
+  if (pad && mh !== null && lh !== null && mh - lh > 4) return ['PASS', 'padding 自然高(多行)'];
+  // 盲区1修复：中文文本在原生 button 内视觉基线偏下，需 1~3rpx 负补偿
+  // （行高比高度略小）；等高或正差会偏下，必须告警而非放行。
+  // 盲区2修复：min-height 与 height 同等对待（rc-btn 用 min-height，旧逻辑漏判落到 INFO）。
+  const boxH = h !== null ? h : mh;
+  if (boxH !== null && lh !== null) {
+    const d = boxH - lh; // 正=行高小于高度=正确补偿
+    if (d >= 1 && d <= 3) return ['PASS', `基线补偿 ${boxH}/${lh} (差${d}rpx)`];
+    if (d === 0) return ['WARN', `等高无补偿，中文可能偏下 ${boxH}/${lh}`];
+    return ['WARN', `高/行高差 ${d}rpx (应补1~3)`];
   }
-  if (mh !== null && lhRaw && /^\d+(\.\d+)?$/.test(lhRaw)) return ['WARN', `min-height+倍数行高(${lhRaw})，依赖 flex`];
-  if (pad && h === null && mh === null) return ['PASS', 'padding 自然高'];
-  if (h !== null && lh === null) return ['INFO', '固定高无行高(头像/图标类)'];
+  if (pad && boxH === null) return ['PASS', 'padding 自然高'];
+  if (boxH !== null && lh === null) return ['INFO', '固定高无行高(头像/图标类)'];
   return ['INFO', '继承微信 button 默认居中'];
 }
 

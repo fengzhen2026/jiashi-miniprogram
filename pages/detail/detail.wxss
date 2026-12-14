@@ -137,7 +137,7 @@
   top: var(--sp-4);
   min-width: 84rpx;
   height: 56rpx;
-  line-height: 56rpx;
+  line-height: 54rpx;
   text-align: center;
   font-size: var(--fs-footnote);
   color: var(--label-2);
@@ -161,7 +161,9 @@
 .rc-btn {
   flex: 1;
   min-height: 88rpx;
-  line-height: 88rpx;
+  /* 中文基线补偿：行高比最小高小 2rpx */
+  line-height: 86rpx;
+  padding: 0;
   text-align: center;
   font-size: var(--fs-body);
   font-weight: var(--fw-bold);

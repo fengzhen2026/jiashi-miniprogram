@@ -194,7 +194,9 @@ view, text { box-sizing: border-box; }
 /* 按钮：统一 88rpx(44pt) 为 Apple 最小可点高度，圆角收敛到 --r-control */
 .primary-button {
   height: 88rpx;
-  line-height: 88rpx;
+  /* 中文基线补偿：行高比固定高小 2rpx，避免原生 button 文字视觉偏下 */
+  line-height: 86rpx;
+  padding: 0;
   background: var(--brand);
   color: #ffffff;
   font-size: var(--fs-h2);
@@ -203,7 +205,8 @@ view, text { box-sizing: border-box; }
 }
 .ghost-button {
   height: 88rpx;
-  line-height: 88rpx;
+  line-height: 86rpx;
+  padding: 0;
   background: var(--brand-subtle);
   color: var(--brand);
   font-size: var(--fs-h2);
@@ -298,7 +301,8 @@ view, text { box-sizing: border-box; }
   flex: 1;
   text-align: center;
   height: 88rpx;
-  line-height: 88rpx;
+  line-height: 86rpx;
+  padding: 0;
   border-radius: var(--r-control);
   font-size: var(--fs-h2);
   font-weight: var(--fw-bold);
