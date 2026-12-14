@@ -77,6 +77,13 @@ ok(p.data.chipTip === '带伞', '天气提示拆到 chipTip');
 ok(p.data.chipMain === p.data.dateLine + ' · 🌧️ 中雨 12°', 'chipMain 不含提示');
 ok(p.data.chipMain.indexOf('带伞') === -1, '正文不重复提示');
 ok(p.data.chipText === p.data.dateLine + ' · 🌧️ 中雨 12° · 带伞', 'chipText 仍是完整文案');
+// 现网真实形态：提示带符号，chipTip 必须整段（含符号）交给渲染层，符号不得混进正文
+p.setData({ hasCity: true, festLabel: '', termLabel: '', lunarLabel: '', weatherText: '🌫️ 霾 8° · 😷 戴口罩' });
+p.renderChip();
+ok(p.data.chipTip === '😷 戴口罩', '真实形态 chipTip 含符号');
+ok(p.data.chipMain === p.data.dateLine + ' · 🌫️ 霾 8°', '符号不进 chipMain');
+ok(p.data.chipMain.indexOf('😷') === -1, '正文不残留提示符号');
+ok(p.data.chipText === p.data.dateLine + ' · 🌫️ 霾 8° · 😷 戴口罩', 'chipText 含符号完整');
 // 节日占位后天气让位，提示也必须一并消失，不能残留「带伞」孤立在节日后
 p.setData({ festLabel: '腊八' });
 p.renderChip();
