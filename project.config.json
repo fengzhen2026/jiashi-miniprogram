@@ -9,6 +9,30 @@
       {
         "value": "_test_",
         "type": "prefix"
+      },
+      {
+        "value": "_acceptance_automator.js",
+        "type": "file"
+      },
+      {
+        "value": "_probe_automator.js",
+        "type": "file"
+      },
+      {
+        "value": "_audit_button_alignment.js",
+        "type": "file"
+      },
+      {
+        "value": "_auto_shots",
+        "type": "folder"
+      },
+      {
+        "value": "scripts",
+        "type": "folder"
+      },
+      {
+        "value": "README.md",
+        "type": "file"
       }
     ],
     "include": []
