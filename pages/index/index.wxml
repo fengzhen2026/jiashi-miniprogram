@@ -11,7 +11,7 @@
       <!-- 日期胶囊：轻点选择所在城市；关闭天气在「我的 › 首页显示」，避免与 picker 手势冲突 -->
       <picker mode="region" value="{{cityArr}}" bindchange="onCityChange">
         <view class="date-chip {{hasCity ? '' : 'date-chip-empty'}}">
-          <text class="date-chip-text">{{chipMain}}<text wx:if="{{chipTip}}" class="date-chip-tip" space="nbsp"> · {{chipTip}}</text></text>
+          <text class="date-chip-text">{{chipMain}}<text wx:if="{{chipTip}}" class="date-chip-tip">{{chipTip}}</text></text>
         </view>
       </picker>
     </view>

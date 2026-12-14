@@ -138,11 +138,20 @@ view, text { box-sizing: border-box; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 行动提示（带伞/防滑/戴口罩）：只用品牌色区分层级，不加第二个图标，
-   避免与天气 emoji 语义重复。字号继承，字重 500 保持轻量。 */
+/* 行动提示（带伞/防滑/戴口罩/少出门）：做成白底徽标给「形态」而不加第二个图标。
+   只借品牌色与描边，仍是单图标胶囊，深色主题随 token 自动跟随。
+   竖向内边距压到 2rpx，避免把 22rpx 的胶囊撑高。 */
 .date-chip-tip {
+  display: inline-block;
+  margin-left: 12rpx;
+  padding: 2rpx 12rpx;
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--brand-line);
+  border-radius: var(--r-label);
   color: var(--brand);
   font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 /* 未设置城市：灰底，文案为「… · 设置城市」，作为可点击入口而非报错 */
 .date-chip-empty {
