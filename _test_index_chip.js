@@ -70,6 +70,19 @@ p.renderChip();
 ok(p.data.chipText === p.data.dateLine + ' · 多云 22°', '有天气时农历让位');
 ok(p.data.chipText.indexOf('十五') === -1, '不出现农历残留');
 
+// 天气带行动提示：提示必须拆到 chipTip 单独上色，正文不得重复带提示
+p.setData({ hasCity: true, festLabel: '', termLabel: '', lunarLabel: '', weatherText: '🌧️ 中雨 12° · 带伞' });
+p.renderChip();
+ok(p.data.chipTip === '带伞', '天气提示拆到 chipTip');
+ok(p.data.chipMain === p.data.dateLine + ' · 🌧️ 中雨 12°', 'chipMain 不含提示');
+ok(p.data.chipMain.indexOf('带伞') === -1, '正文不重复提示');
+ok(p.data.chipText === p.data.dateLine + ' · 🌧️ 中雨 12° · 带伞', 'chipText 仍是完整文案');
+// 节日占位后天气让位，提示也必须一并消失，不能残留「带伞」孤立在节日后
+p.setData({ festLabel: '腊八' });
+p.renderChip();
+ok(p.data.chipTip === '', '节日占位时不残留天气提示');
+ok(p.data.chipText === p.data.dateLine + ' · 腊八', '节日占位文案正确');
+
 console.log('[4b] 天气缺失时农历兜底占位');
 p = newPage();
 p.refreshChrome();

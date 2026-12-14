@@ -138,6 +138,12 @@ view, text { box-sizing: border-box; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 行动提示（带伞/防滑/戴口罩）：只用品牌色区分层级，不加第二个图标，
+   避免与天气 emoji 语义重复。字号继承，字重 500 保持轻量。 */
+.date-chip-tip {
+  color: var(--brand);
+  font-weight: 500;
+}
 /* 未设置城市：灰底，文案为「… · 设置城市」，作为可点击入口而非报错 */
 .date-chip-empty {
   background: var(--bg-sunken);

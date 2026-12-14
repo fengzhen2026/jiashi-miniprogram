@@ -225,6 +225,15 @@ function getWeather(city) {
   return promise;
 }
 
+// 拆出提示段：「⛅ 多云 0° · 带伞」→ { main:'⛅ 多云 0°', tip:'带伞' }
+// 拆开只为让提示单独上色；无提示时 tip 为空，调用方按原文输出即可。
+function splitWeather(text) {
+  const s = String(text || '');
+  const i = s.lastIndexOf(' · ');
+  if (i < 0) return { main: s, tip: '' };
+  return { main: s.slice(0, i), tip: s.slice(i + 3) };
+}
+
 module.exports = {
   getWeather,
   clearCache,
@@ -233,4 +242,5 @@ module.exports = {
   iconFromText,
   tipOf,
   composeWeatherText,
+  splitWeather,
 };

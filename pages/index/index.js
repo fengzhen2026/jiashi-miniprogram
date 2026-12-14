@@ -39,6 +39,8 @@ Page({
     termLabel: '',
     lunarLabel: '',
     chipText: '',
+    chipMain: '',
+    chipTip: '',
     hasCity: false,
     cityArr: [],
     weatherText: '',
@@ -118,9 +120,22 @@ Page({
     const parts = [this.data.dateLine];
     const addon = this.data.festLabel || this.data.termLabel
       || this.data.weatherText || this.data.lunarLabel;
-    if (addon) parts.push(addon);
-    else if (!this.data.hasCity) parts.push('设置城市');
-    this.setData({ chipText: parts.filter(Boolean).join(' · ') });
+    let tip = '';
+    if (addon) {
+      // 天气可能带行动提示（「带伞」），拆出来单独上色，其余附加位 tip 恒为空
+      const sp = weather.splitWeather(addon);
+      if (sp.main) parts.push(sp.main);
+      tip = sp.tip;
+    } else if (!this.data.hasCity) {
+      parts.push('设置城市');
+    }
+    const main = parts.filter(Boolean).join(' · ');
+    this.setData({
+      chipMain: main,
+      chipTip: tip,
+      // chipText 保留完整文案，供既有测试与纯文本场景使用
+      chipText: main + (tip ? ' · ' + tip : ''),
+    });
   },
 
   loadWeather() {

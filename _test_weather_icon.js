@@ -74,5 +74,16 @@ eq(w.composeWeatherText('霾 8°'), '🌫️ 霾 8° · 戴口罩', '雾霾完�
 eq(w.composeWeatherText('小雪 0°'), '❄️ 小雪 0° · 防滑', '雪完整合成');
 eq(w.composeWeatherText('晴 25°'), '☀️ 晴 25°', '晴天不追加分隔符');
 
+console.log('[5] 提示拆分：正文与提示分离，供单独上色');
+eq(w.splitWeather('🌧️ 中雨 12° · 带伞').main, '🌧️ 中雨 12°', '拆分正文');
+eq(w.splitWeather('🌧️ 中雨 12° · 带伞').tip, '带伞', '拆分提示');
+eq(w.splitWeather('🌫️ 霾 8° · 戴口罩').tip, '戴口罩', '三字提示');
+eq(w.splitWeather('☀️ 晴 25°').tip, '', '无提示时 tip 为空');
+eq(w.splitWeather('☀️ 晴 25°').main, '☀️ 晴 25°', '无提示时正文原样');
+eq(w.splitWeather('').main, '', '空文案 main 为空');
+eq(w.splitWeather(null).tip, '', 'null 不报错');
+// 组合闭环：合成后再拆，正文与提示都能取回
+eq(w.splitWeather(w.composeWeatherText('小雪 0°')).tip, '防滑', '合成→拆分闭环');
+
 console.log('\n通过 ' + pass + ' / ' + (pass + fail));
 if (fail) process.exit(1);
