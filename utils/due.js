@@ -122,9 +122,42 @@ function probeHasClock(dueText) {
   return /:\d{2}/.test(String(dueText || ''));
 }
 
+// 周限定标签：按自然周给出「周X / 下周X / 下下周X / 上周X / 上上周X」。
+// 中文习惯以周一为一周之首（与 ai.js 的周计算一致）。同周为裸「周X」，跨周才加限定词，
+// 消除「周二到底是本周二还是下周二」的歧义。用于 rel 为空的歧义带（未来 +8~+14 天）
+// 与操作日志时间（过去，跨周显示「上周X」）。
+// 周序号：目标与今天的周一各自的自然日序号之差 ÷7，四舍五入，避免夏令时/精度误差。
+function weekIndex(ms) {
+  const d = new Date(ms);
+  const idx = dayIndex(d);
+  const dow = d.getDay(); // 0=周日 … 6=周六
+  const back = (dow === 0 ? 6 : dow - 1); // 退回本周一
+  return idx - back;
+}
+function toWeekScopedLabel(dueAt, now) {
+  if (!dueAt) return '';
+  const a = new Date(dueAt);
+  const b = now ? new Date(now) : new Date();
+  if (isNaN(a.getTime()) || isNaN(b.getTime())) return '';
+  // 衰减窗口 [-7,+14]，与 toDueDisplay 一致；超出返回空串（调用方无需再判窗口）。
+  const diff = dayIndex(a) - dayIndex(b);
+  if (diff < -7 || diff > 14) return '';
+  const wdiff = Math.round((weekIndex(dueAt) - weekIndex(b.getTime())) / 7);
+  const base = toWeekLabel(dueAt); // 裸「周X」
+  if (!base) return '';
+  const tail = base.slice(1); // 去掉「周」，剩「一二三四五六日」
+  if (wdiff === 1) return '下周' + tail;
+  if (wdiff === 2) return '下下周' + tail;
+  if (wdiff === -1) return '上周' + tail;
+  if (wdiff === -2) return '上上周' + tail;
+  return base; // 本周或更远（更远已被窗口挡掉）返回裸周几
+}
+
 // 统一展示：由 dueAt 一次算出「相对词 + 周几 + 绝对日期」，供各展示位共用。
 // 三者同源（同一 dueAt、同一 dayIndex），杜绝「明天·周四」这类错配。
 // week 衰减窗口：过去 ≤7 天、未来 ≤14 天显示；超出只留绝对日期。done 态不例外。
+// rel 为空时周几改用 toWeekScopedLabel（带跨周限定），消除裸「周X」歧义；
+// rel 非空时相对词已消歧，保持裸「周X」不啰嗦。
 // combos 规则：rel 与 week 都在时拼「rel · week」，否则取非空的一个；无 dueAt 返回空串。
 function toDueDisplay(dueAt, now, state, hasClock) {
   if (!dueAt) return { rel: '', week: '', date: '', combo: '' };
@@ -137,7 +170,7 @@ function toDueDisplay(dueAt, now, state, hasClock) {
   const date = toDateLabel(dueAt);
   let week = '';
   const diff = dayIndex(a) - dayIndex(b);
-  if (diff >= -7 && diff <= 14) week = toWeekLabel(dueAt);
+  if (diff >= -7 && diff <= 14) week = rel ? toWeekLabel(dueAt) : toWeekScopedLabel(dueAt, now);
   const combo = (rel && week) ? (rel + ' · ' + week)
     : (rel || week || '');
   return { rel: rel, week: week, date: date, combo: combo };
@@ -152,6 +185,7 @@ module.exports = {
   toDateLine,
   dateKey,
   toRelativeDay,
+  toWeekScopedLabel,
   toDueDisplay,
   compose,
   probeHasClock,

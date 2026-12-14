@@ -22,12 +22,12 @@ const now = at(2026, 12, 12, 17, 30);
 console.log('[1] 周几衰减窗口边界（week 字段）');
 eq(due.toDueDisplay(at(2026, 12, 4, 9, 0), now, 'todo').week, '', '过去第 8 天（-8）不显示周几');
 eq(due.toDueDisplay(at(2026, 12, 5, 9, 0), now, 'todo').week, '周六', '过去第 7 天（-7）显示周几');
-eq(due.toDueDisplay(at(2026, 12, 26, 9, 0), now, 'todo').week, '周六', '未来第 14 天（+14）显示周几');
+eq(due.toDueDisplay(at(2026, 12, 26, 9, 0), now, 'todo').week, '下下周六', '未来第 14 天（+14，rel空）显示跨周限定「下下周六」');
 eq(due.toDueDisplay(at(2026, 12, 27, 9, 0), now, 'todo').week, '', '未来第 15 天（+15）不显示周几');
 
 console.log('[2] combo 组合规则');
 eq(due.toDueDisplay(at(2026, 12, 13, 9, 0), now, 'todo').combo, '明天 · 周日', 'rel 与 week 都在 → 拼接');
-eq(due.toDueDisplay(at(2026, 12, 26, 9, 0), now, 'todo').combo, '周六', '仅 week 在（超相对词窗口）→ 单周几');
+eq(due.toDueDisplay(at(2026, 12, 26, 9, 0), now, 'todo').combo, '下下周六', 'rel 空 + 跨周 → 单周限定标签');
 // 过去 -8 天：rel 有「逾期8天」，但超出周几窗口（-7），week 为空 → 仅 rel。
 eq(due.toDueDisplay(at(2026, 12, 4, 9, 0), now, 'todo').combo, '逾期8天', '仅 rel 在（过去>7天无周几）→ 单相对词');
 
@@ -52,6 +52,29 @@ const empty = due.toDueDisplay(0, now, 'todo');
 eq(empty.rel + '|' + empty.week + '|' + empty.date + '|' + empty.combo, '|||', 'dueAt=0 全空');
 const bad = due.toDueDisplay(NaN, now, 'todo');
 eq(bad.combo, '', 'NaN 入参返回空 combo');
+
+// 基准二：2026-12-14 是周一，复现截图「12/22 应显示下周二」的场景。
+const mon = at(2026, 12, 14, 10, 0);
+
+console.log('[7] 跨周限定标签 toWeekScopedLabel（基准 12-14 周一）');
+eq(due.toWeekScopedLabel(at(2026, 12, 22, 9, 0), mon), '下周二', '截图场景：+8 天显示「下周二」，非裸「周二」');
+eq(due.toWeekScopedLabel(at(2026, 12, 28, 9, 0), mon), '下下周一', '+14 天显示「下下周一」');
+eq(due.toWeekScopedLabel(at(2026, 12, 14, 9, 0), mon), '周一', '同周（今天）裸「周一」');
+eq(due.toWeekScopedLabel(at(2026, 12, 13, 9, 0), mon), '上周日', '过去跨周显示「上周日」');
+eq(due.toWeekScopedLabel(at(2026, 12, 7, 9, 0), mon), '上周一', '过去 -7 天显示「上周一」');
+eq(due.toWeekScopedLabel(at(2026, 12, 6, 9, 0), mon), '', '过去 -8 天衰减为空');
+
+console.log('[8] 歧义带 combo：rel 空时用限定，rel 非空时保持裸周几');
+eq(due.toDueDisplay(at(2026, 12, 22, 9, 0), mon, 'todo').combo, '下周二', '+8 天 rel 空 → combo 用「下周二」');
+eq(due.toDueDisplay(at(2026, 12, 15, 9, 0), mon, 'todo').combo, '明天 · 周二', '明天 rel 非空 → 保持裸「周二」不啰嗦');
+eq(due.toDueDisplay(at(2026, 12, 17, 9, 0), mon, 'todo').combo, '3天后 · 周四', '同周 +3 天 → 裸周几');
+
+console.log('[9] 跨月 / 跨年周差');
+const yearEnd = at(2026, 12, 31, 10, 0); // 12-31 周四，本周一为 12-28
+eq(due.toWeekScopedLabel(at(2027, 1, 4, 9, 0), yearEnd), '下周一', '跨年 +4 天到下周一');
+eq(due.toWeekScopedLabel(at(2026, 12, 28, 9, 0), yearEnd), '周一', '同周周一（12-28）裸周几，非上周');
+const newYear = at(2027, 1, 2, 10, 0); // 2027-01-02 周六，本周一为 2026-12-28
+eq(due.toWeekScopedLabel(at(2026, 12, 26, 9, 0), newYear), '上周六', '跨年回溯 -7 天显示「上周六」');
 
 console.log('');
 console.log((fail === 0 ? 'PASS' : 'FAIL') + ' 通过 ' + pass + ' / 失败 ' + fail);

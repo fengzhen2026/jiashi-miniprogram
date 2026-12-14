@@ -569,5 +569,9 @@ function formatTime(ts) {
   const d = new Date(ts);
   if (isNaN(d.getTime())) return '';
   const p = function (v) { return v < 10 ? '0' + v : String(v); };
-  return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  // 事务轨迹时间补周几：近 7 天显示（窗口 [-7,+14] 内置于函数，日志为过去故实际 ≤7 天），
+  // 跨周用「上周X」限定，便于「周几做的」回看。更早只留数字日期，避免久远记录堆砌信息。
+  const week = due.toWeekScopedLabel(ts, Date.now());
+  return (d.getMonth() + 1) + '/' + d.getDate() + (week ? ' ' + week : '')
+    + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
