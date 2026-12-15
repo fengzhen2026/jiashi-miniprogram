@@ -10,7 +10,8 @@
     "pages/collect/collect",
     "pages/detail/detail",
     "pages/report/report",
-    "pages/tasks/tasks"
+    "pages/tasks/tasks",
+    "pages/jiacang/jiacang"
   ],
   "window": {
     "navigationBarTitleText": "家序",

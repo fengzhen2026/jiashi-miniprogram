@@ -1,0 +1,158 @@
+<view class="page">
+  <view class="hero">
+    <text class="hero-eyebrow">家藏</text>
+    <text class="hero-title">东西放哪儿，记得住</text>
+    <text class="hero-sub">只记录位置，不安排谁去做。默认只有你能看到，需要时再共享给家人。</text>
+  </view>
+
+  <view class="search-row">
+    <input class="search-input" value="{{keyword}}" bindinput="onKeyword" placeholder="搜物品名、位置或以前放过的地方" placeholder-class="ph" confirm-type="search" />
+    <text wx:if="{{keyword}}" class="search-clear" bindtap="clearKeyword">×</text>
+  </view>
+
+  <scroll-view class="space-tabs" scroll-x>
+    <view class="space-track">
+      <text class="space-tab {{activeSpace === 'all' ? 'active' : ''}}" bindtap="switchSpace" data-space="all">全部</text>
+      <text wx:for="{{spaces}}" wx:key="*this" class="space-tab {{activeSpace === item ? 'active' : ''}}" bindtap="switchSpace" data-space="{{item}}">{{item}}</text>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{undoVisible}}" class="undo-bar" bindtap="undoLast">
+    <text class="undo-icon">↶</text>
+    <text class="undo-text">撤销刚才的整理</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="state-card">
+    <text class="state-title">读取中…</text>
+  </view>
+  <view wx:elif="{{emptyReason === 'error'}}" class="state-card">
+    <text class="state-title">暂时读不到家藏</text>
+    <text class="state-desc">请检查网络后重试。私密记录只存在云端，不会留在手机上。</text>
+  </view>
+  <view wx:elif="{{emptyReason === 'empty'}}" class="state-card">
+    <text class="state-icon">○</text>
+    <text class="state-title">还没有记录</text>
+    <text class="state-desc">换季收纳、证件、工具放在哪里，随手记一条。</text>
+  </view>
+  <view wx:elif="{{emptyReason === 'filter'}}" class="state-card">
+    <text class="state-title">没有匹配的记录</text>
+    <text class="state-desc">换个词，或切换到「全部」看看。</text>
+  </view>
+  <view wx:else>
+    <view wx:for="{{items}}" wx:key="id" class="item-card">
+      <view class="item-head">
+        <text class="item-title">{{item.title}}</text>
+        <text class="vis-tag {{item.private ? 'vis-private' : 'vis-shared'}}">{{item.visibilityLabel}}</text>
+      </view>
+      <view class="item-loc-row">
+        <text class="loc-label">放在</text>
+        <text class="loc-value">{{item.location}}</text>
+        <text class="space-tag">{{item.space}}</text>
+      </view>
+      <text wx:if="{{item.category}}" class="item-note">分类：{{item.category}}</text>
+      <text wx:if="{{item.note}}" class="item-note">{{item.note}}</text>
+      <view wx:if="{{item.matchedOldText}}" class="old-hint">
+        <text>{{item.matchedOldText}}</text>
+      </view>
+      <view wx:if="{{item.stale}}" class="stale-hint" bindtap="markVerified" data-id="{{item.id}}">
+        <text>超过 3 个月未确认 · 点此确认还在</text>
+      </view>
+      <view class="item-actions">
+        <text class="act" bindtap="openEdit" data-id="{{item.id}}">修改</text>
+        <text class="act act-danger" bindtap="removeItem" data-id="{{item.id}}">删除</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="fab-row">
+    <view class="fab fab-secondary" hover-class="fab-hover" bindtap="openReorg">批量整理</view>
+    <view class="fab fab-primary" hover-class="fab-hover" bindtap="openEditor">＋ 记一条</view>
+  </view>
+
+  <view class="note-card">
+    <text class="note-title">关于家藏</text>
+    <text class="note-text">家藏只记位置，不生成待办、不指派给谁。私密记录只你可见，共享记录家人可见；整理后旧位置仍可被搜到。</text>
+  </view>
+
+  <!-- 录入 / 编辑弹层 -->
+  <view wx:if="{{editorOpen}}" class="mask" catchtap="closeEditor">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">{{editId ? '修改记录' : '记一条'}}</text>
+        <text class="sheet-close" catchtap="closeEditor">×</text>
+      </view>
+
+      <view class="field">
+        <text class="field-label">物品 / 信息</text>
+        <input class="field-input" value="{{form.title}}" data-field="title" bindinput="onField" placeholder="例如：冬季手套" placeholder-class="ph" />
+      </view>
+      <view class="field">
+        <text class="field-label">放在哪里</text>
+        <input class="field-input" value="{{form.location}}" data-field="location" bindinput="onField" placeholder="例如：玄关柜第二层" placeholder-class="ph" />
+      </view>
+      <view class="field">
+        <text class="field-label">空间</text>
+        <picker mode="selector" range="{{spaces}}" value="{{spaceIndex}}" bindchange="onSpaceChange">
+          <view class="picker-value">{{form.space}} <text class="picker-arrow">›</text></view>
+        </picker>
+      </view>
+      <view class="field">
+        <text class="field-label">分类（可选）</text>
+        <input class="field-input" value="{{form.category}}" data-field="category" bindinput="onField" placeholder="例如：衣物 / 证件" placeholder-class="ph" />
+      </view>
+      <view class="field">
+        <text class="field-label">备注（可选）</text>
+        <input class="field-input" value="{{form.note}}" data-field="note" bindinput="onField" placeholder="补充说明" placeholder-class="ph" />
+      </view>
+
+      <view class="field">
+        <text class="field-label">谁可以看到</text>
+        <view class="vis-options">
+          <view wx:for="{{visibilityOptions}}" wx:key="key" class="vis-opt {{form.visibility === item.key ? 'active' : ''}}" data-key="{{item.key}}" catchtap="onVisibility">
+            <text class="vis-opt-label">{{item.label}}</text>
+            <text class="vis-opt-desc">{{item.desc}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="sheet-actions">
+        <view class="btn btn-ghost" catchtap="closeEditor">取消</view>
+        <view class="btn btn-primary" catchtap="submitEditor">{{editId ? '保存修改' : '记下来'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 批量整理弹层 -->
+  <view wx:if="{{reorgOpen}}" class="mask" catchtap="closeReorg">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">批量整理</text>
+        <text class="sheet-close" catchtap="closeReorg">×</text>
+      </view>
+      <text class="reorg-desc">勾选要搬动的物品，统一移到目标空间。提交后可一键撤销。</text>
+
+      <view class="field">
+        <text class="field-label">移到哪个空间</text>
+        <picker mode="selector" range="{{spaces}}" value="{{reorgSpaceIndex}}" bindchange="onReorgSpace">
+          <view class="picker-value">{{reorgTarget}} <text class="picker-arrow">›</text></view>
+        </picker>
+      </view>
+
+      <view class="reorg-list">
+        <view wx:for="{{reorgList}}" wx:key="id" class="reorg-row">
+          <view class="reorg-check {{item.checked ? 'checked' : ''}}" data-index="{{index}}" catchtap="toggleReorg">{{item.checked ? '✓' : ''}}</view>
+          <view class="reorg-info">
+            <text class="reorg-name">{{item.title}}</text>
+            <text class="reorg-from">原：{{item.fromSpace}} · {{item.fromLocation}}</text>
+          </view>
+          <input class="reorg-input" value="{{item.toLocation}}" data-index="{{index}}" bindinput="onReorgLocation" placeholder="新位置" placeholder-class="ph" />
+        </view>
+      </view>
+
+      <view class="sheet-actions">
+        <view class="btn btn-ghost" catchtap="closeReorg">取消</view>
+        <view class="btn btn-primary" catchtap="submitReorg">提交整理</view>
+      </view>
+    </view>
+  </view>
+</view>

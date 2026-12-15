@@ -218,6 +218,10 @@ Page({
     wx.showModal({ title: '隐私说明', content: content, showCancel: false, confirmText: '知道了' });
   },
 
+  openJiacang() {
+    wx.navigateTo({ url: '/pages/jiacang/jiacang' });
+  },
+
   exportData() {
     const demo = this.data.demoMode;
     taskStore.list().then(result => {
