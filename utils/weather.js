@@ -1,8 +1,10 @@
-// 家序 · 天气（一期：手动城市）
+// 家序 · 天气（一期：手动城市；目的地天气为独立第二条链路）
 // 设计约束：
 //   1) 天气是装饰性信息，任何失败都不得影响首屏 —— 统一 resolve(null)，由调用方降级为「只显示日期」；
-//   2) 30 分钟缓存 + 4 秒超时 + in-flight 去重（onLoad 与 onShow 会连打，避免重复请求互相覆盖）；
-//   3) 城市由用户手动设置（picker mode=region），不使用定位授权，隐私声明零变更。
+//   2) 首页实况 30 分钟缓存；目的地预报按 {familyId|locationId|fxDate} 缓存到出行日结束，
+//      两者都有 4 秒超时 + in-flight 去重（onLoad 与 onShow 会连打，避免重复请求互相覆盖）；
+//   3) 城市由用户手动设置（picker mode=region），不使用定位授权，隐私声明零变更；
+//   4) 目的地天气只服务 T+0~T+6，超期不编造数据，由调用方显示「出发前 7 天再提醒」。
 // 上线注意：和风 2026 年起停用公共域名，改用账号专属 API Host；key 与 host 均由云端 app_config 下发，
 //           不在前端硬编码。新版 v7 接口的 location 只接受 LocationID / 经纬度，
 //           城市名需先经 GeoAPI 转换（结果长期缓存）。
@@ -12,11 +14,14 @@ const remoteConfig = require('./remote-config');
 
 const CACHE_KEY = 'jiashi_weather_cache_v1';
 const GEO_CACHE_KEY = 'jiashi_weather_geo_v1';
+const TRIP_CACHE_KEY = 'jiashi_trip_weather_v1';
+const GEO_CANDIDATE_KEY = 'jiashi_weather_geo_candidates_v1';
 const TTL = 30 * 60 * 1000;
 const TIMEOUT = 4000;
 
 let inflight = null;
 const geoSeed = {};
+const tripInflight = {};
 
 function readAll(key) {
   try {
@@ -244,8 +249,160 @@ function splitWeather(text) {
   return { main: s.slice(0, i), tip: s.slice(i + 3) };
 }
 
+// ---------- 目的地天气（行程预报，与首页实况完全独立）----------
+function pad2(v) { return v < 10 ? '0' + v : String(v); }
+function localDateKey(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function dateLabelMd(ts) {
+  const d = new Date(ts);
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+}
+function dayDiff(tripDate, now) {
+  if (!tripDate) return -9999;
+  const a = new Date(tripDate);
+  a.setHours(0, 0, 0, 0);
+  const b = new Date(now || Date.now());
+  b.setHours(0, 0, 0, 0);
+  return Math.round((a.getTime() - b.getTime()) / 86400000);
+}
+// 只有 T+0~T+6 有可靠预报；超期由调用方显示「出发前 7 天再提醒天气」。
+function tripWindow(tripDate, now) {
+  const d = dayDiff(tripDate, now);
+  return d >= 0 && d <= 6 ? 'ready' : 'far';
+}
+function stripCitySuffix(name) {
+  return String(name || '').trim()
+    .replace(/.{0,2}(?:机场|航站楼|火车站|高铁站|车站|酒店|宾馆|校区|仓库)$/, '')
+    .replace(/[东南西北中]站$/, '')
+    .trim();
+}
+// fxDate 是目的地当地日期；境外城市的当地日期与用户本地日期会错位，直接不启用。
+function isDomesticAdm1(adm1) {
+  const s = String(adm1 || '').trim();
+  if (!s) return true; // 无地域信息时不误杀已确定的 LocationID
+  return /(省|自治区|特别行政区|台湾|香港|澳门|北京|上海|天津|重庆)/.test(s);
+}
+function readTripCache(key) {
+  const item = readAll(TRIP_CACHE_KEY)[key];
+  if (!item || !item.text) return null;
+  if (Date.now() > item.expireAt) return null;
+  return item.text;
+}
+function writeTripCache(key, text, tripDate) {
+  const all = readAll(TRIP_CACHE_KEY);
+  const expire = new Date(tripDate);
+  expire.setHours(23, 59, 59, 999);
+  all[key] = { text: text, expireAt: expire.getTime(), at: Date.now() };
+  writeAll(TRIP_CACHE_KEY, all);
+}
+// 候选整表缓存：只存首个 id 无法消歧（实测「朝阳」10 个候选，首选是辽宁省朝阳）。
+function lookupCandidates(query) {
+  const name = stripCitySuffix(query);
+  if (!name) return Promise.resolve([]);
+  const stored = readAll(GEO_CANDIDATE_KEY);
+  if (Array.isArray(stored[name])) return Promise.resolve(stored[name]);
+  return remoteConfig.getConfig().then(function (cfg) {
+    if (!cfg || !cfg.weather_key || !cfg.weather_host) return [];
+    return fetchJSON(apiUrl('/geo/v2/city/lookup', name, cfg)).then(function (json) {
+      const list = json && json.code === '200' && Array.isArray(json.location) ? json.location : [];
+      const mapped = list.slice(0, 10).map(function (x) {
+        return { name: String(x.name || ''), adm1: String(x.adm1 || ''), id: String(x.id || '') };
+      }).filter(function (x) { return x.id; });
+      if (mapped.length) {
+        const all = readAll(GEO_CANDIDATE_KEY);
+        all[name] = mapped;
+        writeAll(GEO_CANDIDATE_KEY, all);
+      }
+      return mapped;
+    });
+  });
+}
+function pickCandidate(query, list) {
+  const exact = list.filter(function (x) { return x.name === query; });
+  const pool = exact.length ? exact : list;
+  if (!pool.length) return { candidate: null, needChoice: false, candidates: [] };
+  if (pool.length === 1) return { candidate: pool[0], needChoice: false, candidates: [] };
+  const adm1s = {};
+  pool.forEach(function (x) { adm1s[x.adm1 || ''] = 1; });
+  // 同名但分属不同省份 → 交用户选；同级候选（同省多区）取首个即可。
+  if (Object.keys(adm1s).length > 1) return { candidate: null, needChoice: true, candidates: pool };
+  return { candidate: pool[0], needChoice: false, candidates: [] };
+}
+function buildTripForecast(daily, diff) {
+  if (!daily) return '';
+  const icon = iconOf(daily.iconDay) || iconFromText(daily.textDay);
+  const lo = parseInt(daily.tempMin, 10);
+  const hi = parseInt(daily.tempMax, 10);
+  let range = '';
+  if (!isNaN(lo) && !isNaN(hi)) {
+    range = (diff >= 4 ? (lo - 1) + '~' + (hi + 1) : lo + '~' + hi) + '°';
+  }
+  const head = (icon ? icon + ' ' : '') + (diff >= 4 ? '预报 ' : '') + (range || String(daily.textDay || ''));
+  const tip = tipOf(daily.textDay || '', daily.iconDay);
+  const tipText = tip ? ((TIP_ICON[tip] || '') ? TIP_ICON[tip] + ' ' + tip : tip) : '';
+  return head + (tipText ? ' · ' + tipText : '');
+}
+/**
+ * 目的地天气：Promise<{ text, reason, candidates }>
+ *   reason = ok | far | need_choice | invalid | failed；text 为空时调用方整段不渲染。
+ *   options = { toId, toAdm1, familyId, now }
+ */
+function getTripWeather(city, tripDate, options) {
+  const opts = options || {};
+  const name = stripCitySuffix(city);
+  if (!name || tripWindow(tripDate, opts.now) !== 'ready') {
+    return Promise.resolve({ text: '', reason: 'far', candidates: [] });
+  }
+  const fxDate = localDateKey(tripDate);
+  const diff = dayDiff(tripDate, opts.now);
+  const resolveId = opts.toId
+    ? Promise.resolve({ id: String(opts.toId), candidates: [] })
+    : lookupCandidates(name).then(function (list) {
+        const picked = pickCandidate(name, list);
+        if (picked.needChoice) return { needChoice: true, candidates: picked.candidates };
+        return { id: picked.candidate ? picked.candidate.id : '', candidates: [] };
+      });
+
+  return resolveId.then(function (r) {
+    if (r.needChoice) return { text: '', reason: 'need_choice', candidates: r.candidates };
+    if (!r.id) return { text: '', reason: 'invalid', candidates: [] };
+    if (!isDomesticAdm1(opts.toAdm1)) return { text: '', reason: 'invalid', candidates: [] };
+
+    const key = String(opts.familyId || 'demo') + '|' + r.id + '|' + fxDate;
+    const hit = readTripCache(key);
+    if (hit) return Promise.resolve({ text: hit, reason: 'ok', candidates: [] });
+    if (tripInflight[key]) return tripInflight[key];
+
+    const promise = remoteConfig.getConfig().then(function (cfg) {
+      if (!cfg || !cfg.weather_key || !cfg.weather_host) return null;
+      return fetchJSON(apiUrl('/v7/weather/7d', r.id, cfg)).then(function (json) {
+        if (!json || json.code !== '200' || !Array.isArray(json.daily)) return null;
+        const day = json.daily.filter(function (x) { return x.fxDate === fxDate; })[0];
+        return buildTripForecast(day, diff);
+      });
+    }).then(function (text) {
+      delete tripInflight[key];
+      if (!text) return { text: '', reason: 'failed', candidates: [] };
+      writeTripCache(key, text, tripDate);
+      return { text: text, reason: 'ok', candidates: [] };
+    });
+    tripInflight[key] = promise;
+    return promise;
+  });
+}
+
 module.exports = {
   getWeather,
+  getTripWeather,
+  lookupCandidates,
+  tripWindow,
+  dayDiff,
+  localDateKey,
+  dateLabelMd,
+  stripCitySuffix,
+  pickCandidate,
   clearCache,
   shortName,
   iconOf,

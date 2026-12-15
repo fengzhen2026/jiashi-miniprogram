@@ -169,8 +169,19 @@ function mergeModel(base, obj, ctx, modelId) {
       out.dueAt = timed.dueAt;
       out.dueText = timed.dueText;
       out.expired = timed.expired;
-      out.altTimes = timed.altTimes || [];
-      out.isTrip = out.isTrip || timed.isTrip;
+      // 规则层已解析出目的地：LLM 只补空缺，不覆盖更优的 trip / tripDate。
+      // 否则模型识别到行程时，回填结构供后续天气链路使用。
+      if (out.isTrip && out.trip && out.trip.to) {
+        if (!out.tripDate && timed.tripDate) out.tripDate = timed.tripDate;
+        if (!(out.altTimes || []).length && timed.altTimes) out.altTimes = timed.altTimes;
+      } else {
+        out.altTimes = timed.altTimes || [];
+        out.isTrip = out.isTrip || timed.isTrip;
+        if (timed.trip) {
+          out.trip = timed.trip;
+          out.tripDate = timed.tripDate || 0;
+        }
+      }
     }
   }
 

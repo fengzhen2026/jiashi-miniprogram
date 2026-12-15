@@ -164,6 +164,9 @@ function rowToTask(row) {
     viewType: viewerViewType(row, meId),
     state: row.state || 'pending',
     dueAt: row.due_at || 0,
+    trip: row.trip && typeof row.trip === 'object' ? row.trip : null,
+    tripDate: row.trip_date || 0,
+    tripWeatherOff: !!(row.trip && row.trip.weatherOff),
     repeat: row.repeat_rule || '',
     rawText: row.raw_text || '',
     logs: Array.isArray(row.logs) ? row.logs : [],
@@ -187,12 +190,28 @@ function taskToRow(payload, ctx) {
     view_type: payload.viewType === 'follow_up' ? 'follow_up' : 'todo',
     state: payload.state || 'pending',
     due_at: payload.dueAt || 0,
+    // 目的地天气只需两列；weatherOff 随 trip 对象一并落 jsonb，不另加列。
+    trip: payload.trip && typeof payload.trip === 'object'
+      ? Object.assign({}, payload.trip, { weatherOff: !!payload.tripWeatherOff })
+      : null,
+    trip_date: payload.tripDate || 0,
     repeat_rule: payload.repeat || '',
     raw_text: payload.rawText || '',
     owner_name: fctx.meName || (ctx && ctx.meName) || null,
     logs: [],
   };
   return row;
+}
+
+// 统一 trip 补丁：页面可能只传 top-level tripWeatherOff，也可能传整个 trip 对象。
+// 真相存在 jsonb.trip.weatherOff，必须在写入前合并，否则「关闭后再开启」会失效。
+function applyTripPatch(row, patch) {
+  if (patch.trip === undefined && patch.tripWeatherOff === undefined) return;
+  const trip = patch.trip !== undefined
+    ? (patch.trip && typeof patch.trip === 'object' ? Object.assign({}, patch.trip) : {})
+    : (row.trip && typeof row.trip === 'object' ? Object.assign({}, row.trip) : {});
+  if (patch.tripWeatherOff !== undefined) trip.weatherOff = !!patch.tripWeatherOff;
+  row.trip = Object.keys(trip).length ? trip : null;
 }
 
 // ---------- 相似匹配（从当前家庭的事务里查） ----------
@@ -366,6 +385,8 @@ function createTaskStore() {
         if (patch.viewType !== undefined) row.view_type = patch.viewType;
         if (patch.state !== undefined) row.state = patch.state;
         if (patch.dueAt !== undefined) row.due_at = patch.dueAt;
+        applyTripPatch(row, patch);
+        if (patch.tripDate !== undefined) row.trip_date = patch.tripDate || 0;
         if (patch.repeat !== undefined) row.repeat_rule = patch.repeat;
         if (patch.logs !== undefined) row.logs = patch.logs;
         row.updated_at = new Date().toISOString();
@@ -714,6 +735,10 @@ module.exports = {
   restoreFamily,
   signOut,
   guardError,
+  // 纯字段映射导出，供双轨一致性测试断言（不含网络调用）
+  _rowToTask: rowToTask,
+  _taskToRow: taskToRow,
+  _applyTripPatch: applyTripPatch,
   // 纯工具函数沿用本地实现，与数据存储无关
   dueTextOf: localStore.dueTextOf,
   nextDueAt: localStore.nextDueAt,

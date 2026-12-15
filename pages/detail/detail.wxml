@@ -60,7 +60,21 @@
           <!-- 逾期只用「逾期N天」+ danger 色表达一处，不再叠加「已过」胶囊，避免同一信号说两遍 -->
         </view>
       </view>
-      <view class="kv"><text class="k">地点</text><text class="v">{{task.location || '—'}}</text></view>
+      <view class="kv">
+        <text class="k">地点</text>
+        <view class="v trip-wrap">
+          <block wx:if="{{tripEditing}}">
+            <input class="trip-input" value="{{tripInput}}" placeholder="输入目的地城市" bindinput="onTripInput" bindconfirm="onTripConfirm" confirm-type="done"/>
+            <text class="trip-save" bindtap="onTripConfirm">保存</text>
+            <text class="trip-cancel" bindtap="cancelTripEdit">取消</text>
+          </block>
+          <block wx:else>
+            <text>{{task.location || '—'}}</text>
+            <text wx:if="{{tripWeather}}" class="trip-weather" bindtap="onTripHint"> · {{tripWeather}}</text>
+            <text wx:elif="{{tripHint}}" class="trip-hint" bindtap="onTripHint"> · {{tripHint}}</text>
+          </block>
+        </view>
+      </view>
       <view class="kv"><text class="k">可见范围</text><text class="v">{{visibilityLabel}}</text></view>
       <view wx:if="{{task.repeat}}" class="kv"><text class="k">重复</text><text class="v">{{task.repeat}}</text></view>
     </view>
@@ -152,6 +166,28 @@
         <text class="rc-btn rc-btn-cancel" bindtap="cancelComplete">取消</text>
         <text class="rc-btn rc-btn-ok" bindtap="confirmComplete">确定完成</text>
       </view>
+    </view>
+  </view>
+
+  <!-- 目的地天气纠错：多候选选择 / 重选城市 / 关闭该条天气 -->
+  <view wx:if="{{tripChoiceVisible}}" class="trip-mask" bindtap="closeTripChoice">
+    <view class="trip-sheet" catchtap="noop">
+      <text class="trip-sheet-title">目的地天气</text>
+      <block wx:if="{{tripCandidates.length}}">
+        <text class="trip-sheet-sub">同名城市分属不同地区，请选择</text>
+        <view
+          wx:for="{{tripCandidates}}"
+          wx:key="id"
+          class="trip-option"
+          data-id="{{item.id}}"
+          data-adm="{{item.adm1}}"
+          data-name="{{item.name}}"
+          bindtap="onPickTripCity"
+        >{{item.adm1}} · {{item.name}}</view>
+      </block>
+      <view class="trip-option" bindtap="onEditTripCity">手动修改目的地</view>
+      <view class="trip-option trip-option-danger" bindtap="onDisableTripWeather">关闭这条天气提醒</view>
+      <view class="trip-sheet-cancel" bindtap="closeTripChoice">取消</view>
     </view>
   </view>
 </view>

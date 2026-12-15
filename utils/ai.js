@@ -57,6 +57,9 @@ function baseDraft(text) {
     viewType: 'todo', repeat: '', dueAt: 0, dueText: '', expired: false,
     needsConfirm: [], isTrip: false, rawText: text,
     negated: false, negationWord: '', altTimes: [], confidence: 0,
+    // 目的地天气：tripDate 独立于 dueAt（dueAt 可能是订票截止日）；
+    // tripWeatherOff 为用户纠错开关，编辑入口可关闭该条天气而不改事务本身。
+    trip: null, tripDate: 0, tripWeatherOff: false,
     // 地点推断：显式抽取写入 location；推断结果写独立字段，绝不进 confidence。
     locationInferred: false, locationCandidates: [],
   };
@@ -109,6 +112,11 @@ function parseText(raw, ctx) {
     draft.dueAt = trip.dueAt;
     draft.dueText = trip.dueText;
     draft.note = trip.note;
+    draft.trip = trip.trip;
+    draft.tripDate = trip.tripDate;
+    draft.altTimes = trip.altTimes;
+    // 出行日无法确定时明确交回用户，而不是用订票截止日冒充出行日。
+    if (trip.needsTripConfirm) draft.needsConfirm.push('出行日待确认，天气提醒暂不可用');
   } else {
     const pt = parseTime(normalized, ctx && ctx.now);
     draft.dueAt = pt.dueAt;
@@ -159,7 +167,10 @@ function parseText(raw, ctx) {
     // 模糊时间（改天/有空/找个时间）不默认成今天，直接把选择权交回用户。
     draft.needsConfirm.push(matchVagueTime(normalized) ? '时间表达无法确定，请手动选择' : '时间');
   } else if (draft.expired) draft.needsConfirm.push('时间已过，确认为今天？');
-  if (draft.altTimes.length > 0) draft.needsConfirm.push('识别到 ' + (draft.altTimes.length + 1) + ' 个时间');
+  // 行程多锚点已有「出行日待确认」这条更有行动价值的提示，不再叠加「识别到N个时间」。
+  if (draft.altTimes.length > 0 && !draft.needsConfirm.some(function (x) {
+    return x.indexOf('出行日待确认') === 0;
+  })) draft.needsConfirm.push('识别到 ' + (draft.altTimes.length + 1) + ' 个时间');
   if (draft.negated) {
     draft.needsConfirm.push(isDoneWord(negWord) ? '疑似已完成语义' : '疑似否定/取消语义');
   }
@@ -575,17 +586,81 @@ function formatDue(ts, hasClock, label) {
   return md + timePart + suffix;
 }
 
+// 目的地城市清洗：机场/车站/酒店等后缀不能原样传给 GeoAPI（实测「虹桥机场」0 命中）。
+const CITY_SUFFIX_RE = /.{0,2}(?:机场|航站楼|火车站|高铁站|车站|酒店|宾馆|校区|仓库|码头|口岸)$/;
+function stripCitySuffix(name) {
+  const s = String(name || '').trim().replace(/[，,。、\s]+$/, '');
+  const out = s.replace(CITY_SUFFIX_RE, '').replace(/[东南西北中]站$/, '');
+  if (out && out !== s) return out;
+  return s.replace(/(?:机场|航站楼|火车站|高铁站|车站|酒店|宾馆|校区|仓库|码头|口岸|[东南西北中]站)$/, '') || s;
+}
+
+// 日期锚点原文：用于识别「一句话多个时间」。长词优先，被长词包含的短词不计。
+const DATE_TOKEN_RE = /(下个?周[一二三四五六日天]|本周[一二三四五六日天]|这[个]?周[一二三四五六日天]|下周|\d{1,2}月\d{1,2}[日号]|下个?月|大后天|今天|明天|后天|\d+天后|\d+周后|月底|月初|\d{1,2}[日号]|周[一二三四五六日天])/g;
+function dateTokens(text) {
+  const all = String(text || '').match(DATE_TOKEN_RE) || [];
+  const out = [];
+  all.forEach(function (t) {
+    if (!out.some(function (x) { return x.indexOf(t) !== -1; })) out.push(t);
+  });
+  return out;
+}
+
+function dayStart(ts) {
+  if (!ts) return 0;
+  const d = new Date(ts);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+// 「订/买/截止 + 前」表示锚点是办理截止日，不是出行日。
+const TRIP_DEADLINE_RE = /(?:订|买|购票|抢票|预订|预定|截止|报名|预约)/;
+function isDeadlineAnchored(text) {
+  return TRIP_DEADLINE_RE.test(text) && /(?:前|之前|截止)/.test(text);
+}
+
 function parseTrip(text, now) {
-  // 匹配「从A到B的航班/高铁/火车/车次」
-  const fromTo = text.match(/从\s*([^\s，,去回到]{2,12})\s*(?:到|回|去|飞)\s*([^\s，,的航班高铁火车]{2,12})\s*的?\s*(航班|飞机|高铁|火车|车次)/);
-  if (!fromTo) return null;
+  // 两种形态：「从A到B的航班」与省略出发地的「后天飞广州」。
+  // kind 扩到机票/车票，使订票句也能进入行程分支，再由截止日判定闸决定是否启用天气。
+  const kind = '(航班|飞机|机票|高铁|火车|车票|车次)';
+  const fromTo = text.match(new RegExp('从\\s*([^\\s，,去回到]{2,12})\\s*(?:到|回|去|飞)\\s*([^\\s，,的航班高铁火车票]{2,12})\\s*的?\\s*' + kind));
+  // 「飞广州」本身就是航班语义，允许省略 kind；「去/到广州」仍需机票/车次词，避免把出差误判为行程。
+  const toOnly = !fromTo
+    ? (text.match(new RegExp('飞\\s*([^\\s，,的航班高铁火车票]{2,12})\\s*(?:的?\\s*' + kind + ')?'))
+      || text.match(new RegExp('(?:去|到|前往)\\s*([^\\s，,的航班高铁火车票]{2,12})\\s*的?\\s*' + kind)))
+    : null;
+  const m = fromTo || toOnly;
+  if (!m) return null;
+
+  const from = fromTo ? fromTo[1] : '';
+  const to = fromTo ? fromTo[2] : m[1];
+  const kindText = fromTo ? fromTo[3] : (m[2] || '航班');
   const pt = parseTime(text, now);
+  const tokens = dateTokens(text);
+  const multiTime = tokens.length > 1 || (pt.altTimes && pt.altTimes.length > 0);
+  const needsTripConfirm = multiTime || isDeadlineAnchored(text) || !pt.dueAt;
+
   return {
-    title: fromTo[1] + ' → ' + fromTo[2] + ' ' + fromTo[3],
-    location: fromTo[1] + '出发',
+    title: (from ? from + ' → ' : '') + to + ' ' + kindText,
+    location: from ? from + '出发' : '',
     dueAt: pt.dueAt,
     dueText: pt.text,
-    note: '已从一句话自动识别为行程；请核对航班号与时间',
+    note: needsTripConfirm
+      ? '已识别行程，但出行日未确定；确认后才会提示目的地天气'
+      : '已从一句话自动识别为行程；请核对航班号与时间',
+    trip: {
+      from: stripCitySuffix(from),
+      to: stripCitySuffix(to),
+      kind: kindText,
+      toId: '',
+      toAdm1: '',
+    },
+    // 只有单一时间锚点且不是办理截止日时，才把它当作出行日。
+    tripDate: needsTripConfirm ? 0 : dayStart(pt.dueAt),
+    altTimes: needsTripConfirm
+      ? (tokens.length ? tokens : (pt.altTimes || []))
+      : (pt.altTimes || []),
+    needsTripConfirm: needsTripConfirm,
   };
 }
 
@@ -834,6 +909,8 @@ module.exports = {
   formatDue,
   cn2num,
   detectNegation,
+  parseTrip,
+  stripCitySuffix,
   matchVagueTime,
   scoreConfidence,
   inferLocation,

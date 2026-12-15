@@ -384,9 +384,15 @@ function createTaskStore() {
         // 与云端 viewerViewType 对齐：已完成恒为 done。
         // 否则用户自建事务完成后仍带「待我处理」标记，出现「待我处理 + 已完成」并列。
         const fixed = items.map(function (t) {
-          return t.state === 'done' && t.viewType !== 'done'
-            ? Object.assign({}, t, { viewType: 'done' })
-            : t;
+          const trip = t.trip && typeof t.trip === 'object' ? t.trip : null;
+          const out = Object.assign({}, t, {
+            trip: trip,
+            tripDate: t.tripDate || 0,
+            // 与云端 rowToTask 同源派生：关闭天气的真相存在 trip.weatherOff。
+            tripWeatherOff: !!(trip && trip.weatherOff),
+          });
+          if (out.state === 'done' && out.viewType !== 'done') out.viewType = 'done';
+          return out;
         });
         return { data: fixed, error: null };
       });
@@ -421,6 +427,12 @@ function createTaskStore() {
           viewType: payload.viewType || 'todo', state: payload.state || 'pending',
           dueAt: payload.dueAt || 0, dueText: payload.dueText || '',
           repeat: payload.repeat || '', rawText: payload.rawText || '',
+          // 目的地天气：weatherOff 存在 trip 对象内，云端只加 trip / trip_date 两列即可持久化。
+          trip: payload.trip && typeof payload.trip === 'object'
+            ? Object.assign({}, payload.trip, { weatherOff: !!payload.tripWeatherOff })
+            : null,
+          tripDate: payload.tripDate || 0,
+          tripWeatherOff: !!payload.tripWeatherOff,
           createdAt: now, updatedAt: now, logs: [],
         };
         if (isDemoMode()) item.demo = true;
@@ -437,6 +449,16 @@ function createTaskStore() {
         const idx = findIndex(items, String(id));
         if (idx === -1) return { data: null, error: ERR.NOT_FOUND };
         const next = Object.assign({}, items[idx], patch, { updatedAt: Date.now() });
+        // 顶格 tripWeatherOff 只是页面便捷参数，真相仍写回 trip.weatherOff，
+        // 与云端 applyTripPatch 保持同一口径，避免关闭/重新开启不一致。
+        if (patch.trip !== undefined || patch.tripWeatherOff !== undefined) {
+          const trip = patch.trip !== undefined && patch.trip && typeof patch.trip === 'object'
+            ? Object.assign({}, patch.trip)
+            : (next.trip && typeof next.trip === 'object' ? Object.assign({}, next.trip) : {});
+          if (patch.tripWeatherOff !== undefined) trip.weatherOff = !!patch.tripWeatherOff;
+          next.trip = Object.keys(trip).length ? trip : null;
+          next.tripWeatherOff = !!(trip && trip.weatherOff);
+        }
         items[idx] = next;
         write(K.TASK, items);
         return { data: next, error: null };

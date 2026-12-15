@@ -1,6 +1,7 @@
 const store = require('../../utils/store');
 const ai = require('../../utils/ai');
 const due = require('../../utils/due');
+const weather = require('../../utils/weather');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -84,6 +85,9 @@ Page({
     isOverdue: false, logViews: [],
     dueDate: '', dueDateLabel: '', dueTime: '', hasClock: false, dueDisplay: '',
     doneText: '',
+    // 目的地天气：合并进「地点」行；失败整段不渲染，超 7 天只给一句提醒。
+    tripWeather: '', tripHint: '', tripCandidates: [],
+    tripChoiceVisible: false, tripEditing: false, tripInput: '',
     // 完成事务回执弹层：自定义弹窗替代原生 showModal，支持推荐 chip、浅色 placeholder、一键清空。
     // keyboardHeight 用于键盘弹起时把弹层推到键盘上方，避免「确定完成」按钮被遮挡。
     completeVisible: false, receiptText: '', receiptSuggestions: [], receiptSuggestLabel: '推荐', keyboardHeight: 0,
@@ -193,7 +197,10 @@ Page({
       for (let i = 0; i < tasks.length; i++) {
         if (tasks[i].id === self.data.taskId) { found = tasks[i]; break; }
       }
-      if (!found) { self.setData({ task: null }); return; }
+      if (!found) {
+        self.setData({ task: null, tripWeather: '', tripHint: '', tripCandidates: [] });
+        return;
+      }
       // 视图分组按当前选中身份重算：切视角后「待我处理 / 等对方」应同步变化。
       const vm = VIEW_META[viewTypeFor(found, self.data.activeMemberId)] || VIEW_META.todo;
       const logs = Array.isArray(found.logs) ? found.logs : [];
@@ -243,6 +250,121 @@ Page({
       });
       // setData 后 this.data.task 已更新，据此重算展示串（单一出口，与 onShow 共用）。
       self._applyDueDisplay();
+      self._loadTripWeather(taskView);
+    });
+  },
+
+  // 目的地天气：只在行程任务且有明确出行日时查；任何失败都整段隐藏，不影响详情其他内容。
+  _loadTripWeather(task) {
+    const self = this;
+    const clear = function (extra) {
+      self.setData(Object.assign({ tripWeather: '', tripHint: '', tripCandidates: [] }, extra || {}));
+    };
+    if (!task || task.state === 'done' || task.tripWeatherOff) { clear(); return; }
+
+    // 旧数据只读回填：从原话重新解析，只取 from/to/tripDate，不回写数据库。
+    let trip = task.trip && typeof task.trip === 'object' && task.trip.to ? task.trip : null;
+    let tripDate = task.tripDate || 0;
+    let parsed = null;
+    if (!trip || !tripDate) {
+      // parseText 的 ctx.now 约定为 Date（parseTime 内部调用 getTime），不是时间戳。
+      parsed = ai.parseText(task.rawText || task.title, { now: new Date() });
+      if (parsed.isTrip && parsed.trip && parsed.trip.to && parsed.tripDate) {
+        trip = parsed.trip;
+        tripDate = parsed.tripDate;
+      }
+    }
+    if (!trip || !tripDate) {
+      // 存储层不落 isTrip；以本次只读解析结果为准，避免旧行程没有提示。
+      const isTrip = !!(parsed && parsed.isTrip) || !!task.isTrip;
+      const unconfirmed = !!(parsed && (parsed.needsConfirm || []).some(function (x) {
+        return x.indexOf('出行日待确认') === 0;
+      }));
+      const hint = !isTrip ? ''
+        : (unconfirmed ? '出行日待确认，暂不提示天气' : '出发前 7 天再提醒天气');
+      clear({ tripHint: hint });
+      return;
+    }
+
+    const ctx = store.getFamilyContext() || {};
+    weather.getTripWeather(trip.to, tripDate, {
+      toId: trip.toId || '',
+      toAdm1: trip.toAdm1 || '',
+      familyId: ctx.familyId || 'demo',
+      now: Date.now(),
+    }).then(function (res) {
+      // 页面可能在请求期间已切换任务，避免旧结果串到新页面。
+      if (!self.data.task || self.data.task.id !== task.id) return;
+      if (res.reason === 'ok' && res.text) {
+        clear({ tripWeather: trip.to + ' ' + weather.dateLabelMd(tripDate) + ' ' + res.text });
+      } else if (res.reason === 'far') {
+        clear({ tripHint: '出发前 7 天再提醒天气' });
+      } else if (res.reason === 'need_choice') {
+        clear({ tripHint: '目的地有多个城市，点此选择', tripCandidates: res.candidates || [] });
+      } else {
+        clear(); // 解析失败 / 接口失败：整行天气段隐藏
+      }
+    });
+  },
+
+  // 纠错入口：候选选择 / 手动重选目的地 / 关闭这条天气提醒。
+  onTripHint() {
+    this.setData({ tripChoiceVisible: true, tripEditing: false });
+  },
+  closeTripChoice() { this.setData({ tripChoiceVisible: false }); },
+  onPickTripCity(e) {
+    const self = this;
+    const trip = Object.assign({}, this.data.task.trip || {});
+    trip.toId = e.currentTarget.dataset.id || '';
+    trip.toAdm1 = e.currentTarget.dataset.adm || '';
+    trip.to = e.currentTarget.dataset.name || trip.to;
+    taskStore.update(this.data.taskId, { trip: trip }).then(function (r) {
+      if (r.error) return;
+      self.setData({
+        tripChoiceVisible: false,
+        task: Object.assign({}, self.data.task, { trip: trip }),
+      });
+      self._loadTripWeather(self.data.task);
+    });
+  },
+  onEditTripCity() {
+    this.setData({
+      tripChoiceVisible: false, tripEditing: true,
+      tripInput: (this.data.task.trip && this.data.task.trip.to) || '',
+    });
+  },
+  onTripInput(e) { this.setData({ tripInput: e.detail.value }); },
+  cancelTripEdit() { this.setData({ tripEditing: false }); },
+  onTripConfirm() {
+    const self = this;
+    const city = String(this.data.tripInput || '').trim();
+    if (!city) { this.setData({ tripEditing: false }); return; }
+    const trip = Object.assign({ from: '', to: '', kind: '航班', toId: '', toAdm1: '' }, this.data.task.trip || {});
+    trip.to = weather.stripCitySuffix(city);
+    trip.toId = '';
+    trip.toAdm1 = '';
+    // 纠错重新启用天气：必须同时清掉 jsonb 内的开关，否则下次刷新仍是关闭态。
+    trip.weatherOff = false;
+    taskStore.update(this.data.taskId, { trip: trip, tripWeatherOff: false }).then(function (r) {
+      if (r.error) return;
+      self.setData({
+        tripEditing: false,
+        task: Object.assign({}, self.data.task, { trip: trip, tripWeatherOff: false }),
+      });
+      self._loadTripWeather(self.data.task);
+    });
+  },
+  onDisableTripWeather() {
+    const self = this;
+    const trip = Object.assign({}, this.data.task.trip || {});
+    trip.weatherOff = true;
+    taskStore.update(this.data.taskId, { trip: trip, tripWeatherOff: true }).then(function (r) {
+      if (r.error) return;
+      self.setData({
+        tripChoiceVisible: false,
+        tripWeather: '', tripHint: '', tripCandidates: [],
+        task: Object.assign({}, self.data.task, { trip: trip, tripWeatherOff: true }),
+      });
     });
   },
 

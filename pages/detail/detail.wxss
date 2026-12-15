@@ -75,6 +75,62 @@
    选择器需与 `.kv .v` 同权重（0,2,0），再靠后定义覆盖，否则会被 label-1 色压掉。 */
 .kv .v-overdue { color: var(--danger); }
 
+/* 目的地天气：挂在「地点」行末尾，点击可纠错；编辑态与详情共用一行，不新增卡片 */
+.trip-wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; text-align: right; }
+.trip-weather { color: var(--brand); font-size: var(--fs-footnote); font-weight: 400; }
+.trip-hint { color: var(--label-3); font-size: var(--fs-caption); font-weight: 400; text-decoration: underline; }
+.trip-input {
+  width: 240rpx;
+  height: 56rpx;
+  padding: 0 var(--sp-3);
+  box-sizing: border-box;
+  background: var(--bg);
+  border: 1.5rpx solid var(--brand-line);
+  border-radius: var(--r-control);
+  font-size: var(--fs-footnote);
+  color: var(--label-1);
+}
+.trip-save { color: var(--brand); font-size: var(--fs-footnote); padding: var(--sp-2); }
+.trip-cancel { color: var(--label-3); font-size: var(--fs-footnote); padding: var(--sp-2); }
+
+/* 纠错弹层：底部抽屉，候选多时不挤压正文；遮罩点击关闭，面板内 catchtap 防穿透 */
+.trip-mask {
+  position: fixed;
+  left: 0; right: 0; top: 0; bottom: 0;
+  background: rgba(16, 24, 40, 0.45);
+  display: flex;
+  align-items: flex-end;
+  z-index: 1001;
+}
+.trip-sheet {
+  width: 100%;
+  max-height: 70vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: var(--sp-7) var(--sp-7) calc(var(--sp-7) + env(safe-area-inset-bottom));
+  background: var(--bg-elevated);
+  border-radius: var(--r-card) var(--r-card) 0 0;
+}
+.trip-sheet-title { display: block; font-size: var(--fs-title); font-weight: var(--fw-emphasis); color: var(--label-1); }
+.trip-sheet-sub { display: block; margin-top: var(--sp-2); font-size: var(--fs-caption); color: var(--label-3); }
+.trip-option {
+  margin-top: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  background: var(--bg-sunken);
+  border-radius: var(--r-control);
+  font-size: var(--fs-callout);
+  color: var(--label-1);
+}
+.trip-option-danger { color: var(--danger); background: var(--danger-subtle); }
+.trip-sheet-cancel {
+  display: block;
+  margin-top: var(--sp-5);
+  padding: var(--sp-3);
+  text-align: center;
+  font-size: var(--fs-callout);
+  color: var(--label-3);
+}
+
 .action-grid { display: flex; flex-wrap: wrap; margin-top: var(--sp-5); gap: var(--sp-5); }
 .act {
   flex: 1;
