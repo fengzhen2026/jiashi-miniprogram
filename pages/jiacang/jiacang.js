@@ -29,6 +29,12 @@ Page({
     titleSuggestions: [],
     locationSuggestions: [],
     categorySuggestion: '',
+    // 变更历史与收口菜单
+    activeMenuId: null,
+    historyOpen: false,
+    historyList: [],
+    historyOwnerName: '',
+    historyLoading: false,
     showCustomSpace: false,
     customSpaceName: '',
     noteOpen: false,
@@ -85,10 +91,72 @@ Page({
       out.matchedOldText = it.matchedOld ? ('记忆中的位置：' + it.matchedOld + ' · 已移动') : '';
       out.stale = it.verifiedAt ? self.isStale(it.verifiedAt) : false;
       out.canEdit = it.canEdit === true;
+      out.updatedMeta = self.formatMeta(it);
       return out;
     });
     self.setData({ items: decorated, emptyReason: decorated.length ? 'none' : (self.data.all.length ? 'filter' : 'empty') });
   },
+
+  // 卡片底部元信息：创建/最后修改人 + 时间（存量数据回退创建人）
+  formatMeta(it) {
+    const who = it.updatedByName || it.ownerName || '';
+    const when = it.updatedAt || it.createdAt || '';
+    const d = this.fmtDate(when);
+    if (!who && !d) return '';
+    return (d ? d + ' · ' : '') + (who ? '由 ' + who + ' 更新' : '已更新');
+  },
+  fmtDate(iso) {
+    const t = Date.parse(iso);
+    if (!t || isNaN(t)) return '';
+    const d = new Date(t);
+    const p = (n) => n < 10 ? '0' + n : '' + n;
+    return p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  },
+
+  // 「⋯」收口菜单：默认不显示修改/删除，点开才出现
+  toggleMenu(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    this.setData({ activeMenuId: this.data.activeMenuId === id ? null : id });
+  },
+  closeMenu() { this.setData({ activeMenuId: null }); },
+
+  openEditFromMenu(e) {
+    this.setData({ activeMenuId: null });
+    this.openEdit(e);
+  },
+  removeFromMenu(e) {
+    this.setData({ activeMenuId: null });
+    this.removeItem(e);
+  },
+
+  // 变更历史弹层（只读）
+  openHistory(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const item = (this.data.all || []).find(function (x) { return Number(x.id) === id; }) || {};
+    this.setData({
+      activeMenuId: null, historyOpen: true, historyLoading: true,
+      historyList: [], historyOwnerName: item.ownerName || '',
+    });
+    const self = this;
+    home.createStore().listHistory(id).then(function (res) {
+      const list = (res && res.data) || [];
+      const rows = list.map(function (h) {
+        return {
+          id: h.id,
+          kind: h.kind,
+          label: h.kind === 'create' ? '创建' : (h.kind === 'move' ? '整理' : '修改'),
+          text: h.text || '',
+          actor: h.actorName || self.data.historyOwnerName || '',
+          time: self.fmtDate(h.createdAt),
+        };
+      });
+      self.setData({
+        historyList: rows, historyLoading: false,
+        historyWarning: res && res.warning ? res.warning : '',
+      });
+    });
+  },
+  closeHistory() { this.setData({ historyOpen: false }); },
 
   isStale(iso) {
     const t = Date.parse(iso);

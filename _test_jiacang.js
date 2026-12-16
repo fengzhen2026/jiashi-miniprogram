@@ -9,7 +9,7 @@ global.wx = {
 
 const calls = [];
 let session = { user: { id: 'u1', name: '爸爸' } };
-let tableData = { home_items: [], home_item_moves: [], home_item_old_locations: [] };
+let tableData = { home_items: [], home_item_moves: [], home_item_old_locations: [], home_item_history: [] };
 let failTable = null;
 
 function chain(table) {

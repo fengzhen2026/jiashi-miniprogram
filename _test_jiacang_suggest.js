@@ -15,6 +15,7 @@ const tableData = {
     { id: 2, owner_id: 'u1', title: '围巾', location: '衣柜上层', space: '卧室', category: '衣物', note: '', visibility: 'core_family', family_id: 42, verified_at: null, created_at: '', updated_at: '' },
     { id: 3, owner_id: 'u2', title: '证件照', location: '书房抽屉', space: '书房', category: '证件', note: '', visibility: 'core_family', family_id: 42, verified_at: null, created_at: '', updated_at: '' },
   ],
+  home_item_history: [],
 };
 let failTable = null;
 

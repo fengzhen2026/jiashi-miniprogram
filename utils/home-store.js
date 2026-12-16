@@ -154,6 +154,7 @@ function norm(v) {
   return String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
 }
 function nowIso() { return new Date().toISOString(); }
+function visLabel(v) { return v === 'only_me' ? '仅自己可见' : (v === 'core_family' ? '核心家人可见' : '全家可见'); }
 
 function getSession() {
   return cloud.auth.getSession().then(function (r) {
@@ -177,6 +178,48 @@ function newBatchId() {
 }
 
 // ---------- 行映射 ----------
+// ---------- 变更历史（V1：事件级日志 + 可见性同步 + 级联清理） ----------
+const HIST_FIELD_LABEL = {
+  title: '名称', location: '位置', space: '空间', category: '分类',
+  note: '备注', visibility: '可见性', photoKey: '照片',
+};
+const HIST_FIELDS = ['title', 'location', 'space', 'category', 'note'];
+const HIST_LIMIT = 20;
+
+// 把一次 update 的 patch 与旧行 diff，生成一条事件级摘要；返回 null 表示无变化
+function diffSummary(oldRow, newRow, patch) {
+  if (!oldRow) return null;
+  const parts = [];
+  HIST_FIELDS.forEach(function (k) {
+    if (patch[k] === undefined) return;
+    const before = norm(oldRow[k]);
+    const after = norm(patch[k]);
+    if (before !== after) {
+      parts.push(HIST_LABEL[k] + '：' + (before || '空') + ' → ' + (after || '空'));
+    }
+  });
+  if (patch.visibility !== undefined) {
+    const bv = oldRow.visibility || 'only_me';
+    const av = patch.visibility;
+    if (bv !== av) parts.push('可见性：' + visLabel(bv) + ' → ' + visLabel(av));
+  }
+  if (!parts.length) return null;
+  return parts.join('；');
+}
+const HIST_LABEL = HIST_FIELD_LABEL;
+
+function historyRow(item, action, summary, actor, patch) {
+  const visibility = (patch && patch.visibility !== undefined) ? patch.visibility : (item.visibility || 'only_me');
+  const fam = (visibility !== 'only_me') ? (item.family_id || null) : null;
+  return {
+    item_id: Number(item.id), owner_id: item.owner_id || '',
+    family_id: fam ? Number(fam) : null,
+    visibility: visibility, action: action,
+    field: null, from_value: null, to_value: summary || null,
+    actor_name: actor || '', created_at: nowIso(),
+  };
+}
+
 function rowToItem(row, me) {
   return {
     id: row.id,
@@ -194,6 +237,8 @@ function rowToItem(row, me) {
     familyId: row.family_id || null,
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
+    updatedBy: row.updated_by || '',
+    updatedByName: row.updated_by_name || row.owner_name || '',
     // 只有创建者可改（RLS update/delete = owner_id = auth.uid()），前端据此隐藏操作按钮
     canEdit: me ? String(row.owner_id || '') === String(me) : false,
   };
@@ -255,7 +300,13 @@ function createStore() {
           if (r.error) return { data: null, error: r.error };
           const created = Array.isArray(r.data) ? r.data[0] : null;
           if (!created) return { data: null, error: ERR.NOT_FOUND };
-          return { data: rowToItem(created, ctx.session.user.id), error: null };
+          const actor = ctx.session.user.name || '';
+          const hrow = historyRow(created, 'create', '创建了这条记录', actor, {});
+          return safe(cloud.database.from('home_item_history').insert(hrow).then(function (hr) {
+            const out = { data: rowToItem(created, ctx.session.user.id), error: null };
+            if (hr && hr.error) out.warning = '已记下，但历史记录可能不完整';
+            return out;
+          }));
         }));
       });
     },
@@ -281,15 +332,52 @@ function createStore() {
           }
         }
         if (patch.verifiedAt !== undefined) row.verified_at = patch.verifiedAt;
-        return safe(cloud.database.from('home_items').update(row)
-          .eq('id', Number(id))
-          .select()
-          .then(function (r) {
-            if (r.error) return { data: null, error: r.error };
-            const affected = Array.isArray(r.data) ? r.data : [];
-            if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
-            return { data: rowToItem(affected[0], ctx.session.user.id), error: null };
-          }));
+        row.updated_by = ctx.session.user.id || '';
+        row.updated_by_name = ctx.session.user.name || '';
+        const actor = ctx.session.user.name || '';
+        const wantDemote = patch.visibility === 'only_me';
+
+        // 先取旧行（用于 diff 与可见性判定）；读失败不阻断主更新，仅跳过日志
+        return safe(cloud.database.from('home_items').select('*').eq('id', Number(id)).then(function (oldRes) {
+          const oldRow = oldRes && !oldRes.error && Array.isArray(oldRes.data) ? oldRes.data[0] : null;
+          return safe(cloud.database.from('home_items').update(row)
+            .eq('id', Number(id))
+            .select()
+            .then(function (r) {
+              if (r.error) return { data: null, error: r.error };
+              const affected = Array.isArray(r.data) ? r.data : [];
+              if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+              const saved = affected[0];
+              const out = { data: rowToItem(saved, ctx.session.user.id), error: null };
+              const extra = [];
+
+              // 可见性降级：把该条目全部历史同步降为 only_me（P0）
+              if (wantDemote && oldRow && oldRow.visibility !== 'only_me') {
+                extra.push(safe(cloud.database.from('home_item_history')
+                  .update({ visibility: 'only_me', family_id: null })
+                  .eq('item_id', Number(id))
+                  .then(function (dr) { return { demoteError: dr && dr.error ? dr.error : null }; })));
+              }
+              // 事件级日志：一次提交合并一条；无变化不写
+              const summary = diffSummary(oldRow, saved, patch);
+              if (summary) {
+                const hrow = historyRow(saved, 'edit', summary, actor, patch);
+                extra.push(safe(cloud.database.from('home_item_history').insert(hrow).then(function (hr) {
+                  return { logError: hr && hr.error ? hr.error : null };
+                })));
+              }
+              if (!extra.length) return out;
+              return Promise.all(extra).then(function (rs) {
+                const warnings = [];
+                rs.forEach(function (x) {
+                  if (x && x.demoteError) warnings.push('历史可见性同步未完成，请重试');
+                  if (x && x.logError) warnings.push('历史记录可能不完整');
+                });
+                if (warnings.length) out.warning = warnings.join('；');
+                return out;
+              });
+            }));
+        }));
       });
     },
 
@@ -314,7 +402,17 @@ function createStore() {
             if (r.error) return { data: null, error: r.error };
             const removed = Array.isArray(r.data) ? r.data : [];
             if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
-            return { data: { removed: removed.length }, error: null };
+            const cleanups = ['home_item_history', 'home_item_moves', 'home_item_old_locations'].map(function (t) {
+              return safe(cloud.database.from(t).delete().eq('item_id', Number(id)).select().then(function (cr) {
+                return { table: t, error: cr && cr.error ? cr.error : null };
+              }));
+            });
+            return Promise.all(cleanups).then(function (rs) {
+              const out = { data: { removed: removed.length }, error: null };
+              const failed = rs.filter(function (x) { return x && x.error; }).map(function (x) { return x.table; });
+              if (failed.length) out.warning = '记录已删除，但部分历史未清理：' + failed.join('、');
+              return out;
+            });
           }));
       });
     },
@@ -361,6 +459,52 @@ function createStore() {
             }),
             error: null,
           };
+        }));
+      });
+    },
+
+    // 变更历史：home_item_history（事件级）+ home_item_moves（位置整理）合并，倒序，最多 20 条
+    // 两条查询独立，任一失败只记录 warning，另一路仍展示（历史面板只读，非关键路径）
+    listHistory(itemId) {
+      return requireSession().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        let q = cloud.database.from('home_item_history').select('*');
+        if (itemId) q = q.eq('item_id', Number(itemId));
+        return safe(q.order('created_at', { ascending: false }).then(function (r) {
+          if (r.error) return { data: null, error: r.error };
+          const edits = (r.data || []).map(function (row) {
+            return {
+              id: 'h' + row.id, kind: row.action || 'edit',
+              text: row.to_value || '', actorName: row.actor_name || '',
+              createdAt: row.created_at || null,
+              visibility: row.visibility || 'only_me',
+            };
+          });
+          return safe(cloud.database.from('home_item_moves')
+            .select('*').order('created_at', { ascending: false }).then(function (mr) {
+              const warnings = [];
+              let moves = [];
+              if (mr && mr.error) {
+                warnings.push('位置整理记录暂不可用');
+              } else {
+                moves = (mr.data || []).filter(function (row) {
+                  return !itemId || Number(row.item_id) === Number(itemId);
+                }).map(function (row) {
+                  return {
+                    id: 'm' + row.id, kind: 'move',
+                    text: '位置：' + (row.from_location || '空') + ' → ' + (row.to_location || '空'),
+                    actorName: '', createdAt: row.created_at || null,
+                    visibility: row.visibility || 'only_me',
+                  };
+                });
+              }
+              const all = edits.concat(moves).sort(function (a, b) {
+                return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+              }).slice(0, HIST_LIMIT);
+              const out = { data: all, error: null };
+              if (warnings.length) out.warning = warnings.join('；');
+              return out;
+            }));
         }));
       });
     },
@@ -534,6 +678,7 @@ module.exports = {
   CATEGORY_PRESETS: CATEGORY_PRESETS.slice(),
   allSpaces, allCategories, addCustomVocab, readVocab,
   suggestTitles, suggestLocations, findSameTitle, guessSpace, guessCategory,
+  _diffSummary: diffSummary, _visibilityLabel: visLabel,
   _rowToItem: rowToItem,
   _itemToRow: itemToRow,
   _norm: norm,

@@ -57,9 +57,19 @@
       <view wx:if="{{item.stale && item.canEdit}}" class="stale-hint" bindtap="markVerified" data-id="{{item.id}}">
         <text>超过 3 个月未确认 · 点此确认还在</text>
       </view>
-      <view class="item-actions" wx:if="{{item.canEdit}}">
-        <text class="act" bindtap="openEdit" data-id="{{item.id}}">修改</text>
-        <text class="act act-danger" bindtap="removeItem" data-id="{{item.id}}">删除</text>
+      <view class="item-foot">
+        <text class="item-meta">{{item.updatedMeta}}</text>
+        <view class="more-wrap">
+          <text class="more-btn" catchtap="toggleMenu" data-id="{{item.id}}">⋯</text>
+          <view wx:if="{{activeMenuId === item.id}}" class="more-menu">
+            <view class="more-item" catchtap="openHistory" data-id="{{item.id}}">变更历史</view>
+            <block wx:if="{{item.canEdit}}">
+              <view class="more-item" catchtap="openEditFromMenu" data-id="{{item.id}}">修改</view>
+              <view class="more-item more-danger" catchtap="removeFromMenu" data-id="{{item.id}}">删除</view>
+            </block>
+            <view wx:else class="more-tip">他人共享 · 仅可查看</view>
+          </view>
+        </view>
       </view>
     </view>
   </view>
@@ -175,6 +185,36 @@
       <view class="sheet-actions">
         <view class="btn btn-ghost" catchtap="closeReorg">取消</view>
         <view class="btn btn-primary" catchtap="submitReorg">提交整理</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 变更历史弹层（只读） -->
+  <view wx:if="{{historyOpen}}" class="mask" catchtap="closeHistory">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">变更历史</text>
+        <text class="sheet-close" catchtap="closeHistory">×</text>
+      </view>
+      <view class="history-notice">历史仅对可见范围内成员开放 · 只读</view>
+      <view wx:if="{{historyLoading}}" class="history-empty">加载中…</view>
+      <view wx:elif="{{!historyList.length}}" class="history-empty">暂无变更记录</view>
+      <scroll-view wx:else scroll-y class="history-list">
+        <view wx:for="{{historyList}}" wx:key="id" class="history-row">
+          <view class="history-dot"></view>
+          <view class="history-body">
+            <view class="history-line1">
+              <text class="history-kind kind-{{item.kind}}">{{item.label}}</text>
+              <text class="history-time">{{item.time}}</text>
+            </view>
+            <text class="history-text">{{item.text}}</text>
+            <text wx:if="{{item.actor}}" class="history-actor">操作人：{{item.actor}}</text>
+          </view>
+        </view>
+      </scroll-view>
+      <view wx:if="{{historyWarning}}" class="history-warning">{{historyWarning}}</view>
+      <view class="sheet-actions">
+        <view class="btn btn-primary" catchtap="closeHistory">知道了</view>
       </view>
     </view>
   </view>
