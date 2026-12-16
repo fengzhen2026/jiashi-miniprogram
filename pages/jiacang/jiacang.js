@@ -25,6 +25,13 @@ Page({
       { key: 'family', label: '全家可见', desc: '家庭成员可见' },
     ],
     spaceIndex: 8,
+    categoryOptions: home.CATEGORY_PRESETS,
+    titleSuggestions: [],
+    locationSuggestions: [],
+    categorySuggestion: '',
+    showCustomSpace: false,
+    customSpaceName: '',
+    noteOpen: false,
 
     // 整理模式
     reorgOpen: false,
@@ -36,7 +43,10 @@ Page({
   },
 
   onLoad() { this.resetForm(); },
-  onShow() { this.load(); },
+  onShow() {
+    this.setData({ spaces: home.allSpaces(), categoryOptions: home.allCategories() });
+    this.load();
+  },
 
   load() {
     const self = this;
@@ -62,7 +72,10 @@ Page({
     const store = home.createStore();
     let list = self.data.all;
     if (self.data.activeSpace !== 'all') {
-      list = list.filter(function (it) { return it.space === self.data.activeSpace; });
+      const active = self.data.activeSpace;
+      list = list.filter(function (it) {
+        return it.space === active || (active !== '其他' && it.space.indexOf(active) === 0);
+      });
     }
     const searched = store.search(self.data.keyword, list, self.data.oldRows).data || [];
     const decorated = searched.map(function (it) {
@@ -97,10 +110,16 @@ Page({
 
   // ---------- 录入 / 编辑 ----------
   resetForm() {
+    const spaces = home.allSpaces();
+    let si = spaces.indexOf('其他');
     this.setData({
       form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me' },
-      spaceIndex: home.SPACES.indexOf('其他') >= 0 ? home.SPACES.indexOf('其他') : 8,
+      spaces: spaces,
+      categoryOptions: home.allCategories(),
+      spaceIndex: si >= 0 ? si : spaces.length - 1,
       editId: null,
+      titleSuggestions: [], locationSuggestions: [], categorySuggestion: '',
+      showCustomSpace: false, customSpaceName: '', noteOpen: false,
     });
   },
 
@@ -110,7 +129,7 @@ Page({
     const id = Number(e.currentTarget.dataset.id);
     const it = this.data.all.find(function (x) { return x.id === id; });
     if (!it) return;
-    const si = home.SPACES.indexOf(it.space);
+    const si = this.data.spaces.indexOf(it.space);
     this.setData({
       editorOpen: true,
       editId: it.id,
@@ -122,19 +141,118 @@ Page({
     });
   },
 
-  closeEditor() { this.setData({ editorOpen: false }); },
+  closeEditor() {
+    clearTimeout(this._suggestTimer);
+    this.setData({ editorOpen: false, titleSuggestions: [], locationSuggestions: [] });
+  },
   noop() {},
 
   onField(e) {
     const key = e.currentTarget.dataset.field;
+    const value = e.detail.value;
     const patch = {};
-    patch['form.' + key] = e.detail.value;
+    patch['form.' + key] = value;
+    if (key === 'category') patch.categorySuggestion = '';
     this.setData(patch);
+    if (key !== 'title' && key !== 'location') return;
+
+    const self = this;
+    clearTimeout(this._suggestTimer);
+    this._suggestTimer = setTimeout(function () {
+      if (key === 'title') {
+        self.setData({
+          titleSuggestions: home.suggestTitles(value, self.data.all, 5),
+          locationSuggestions: [],
+          categorySuggestion: home.guessCategory(value),
+        });
+      } else {
+        const next = {
+          locationSuggestions: home.suggestLocations(value, self.data.all, 5),
+          titleSuggestions: [],
+        };
+        if (!self.data.form.space || self.data.form.space === '其他') {
+          const guessed = home.guessSpace(value, self.data.spaces);
+          if (guessed) {
+            const gi = self.data.spaces.indexOf(guessed);
+            next['form.space'] = guessed;
+            next.spaceIndex = gi >= 0 ? gi : 0;
+          }
+        }
+        self.setData(next);
+      }
+    }, 150);
+  },
+
+  pickTitleSuggestion(e) {
+    const idx = Number(e.currentTarget.dataset.index);
+    const s = this.data.titleSuggestions[idx];
+    if (!s) return;
+    const patch = { 'form.title': s.text, titleSuggestions: [], locationSuggestions: [] };
+    if (s.source === 'history' && s.item) {
+      patch['form.location'] = s.item.location || '';
+      patch['form.space'] = s.item.space || '其他';
+      patch['form.category'] = s.item.category || '';
+      const si = this.data.spaces.indexOf(s.item.space);
+      patch.spaceIndex = si >= 0 ? si : this.data.spaces.length - 1;
+    }
+    patch.categorySuggestion = home.guessCategory(s.text);
+    this.setData(patch);
+  },
+
+  pickLocationSuggestion(e) {
+    const idx = Number(e.currentTarget.dataset.index);
+    const s = this.data.locationSuggestions[idx];
+    if (!s) return;
+    const patch = { 'form.location': s.text, locationSuggestions: [], titleSuggestions: [] };
+    if (s.space) {
+      const si = this.data.spaces.indexOf(s.space);
+      if (si >= 0) { patch['form.space'] = s.space; patch.spaceIndex = si; }
+    }
+    this.setData(patch);
+  },
+
+  applyCategorySuggestion() {
+    const c = this.data.categorySuggestion;
+    if (!c) return;
+    this.setData({ 'form.category': c, categorySuggestion: '' });
+  },
+
+  onCategoryTap(e) {
+    const c = e.currentTarget.dataset.cat;
+    this.setData({ 'form.category': this.data.form.category === c ? '' : c });
+  },
+
+  toggleNote() { this.setData({ noteOpen: !this.data.noteOpen }); },
+
+  onCustomSpaceInput(e) { this.setData({ customSpaceName: e.detail.value }); },
+
+  toggleCustomSpace() {
+    this.setData({ showCustomSpace: !this.data.showCustomSpace, customSpaceName: '' });
+  },
+
+  addCustomSpace() {
+    const self = this;
+    const res = home.addCustomVocab('space', this.data.customSpaceName);
+    if (res.error) { wx.showToast({ title: res.error.message, icon: 'none' }); return; }
+    const spaces = res.data;
+    const name = home._norm(self.data.customSpaceName);
+    const si = spaces.indexOf(name);
+    self.setData({
+      spaces: spaces, spaceIndex: si >= 0 ? si : 0,
+      'form.space': name, showCustomSpace: false, customSpaceName: '',
+    });
+    wx.showToast({ title: res.exists ? '已存在该空间' : '已添加空间', icon: 'none' });
   },
 
   onSpaceChange(e) {
     const idx = Number(e.detail.value);
-    this.setData({ spaceIndex: idx, 'form.space': home.SPACES[idx] || '其他' });
+    this.setData({ spaceIndex: idx, 'form.space': this.data.spaces[idx] || '其他' });
+  },
+
+  onSpaceChip(e) {
+    const space = e.currentTarget.dataset.space;
+    const idx = this.data.spaces.indexOf(space);
+    this.setData({ 'form.space': space, spaceIndex: idx >= 0 ? idx : 0 });
   },
 
   onVisibility(e) {
@@ -152,19 +270,46 @@ Page({
       title: home._norm(f.title), location: home._norm(f.location),
       category: home._norm(f.category), note: home._norm(f.note),
     });
+    if (payload.category) home.addCustomVocab('category', payload.category);
     const store = home.createStore();
-    const task = this.data.editId
-      ? store.update(this.data.editId, payload)
-      : store.create(payload);
-    task.then(function (res) {
-      if (res.error) {
-        wx.showToast({ title: res.error.message || '保存失败', icon: 'none' });
+    let task;
+    if (self.data.editId) {
+      // 显式编辑：保留用户主动修改可见性的能力
+      task = store.update(self.data.editId, payload);
+    } else {
+      const same = home.findSameTitle(payload.title, self.data.all);
+      if (same && same.canEdit) {
+        wx.showModal({
+          title: '已有同名记录',
+          content: '「' + same.title + '」已在「' + (same.location || '未填位置') + '」。更新原记录，还是新建一条？',
+          confirmText: '更新原记录',
+          cancelText: '新建一条',
+          success: function (r) {
+            const t = r.confirm
+              ? store.updateLocked(same.id, payload)
+              : store.create(payload);
+            t.then(function (res2) { self._afterSave(res2, payload); });
+          },
+        });
         return;
       }
-      self.setData({ editorOpen: false });
-      wx.showToast({ title: self.data.editId ? '已更新' : '已记下', icon: 'success' });
-      self.load();
+      task = store.create(payload);
+    }
+    task.then(function (res) {
+      self._afterSave(res, payload);
     });
+  },
+
+  _afterSave(res, payload) {
+    const self = this;
+    if (res.error) {
+      wx.showToast({ title: res.error.message || '保存失败', icon: 'none' });
+      return;
+    }
+    self.setData({ editorOpen: false });
+    const hint = (payload.visibility === 'only_me' && !self.data.editId) ? '已记下（仅自己可见）' : '已记下';
+    wx.showToast({ title: hint, icon: 'success' });
+    self.load();
   },
 
   removeItem(e) {
@@ -213,7 +358,7 @@ Page({
 
   onReorgSpace(e) {
     const idx = Number(e.detail.value);
-    this.setData({ reorgSpaceIndex: idx, reorgTarget: home.SPACES[idx] || '其他' });
+    this.setData({ reorgSpaceIndex: idx, reorgTarget: this.data.spaces[idx] || '其他' });
   },
 
   toggleReorg(e) {

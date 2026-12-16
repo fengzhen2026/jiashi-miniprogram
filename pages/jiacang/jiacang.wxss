@@ -80,3 +80,21 @@
 .reorg-name { display: block; font-size: var(--fs-callout); font-weight: var(--fw-emphasis); }
 .reorg-from { display: block; font-size: var(--fs-footnote); color: var(--label-3); }
 .reorg-input { width: 200rpx; height: 72rpx; background: var(--bg); border: 1rpx solid var(--hairline); border-radius: var(--r-control); padding: 0 var(--sp-3); font-size: var(--fs-footnote); flex-shrink: 0; }
+
+/* 录入推荐：联想浮层 / chip / 自定义词表 */
+.suggest-box { border: 1rpx solid var(--hairline); border-top: 0; border-radius: 0 0 var(--r-control) var(--r-control); background: var(--bg-elevated); max-height: 240rpx; overflow-y: auto; }
+.suggest-row { display: flex; align-items: center; justify-content: space-between; padding: 16rpx var(--sp-4); border-bottom: 1rpx solid var(--hairline); }
+.suggest-text { font-size: var(--fs-callout); color: var(--label-1); }
+.suggest-src { font-size: var(--fs-footnote); color: var(--label-3); }
+.suggest-inline { margin-top: 12rpx; font-size: var(--fs-footnote); color: var(--brand); }
+.suggest-use { color: var(--label-3); margin-left: 8rpx; }
+.chip-row { display: flex; gap: 12rpx; overflow-x: auto; padding: 4rpx 0 8rpx; }
+.chip-row-wrap { flex-wrap: wrap; overflow: visible; }
+.chip { flex: none; padding: 10rpx 22rpx; border: 1rpx solid var(--hairline); border-radius: var(--r-pill); background: var(--bg); font-size: var(--fs-callout); color: var(--label-2); }
+.chip.on { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand); font-weight: var(--fw-bold); }
+.chip-add { border-style: dashed; color: var(--brand); }
+.chip-cat { font-size: var(--fs-footnote); padding: 8rpx 18rpx; }
+.custom-row { display: flex; gap: 12rpx; margin-top: 12rpx; }
+.custom-input { flex: 1; height: 72rpx; background: var(--bg); border: 1rpx solid var(--hairline); border-radius: var(--r-control); padding: 0 var(--sp-3); font-size: var(--fs-callout); }
+.custom-add { width: 120rpx; height: 72rpx; line-height: 72rpx; text-align: center; background: var(--brand); color: #fff; border-radius: var(--r-control); font-size: var(--fs-callout); }
+.note-toggle { display: flex; justify-content: space-between; }

@@ -18,6 +18,132 @@ const ERR = {
 const VISIBILITY = ['only_me', 'core_family', 'family'];
 const SPACES = ['玄关', '客厅', '卧室', '书房', '厨房', '卫生间', '阳台', '储物间', '其他'];
 
+// ---------- 录入推荐词库（仅常量与词表，不含任何条目内容） ----------
+const TITLE_PRESETS = [
+  '冬季手套','手套','围巾','帽子','口罩','羽绒服','大衣','毛衣','袜子','鞋子',
+  '证件照','身份证','户口本','护照','医保卡','社保卡','驾驶证','营业执照',
+  '常用药','感冒药','创可贴','体温计','血压计','维生素',
+  '充电器','数据线','充电宝','耳机','鼠标','键盘','U盘','硬盘',
+  '工具箱','螺丝刀','剪刀','胶带','雨伞','手电筒','电池','钥匙',
+];
+const CATEGORY_PRESETS = ['衣物','证件','药品','工具','书籍','数码','食品','文件','清洁','儿童','户外','其他'];
+const VOCAB_KEY = 'jiashi_jiacang_custom_vocab_v1';
+const CATEGORY_RULES = {
+  '衣物': ['冬季手套','手套','围巾','帽子','口罩','羽绒服','大衣','毛衣','袜子','鞋子','衣服','裤子'],
+  '证件': ['证件照','证件','身份证','户口本','护照','医保卡','社保卡','驾驶证','营业执照','合同'],
+  '药品': ['常用药','感冒药','创可贴','体温计','血压计','维生素','医用','药品'],
+  '数码': ['充电器','数据线','充电宝','耳机','鼠标','键盘','U盘','硬盘','手机','电脑','平板'],
+  '工具': ['工具箱','螺丝刀','剪刀','胶带','钳子','扳手','工具'],
+  '书籍': ['绘本','杂志','字典','书本','书籍'],
+  '食品': ['零食','茶叶','咖啡','调料','食品'],
+  '清洁': ['洗衣液','洗洁精','拖把','扫把','纸巾','清洁'],
+  '儿童': ['玩具','奶粉','尿不湿','儿童'],
+  '户外': ['帐篷','登山','钓鱼','露营','雨伞','户外'],
+  '文件': ['文件','档案','票据','账单','说明书'],
+};
+
+function readVocab() {
+  try {
+    const v = wx.getStorageSync(VOCAB_KEY);
+    if (v && typeof v === 'object') {
+      return {
+        spaces: Array.isArray(v.spaces) ? v.spaces : [],
+        categories: Array.isArray(v.categories) ? v.categories : [],
+      };
+    }
+  } catch (e) {}
+  return { spaces: [], categories: [] };
+}
+function writeVocab(v) {
+  try { wx.setStorageSync(VOCAB_KEY, v); } catch (e) {}
+}
+function allSpaces() {
+  const extra = readVocab().spaces.filter(function (x) { return SPACES.indexOf(x) < 0; });
+  return SPACES.concat(extra);
+}
+function allCategories() {
+  const extra = readVocab().categories.filter(function (x) { return CATEGORY_PRESETS.indexOf(x) < 0; });
+  return CATEGORY_PRESETS.concat(extra);
+}
+function addCustomVocab(type, raw) {
+  const name = norm(raw).slice(0, 12);
+  if (!name) return { data: null, error: { code: 'INVALID_VOCAB', message: '请输入名称' } };
+  const v = readVocab();
+  const key = type === 'space' ? 'spaces' : 'categories';
+  const base = type === 'space' ? SPACES : CATEGORY_PRESETS;
+  if (base.indexOf(name) >= 0 || v[key].indexOf(name) >= 0) {
+    return { data: allList(type), error: null, exists: true };
+  }
+  v[key] = v[key].concat([name]).slice(-30);
+  writeVocab(v);
+  return { data: allList(type), error: null, exists: false };
+}
+function allList(type) { return type === 'space' ? allSpaces() : allCategories(); }
+
+// 联想：只吃「当前条目」数组 + 常量，绝不读取旧位置索引，也不落盘
+function suggestTitles(input, items, limit) {
+  const q = norm(input).toLowerCase();
+  const max = limit || 5;
+  if (!q) return [];
+  const out = [];
+  const seen = {};
+  (items || []).forEach(function (it) {
+    const t = norm(it && it.title);
+    const k = t.toLowerCase();
+    if (!t || seen[k] || k.indexOf(q) < 0) return;
+    seen[k] = 1;
+    out.push({ text: t, source: 'history', itemId: it.id, item: it });
+  });
+  TITLE_PRESETS.forEach(function (t) {
+    const k = t.toLowerCase();
+    if (seen[k] || k.indexOf(q) < 0) return;
+    seen[k] = 1;
+    out.push({ text: t, source: 'preset', itemId: null, item: null });
+  });
+  return out.slice(0, max);
+}
+function suggestLocations(input, items, limit) {
+  const q = norm(input).toLowerCase();
+  const max = limit || 5;
+  if (!q) return [];
+  const out = [];
+  const seen = {};
+  (items || []).forEach(function (it) {
+    const loc = norm(it && it.location);
+    const k = loc.toLowerCase();
+    if (!loc || seen[k] || k.indexOf(q) < 0) return;
+    seen[k] = 1;
+    out.push({ text: loc, space: norm(it && it.space) });
+  });
+  return out.slice(0, max);
+}
+function findSameTitle(title, items) {
+  const t = norm(title);
+  if (!t) return null;
+  const hit = (items || []).filter(function (it) { return norm(it && it.title) === t; });
+  if (!hit.length) return null;
+  return hit.filter(function (it) { return it.canEdit; })[0] || hit[0];
+}
+function guessSpace(text, spaces) {
+  const t = norm(text);
+  if (!t) return '';
+  const pool = (spaces || allSpaces()).filter(function (x) { return x && x !== '其他'; });
+  let best = '';
+  pool.forEach(function (x) { if (t.indexOf(x) >= 0 && x.length > best.length) best = x; });
+  return best;
+}
+function guessCategory(title) {
+  const t = norm(title);
+  if (!t) return '';
+  let best = '', bestLen = 0;
+  Object.keys(CATEGORY_RULES).forEach(function (cat) {
+    CATEGORY_RULES[cat].forEach(function (word) {
+      if (t.indexOf(word) >= 0 && word.length > bestLen) { best = cat; bestLen = word.length; }
+    });
+  });
+  return best;
+}
+
 function fail(msg) {
   return { data: null, error: { code: 'CLIENT_EXCEPTION', message: (msg && msg.message) || String(msg) } };
 }
@@ -165,6 +291,16 @@ function createStore() {
             return { data: rowToItem(affected[0], ctx.session.user.id), error: null };
           }));
       });
+    },
+
+    // 同名「更新」专用：只写白名单字段，锁定 visibility/family_id/owner_id
+    updateLocked(id, patch) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      const safePatch = {};
+      ['title', 'location', 'space', 'category', 'note', 'photoKey'].forEach(function (k) {
+        if (patch && patch[k] !== undefined) safePatch[k] = patch[k];
+      });
+      return this.update(id, safePatch);
     },
 
     remove(id) {
@@ -394,6 +530,10 @@ module.exports = {
   createStore,
   SPACES: SPACES.slice(),
   VISIBILITY: VISIBILITY.slice(),
+  TITLE_PRESETS: TITLE_PRESETS.slice(),
+  CATEGORY_PRESETS: CATEGORY_PRESETS.slice(),
+  allSpaces, allCategories, addCustomVocab, readVocab,
+  suggestTitles, suggestLocations, findSameTitle, guessSpace, guessCategory,
   _rowToItem: rowToItem,
   _itemToRow: itemToRow,
   _norm: norm,
