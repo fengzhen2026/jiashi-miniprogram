@@ -22,7 +22,8 @@ function chain(table) {
       calls.push(table + '.insert');
       if (failTable === table) return Promise.resolve({ data: null, error: { message: 'insert fail' } });
       const arr = Array.isArray(rows) ? rows : [rows];
-      const made = arr.map((r, i) => Object.assign({ id: Date.now() + i }, r));
+      // 模拟数据库 default auth.uid()：未显式给 owner_id 时由服务端填充
+      const made = arr.map((r, i) => Object.assign({ id: Date.now() + i, owner_id: session.user.id }, r));
       tableData[table] = tableData[table].concat(made);
       const res = Promise.resolve({ data: made, error: null });
       res.select = () => res;
@@ -164,6 +165,19 @@ function ok(name, cond, extra) {
   } else {
     ok('整批撤销成功', false, '无日志可测');
   }
+
+  // canEdit：只把创建者自己的记录标记为可编辑
+  tableData.home_items.push({
+    id: 9999, owner_id: 'u2', title: '他人共享', location: '客厅', space: '客厅',
+    category: '', note: '', photo_key: '', visibility: 'core_family', family_id: 42,
+    verified_at: null, view_count: 0,
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  });
+  const lr = await store.list();
+  const other = (lr.data || []).find(x => x.id === 9999);
+  const mine = (lr.data || []).find(x => x.id !== 9999);
+  ok('他人共享记录 canEdit=false', !!other && other.canEdit === false, other);
+  ok('自己的记录 canEdit=true', !!mine && mine.canEdit === true, mine);
 
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

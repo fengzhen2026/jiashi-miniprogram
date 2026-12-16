@@ -54,10 +54,10 @@
       <view wx:if="{{item.matchedOldText}}" class="old-hint">
         <text>{{item.matchedOldText}}</text>
       </view>
-      <view wx:if="{{item.stale}}" class="stale-hint" bindtap="markVerified" data-id="{{item.id}}">
+      <view wx:if="{{item.stale && item.canEdit}}" class="stale-hint" bindtap="markVerified" data-id="{{item.id}}">
         <text>超过 3 个月未确认 · 点此确认还在</text>
       </view>
-      <view class="item-actions">
+      <view class="item-actions" wx:if="{{item.canEdit}}">
         <text class="act" bindtap="openEdit" data-id="{{item.id}}">修改</text>
         <text class="act act-danger" bindtap="removeItem" data-id="{{item.id}}">删除</text>
       </view>

@@ -51,7 +51,7 @@ function newBatchId() {
 }
 
 // ---------- 行映射 ----------
-function rowToItem(row) {
+function rowToItem(row, me) {
   return {
     id: row.id,
     title: row.title || '',
@@ -68,6 +68,8 @@ function rowToItem(row) {
     familyId: row.family_id || null,
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
+    // 只有创建者可改（RLS update/delete = owner_id = auth.uid()），前端据此隐藏操作按钮
+    canEdit: me ? String(row.owner_id || '') === String(me) : false,
   };
 }
 function itemToRow(payload, ctx) {
@@ -100,12 +102,16 @@ function createStore() {
     list() {
       return requireSession().then(function (ctx) {
         if (ctx.error) return { data: null, error: ctx.error };
+        const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
         return safe(cloud.database.from('home_items')
           .select('*')
           .order('created_at', { ascending: false })
           .then(function (r) {
             if (r.error) return { data: null, error: r.error };
-            return { data: (r.data || []).map(rowToItem), error: null };
+            return {
+              data: (r.data || []).map(function (row) { return rowToItem(row, me); }),
+              error: null,
+            };
           }));
       });
     },
@@ -123,7 +129,7 @@ function createStore() {
           if (r.error) return { data: null, error: r.error };
           const created = Array.isArray(r.data) ? r.data[0] : null;
           if (!created) return { data: null, error: ERR.NOT_FOUND };
-          return { data: rowToItem(created), error: null };
+          return { data: rowToItem(created, ctx.session.user.id), error: null };
         }));
       });
     },
@@ -156,7 +162,7 @@ function createStore() {
             if (r.error) return { data: null, error: r.error };
             const affected = Array.isArray(r.data) ? r.data : [];
             if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
-            return { data: rowToItem(affected[0]), error: null };
+            return { data: rowToItem(affected[0], ctx.session.user.id), error: null };
           }));
       });
     },

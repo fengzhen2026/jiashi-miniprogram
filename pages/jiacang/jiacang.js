@@ -71,6 +71,7 @@ Page({
       out.private = it.visibility === 'only_me';
       out.matchedOldText = it.matchedOld ? ('记忆中的位置：' + it.matchedOld + ' · 已移动') : '';
       out.stale = it.verifiedAt ? self.isStale(it.verifiedAt) : false;
+      out.canEdit = it.canEdit === true;
       return out;
     });
     self.setData({ items: decorated, emptyReason: decorated.length ? 'none' : (self.data.all.length ? 'filter' : 'empty') });
