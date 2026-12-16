@@ -11,7 +11,8 @@
     "pages/detail/detail",
     "pages/report/report",
     "pages/tasks/tasks",
-    "pages/jiacang/jiacang"
+    "pages/jiacang/jiacang",
+    "pages/recycle/recycle"
   ],
   "window": {
     "navigationBarTitleText": "家序",

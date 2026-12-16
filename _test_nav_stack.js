@@ -170,7 +170,7 @@ function newCollect() {
   d2.onLoad({ id: 't1' });
   ok(d2.data.needHomeEntry === false, 'NAV-04 有上一页时不渲染兜底入口', d2.data.needHomeEntry);
 
-  // ===== NAV-05 栈底删除 → navigateBack 失败 → switchTab =====
+  // ===== NAV-05 栈底删除 → 弹回执 → 点返回 → navigateBack 失败 → switchTab =====
   resetCalls();
   stackDepth = 1;
   const d3 = makePage(detailDef);
@@ -179,8 +179,11 @@ function newCollect() {
   d3.data.taskId = 't1';
   d3.removeTask();
   await wait(60);
+  ok(d3.data.deleteDoneVisible === true, 'NAV-05a 栈底删除先弹回执层', d3.data.deleteDoneVisible);
+  ok(calls.switchTab.length === 0, 'NAV-05b 回执未确认前不跳转', calls.switchTab);
+  d3.backAfterDelete();
   ok(calls.switchTab.length === 1 && calls.switchTab[0] === '/pages/index/index',
-    'NAV-05 栈底删除后兜底回今日页', calls.switchTab);
+    'NAV-05c 栈底点返回后兜底回今日页', calls.switchTab);
 
   // ===== NAV-06 redirectTo 失败 → switchTab =====
   resetCalls();

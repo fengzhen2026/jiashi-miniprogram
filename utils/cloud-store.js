@@ -174,8 +174,13 @@ function rowToTask(row) {
     ownerName: row.owner_name || '',
     createdAt: row.created_at ? Date.parse(row.created_at) : 0,
     updatedAt: row.updated_at ? Date.parse(row.updated_at) : 0,
+    deletedAt: Number(row.deleted_at) || 0,
   };
 }
+
+// 回收站：软删除标记保留 30 天，过期视为不可恢复。
+const RECYCLE_DAYS = 30;
+function recycleCutoff() { return Date.now() - RECYCLE_DAYS * 86400000; }
 function taskToRow(payload, ctx) {
   // 微信会话里没有显示名，创建者名取家庭上下文里的本地显示名（加入家庭时填写）。
   const fctx = getFamilyContext() || {};
@@ -224,6 +229,7 @@ function findSimilar(title, dueAt) {
   return safe(cloud.database.from('tasks')
     .select('*')
     .eq('family_id', ctx.familyId)
+    .eq('deleted_at', 0)
     .neq('state', 'done')
     .then(function (r) {
       if (r.error || !r.data) return [];
@@ -326,6 +332,7 @@ function createTaskStore() {
         return safe(cloud.database.from('tasks')
           .select('*')
           .eq('family_id', ctx.familyId)
+          .eq('deleted_at', 0)
           .order('created_at', { ascending: false })
           .then(function (r) {
             if (r.error) return { data: null, error: r.error };
@@ -403,19 +410,79 @@ function createTaskStore() {
       });
     },
 
+    // 软删除：写 deleted_at 时间戳，30 天内可从回收站恢复。
+    // 走 tasks_update 策略（家庭成员可写），不再受 tasks_delete 的 owner 限制。
     remove(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return requireIdentity().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        return safe(cloud.database.from('tasks')
+          .update({ deleted_at: Date.now(), updated_at: new Date().toISOString() })
+          .eq('id', Number(id))
+          .eq('family_id', ctx.familyId)
+          .eq('deleted_at', 0)
+          .select()
+          .then(function (r) {
+            if (r.error) return { data: null, error: r.error };
+            const affected = Array.isArray(r.data) ? r.data : [];
+            if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+            return { data: { removed: affected.length }, error: null };
+          }));
+      });
+    },
+
+    // 回收站列表：仅 30 天内的软删除记录，按删除时间倒序。
+    listDeleted() {
+      return requireIdentity().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        return safe(cloud.database.from('tasks')
+          .select('*')
+          .eq('family_id', ctx.familyId)
+          .gt('deleted_at', 0)
+          .gte('deleted_at', recycleCutoff())
+          .order('deleted_at', { ascending: false })
+          .then(function (r) {
+            if (r.error) return { data: null, error: r.error };
+            return { data: (r.data || []).map(rowToTask), error: null };
+          }));
+      });
+    },
+
+    // 恢复：清空删除标记。过期记录拒绝恢复。
+    restore(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return requireIdentity().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        return safe(cloud.database.from('tasks')
+          .update({ deleted_at: 0, updated_at: new Date().toISOString() })
+          .eq('id', Number(id))
+          .eq('family_id', ctx.familyId)
+          .gte('deleted_at', recycleCutoff())
+          .select()
+          .then(function (r) {
+            if (r.error) return { data: null, error: r.error };
+            const affected = Array.isArray(r.data) ? r.data : [];
+            if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+            return { data: { restored: affected.length }, error: null };
+          }));
+      });
+    },
+
+    // 彻底删除：物理删除，仅用于回收站内二次确认。
+    purge(id) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       return requireIdentity().then(function (ctx) {
         if (ctx.error) return { data: null, error: ctx.error };
         return safe(cloud.database.from('tasks').delete()
           .eq('id', Number(id))
           .eq('family_id', ctx.familyId)
+          .gt('deleted_at', 0)
           .select()
           .then(function (r) {
             if (r.error) return { data: null, error: r.error };
             const removed = Array.isArray(r.data) ? r.data : [];
             if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
-            return { data: { removed: removed.length }, error: null };
+            return { data: { purged: removed.length }, error: null };
           }));
       });
     },

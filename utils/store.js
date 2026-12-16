@@ -23,7 +23,7 @@ function backend() {
 // 页面在模块加载时缓存 createTaskStore() 结果，而模式在 onboarding 时才确定；
 // 若直接返回 backend().createTaskStore()，缓存会绑死当时模式，切演示/正式后静默走错后端。
 // 因此这里返回按调用时分发的包装：每次方法调用都按当前模式取实例。
-const TASK_STORE_METHODS = ['list', 'create', 'update', 'remove', 'addLog'];
+const TASK_STORE_METHODS = ['list', 'create', 'update', 'remove', 'addLog', 'listDeleted', 'restore', 'purge'];
 function createTaskStore() {
   let mode = null;
   let inst = null;

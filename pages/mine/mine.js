@@ -238,10 +238,8 @@ Page({
   },
 
   showRecycle() {
-    const content = this.data.demoMode
-      ? '演示模式下删除的示例事务仅在本次体验中移除；退出演示会清空全部示例数据。'
-      : '删除的事务保留 30 天，可随时恢复；云端版支持跨设备恢复。';
-    wx.showModal({ title: '回收站', content: content, showCancel: false, confirmText: '知道了' });
+    // 演示模式的回收站同样可用（local-store 软删除）；退出演示会清空示例数据。
+    wx.navigateTo({ url: '/pages/recycle/recycle' });
   },
 
   // 退出：演示模式清示例并回到正式入口；正式模式退出登录。

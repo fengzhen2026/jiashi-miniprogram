@@ -356,6 +356,7 @@ function findSimilar(title, dueAt) {
   const items = read(keys().TASK) || [];
   const windowMs = 2 * 86400000;
   const matches = items.filter(function (t) {
+    if (t.deletedAt) return false;
     if (t.state === 'done') return false;
     const t2 = normalizeTitle(t.title);
     if (!t2) return false;
@@ -375,12 +376,17 @@ function findSimilar(title, dueAt) {
 }
 
 // ---------- 事务 store（对外契约不变） ----------
+// 回收站：软删除标记 30 天内可恢复，与云端 RECYCLE_DAYS 对齐。
+const RECYCLE_DAYS = 30;
+function recycleCutoff() { return Date.now() - RECYCLE_DAYS * 86400000; }
+
 function createTaskStore() {
   return {
     list() {
       return safely(function () {
         if (isDemoMode()) seedDemo();
-        const items = read(keys().TASK) || [];
+        // 已软删除的事务不进入正常列表。
+        const items = (read(keys().TASK) || []).filter(function (t) { return !t.deletedAt; });
         // 与云端 viewerViewType 对齐：已完成恒为 done。
         // 否则用户自建事务完成后仍带「待我处理」标记，出现「待我处理 + 已完成」并列。
         const fixed = items.map(function (t) {
@@ -464,15 +470,62 @@ function createTaskStore() {
         return { data: next, error: null };
       });
     },
+    // 软删除：写 deletedAt，30 天内可从回收站恢复。
     remove(id) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       return safely(function () {
         const K = keys();
         const items = read(K.TASK) || [];
-        const filtered = items.filter(function (t) { return t.id !== String(id); });
+        let hit = 0;
+        const next = items.map(function (t) {
+          if (String(t.id) === String(id) && !t.deletedAt) { hit++; return Object.assign({}, t, { deletedAt: Date.now() }); }
+          return t;
+        });
+        if (!hit) return { data: null, error: ERR.NOT_FOUND };
+        write(K.TASK, next);
+        return { data: { removed: hit }, error: null };
+      });
+    },
+    // 回收站列表：仅 30 天内软删除记录，按删除时间倒序。
+    listDeleted() {
+      return safely(function () {
+        const items = read(keys().TASK) || [];
+        const cutoff = recycleCutoff();
+        const deleted = items.filter(function (t) {
+          return t.deletedAt && t.deletedAt >= cutoff;
+        }).sort(function (a, b) { return b.deletedAt - a.deletedAt; });
+        return { data: deleted, error: null };
+      });
+    },
+    // 恢复：清空删除标记，过期记录拒绝恢复。
+    restore(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return safely(function () {
+        const K = keys();
+        const items = read(K.TASK) || [];
+        let hit = 0;
+        const next = items.map(function (t) {
+          if (String(t.id) === String(id) && t.deletedAt && t.deletedAt >= recycleCutoff()) {
+            hit++;
+            return Object.assign({}, t, { deletedAt: 0 });
+          }
+          return t;
+        });
+        if (!hit) return { data: null, error: ERR.NOT_FOUND };
+        write(K.TASK, next);
+        return { data: { restored: hit }, error: null };
+      });
+    },
+    // 彻底删除：物理移除，仅用于回收站二次确认。
+    purge(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return safely(function () {
+        const K = keys();
+        const items = read(K.TASK) || [];
+        const filtered = items.filter(function (t) { return !(String(t.id) === String(id) && t.deletedAt); });
         if (filtered.length === items.length) return { data: null, error: ERR.NOT_FOUND };
         write(K.TASK, filtered);
-        return { data: { removed: items.length - filtered.length }, error: null };
+        return { data: { purged: items.length - filtered.length }, error: null };
       });
     },
     // 追加操作日志（幂等 + 同类合并）

@@ -91,6 +91,8 @@ Page({
     // 完成事务回执弹层：自定义弹窗替代原生 showModal，支持推荐 chip、浅色 placeholder、一键清空。
     // keyboardHeight 用于键盘弹起时把弹层推到键盘上方，避免「确定完成」按钮被遮挡。
     completeVisible: false, receiptText: '', receiptSuggestions: [], receiptSuggestLabel: '推荐', keyboardHeight: 0,
+    // 删除成功回执：自绘弹层，给出回收站入口；删除后不再立即返回。
+    deleteDoneVisible: false,
     // 回执提示文案：命中词表时提示「已按这件事预填」，用户一编辑就切回通用提示。
     receiptHint: '写一句回执让家人知道结果，不填记为「已完成」',
     // 页面栈仅一层时（扫码/分享直达），系统导航栏没有返回箭头，
@@ -648,12 +650,13 @@ Page({
       success(res) {
         if (!res.confirm) return;
         taskStore.remove(self.data.taskId).then(function (r) {
-          if (r.error) { wx.showToast({ title: '删除失败', icon: 'none' }); return; }
-          // 页面栈仅一层时 navigateBack 会静默失败，事务已删却停在失效详情页，
-          // 必须兜底回今日页（switchTab 可清空非 tab 栈）。
-          wx.navigateBack({
-            fail: function () { wx.switchTab({ url: '/pages/index/index' }); },
-          });
+          if (r.error) {
+            // 展示真实失败原因（如未登录 / 未加入家庭 / 已被删除），不再吞成固定文案。
+            wx.showModal({ title: '删除失败', content: r.error.message || '请稍后重试', showCancel: false, confirmText: '知道了' });
+            return;
+          }
+          // 软删除成功：弹回执层告知回收站入口，用户自行选择去回收站或返回。
+          self.setData({ deleteDoneVisible: true });
         });
       },
     });
@@ -664,6 +667,22 @@ Page({
   },
 
   goHome() { wx.switchTab({ url: '/pages/index/index' }); },
+
+  // 删除回执：去回收站用 redirectTo 替换当前详情页，避免返回时落到已删事务的失效页。
+  goRecycleFromDelete() {
+    this.setData({ deleteDoneVisible: false });
+    wx.redirectTo({
+      url: '/pages/recycle/recycle',
+      fail: function () { wx.switchTab({ url: '/pages/mine/mine' }); },
+    });
+  },
+  backAfterDelete() {
+    this.setData({ deleteDoneVisible: false });
+    // 页面栈仅一层时 navigateBack 静默失败，兜底回今日页。
+    wx.navigateBack({
+      fail: function () { wx.switchTab({ url: '/pages/index/index' }); },
+    });
+  },
 });
 
 // 页面栈是否还有上一页。getCurrentPages 在部分运行时（单元测试、分包 worker）

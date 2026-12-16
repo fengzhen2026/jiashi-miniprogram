@@ -190,4 +190,16 @@
       <view class="trip-sheet-cancel" bindtap="closeTripChoice">取消</view>
     </view>
   </view>
+
+  <!-- 删除成功回执：告知回收站入口，可一键跳转 -->
+  <view wx:if="{{deleteDoneVisible}}" class="rc-mask" catchtouchmove="noop">
+    <view class="rc-dialog" catchtouchmove="noop">
+      <text class="rc-title">已删除</text>
+      <text class="rc-sub">事务已移入回收站，30 天内可恢复。你可以在「我的 → 回收站」找到它。</text>
+      <view class="rc-actions">
+        <text class="rc-btn rc-btn-cancel" bindtap="backAfterDelete">返回</text>
+        <text class="rc-btn rc-btn-ok" bindtap="goRecycleFromDelete">去回收站</text>
+      </view>
+    </view>
+  </view>
 </view>

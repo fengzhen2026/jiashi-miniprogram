@@ -24,8 +24,10 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 const appDir = __dirname;
 
 // ---------- mock 小程序运行时 ----------
-const calls = { modal: [], toast: [], navigateTo: [], redirectTo: [], navigateBack: [], switchTab: [], removed: [] };
+const calls = { modal: [], toast: [], navigateTo: [], redirectTo: [], navigateBack: [], switchTab: [], removed: [], restored: [], purged: [] };
 let modalHandler = null;
+let removeError = null;
+let recycleItems = [];
 
 global.wx = {
   getStorageSync: function () { return ''; },
@@ -34,8 +36,9 @@ global.wx = {
   showToast: function (o) { calls.toast.push(o.title); },
   showModal: function (o) {
     calls.modal.push(o);
+    if (!o.success) return;
     if (modalHandler) modalHandler(o);
-    else if (o.success) o.success({ confirm: false, cancel: true });
+    else o.success({ confirm: false, cancel: true });
   },
   navigateTo: function (o) { calls.navigateTo.push(o.url); },
   redirectTo: function (o) { calls.redirectTo.push(o.url); },
@@ -69,7 +72,15 @@ const storeStub = {
         return Promise.resolve({ data: {}, error: null });
       },
       addLog: function () { return Promise.resolve({ data: {}, error: null }); },
-      remove: function (id) { calls.removed.push(id); currentTask = null; return Promise.resolve({ data: {}, error: null }); },
+      remove: function (id) {
+        calls.removed.push(id);
+        if (removeError) return Promise.resolve({ data: null, error: removeError });
+        currentTask = null;
+        return Promise.resolve({ data: { removed: 1 }, error: null });
+      },
+      listDeleted: function () { return Promise.resolve({ data: recycleItems, error: null }); },
+      restore: function (id) { calls.restored.push(id); return Promise.resolve({ data: { restored: 1 }, error: null }); },
+      purge: function (id) { calls.purged.push(id); return Promise.resolve({ data: { purged: 1 }, error: null }); },
       create: function () { return Promise.resolve({ data: { id: 't-new' }, error: null }); },
     };
   },
@@ -218,6 +229,8 @@ require(path.join(appDir, 'pages', 'detail', 'detail.js'));
   calls.modal.length = 0;
   calls.removed.length = 0;
   calls.navigateBack.length = 0;
+  calls.redirectTo.length = 0;
+  removeError = null;
 
   // 取消 → 不删除
   modalHandler = function (o) { o.success({ confirm: false, cancel: true }); };
@@ -228,12 +241,42 @@ require(path.join(appDir, 'pages', 'detail', 'detail.js'));
     'DEL-01b 文案含回收站与 30 天可恢复', calls.modal[0].content);
   ok(calls.removed.length === 0, 'DEL-01c 取消后不删除', calls.removed.length);
 
-  // 确认 → 删除并返回
+  // 确认 → 软删除成功弹回执（不立即返回）
   modalHandler = function (o) { o.success({ confirm: true, cancel: false }); };
   page.removeTask();
   await wait(30);
   ok(calls.removed.length === 1 && calls.removed[0] === 't1', 'DEL-02a 确认后执行删除', calls.removed);
-  ok(calls.navigateBack.length === 1, 'DEL-02b 删除后返回上一页', calls.navigateBack.length);
+  ok(page.data.deleteDoneVisible === true, 'DEL-02b 删除成功后弹回执层（含回收站入口）', page.data.deleteDoneVisible);
+  ok(calls.navigateBack.length === 0, 'DEL-02c 回执层出现前不自动返回', calls.navigateBack.length);
+
+  // 回执：去回收站用 redirectTo，避免返回落到失效详情页
+  page.goRecycleFromDelete();
+  ok(calls.redirectTo.length === 1 && calls.redirectTo[0].indexOf('recycle') !== -1,
+    'DEL-03 去回收站跳转正确', calls.redirectTo);
+  ok(page.data.deleteDoneVisible === false, 'DEL-03b 跳转后关闭回执层', page.data.deleteDoneVisible);
+
+  // 回执：返回按钮触发 navigateBack
+  page.data.deleteDoneVisible = true;
+  calls.navigateBack.length = 0;
+  page.backAfterDelete();
+  ok(calls.navigateBack.length === 1, 'DEL-04 返回按钮回到上一页', calls.navigateBack.length);
+
+  // 失败提示带真实原因（不再固定「删除失败」）
+  currentTask = { id: 't1', title: '要删的事', state: 'active', viewType: 'todo', assignee: '爸爸', assigneeId: 'u1', visibility: 'core_family', dueAt: 0, dueText: '', repeat: '', logs: [] };
+  page.data.task = currentTask;
+  page.data.taskId = 't1';
+  page.data.deleteDoneVisible = false;
+  removeError = { code: 'NO_FAMILY', message: '请先创建或加入家庭' };
+  calls.modal.length = 0;
+  modalHandler = function (o) { o.success({ confirm: true, cancel: false }); };
+  page.removeTask();
+  await wait(30);
+  ok(calls.modal.length === 2 && calls.modal[1].title === '删除失败'
+    && calls.modal[1].content.indexOf('请先创建或加入家庭') !== -1,
+    'DEL-05 失败提示展示 r.error.message', calls.modal[1] && calls.modal[1].content);
+  ok(page.data.deleteDoneVisible === false, 'DEL-05b 失败不弹成功回执', page.data.deleteDoneVisible);
+  removeError = null;
+  calls.redirectTo.length = 0;
 
   // ===== DRF-01/02 创建成功后清空草稿与原文 =====
   let collectDef = null;
