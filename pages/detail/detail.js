@@ -645,7 +645,7 @@ Page({
   removeTask() {
     const self = this;
     wx.showModal({
-      title: '删除事务', content: '删除后进入回收站，30 天内可恢复。确认删除？',
+      title: '删除事务', content: '删除后可在「我的 → 回收站」找回，30 天内可恢复。确认删除？',
       confirmColor: '#b42318',
       success(res) {
         if (!res.confirm) return;
@@ -657,6 +657,8 @@ Page({
           }
           // 软删除成功：弹回执层告知回收站入口，用户自行选择去回收站或返回。
           self.setData({ deleteDoneVisible: true });
+        }).catch(function (e) {
+          wx.showModal({ title: '删除失败', content: (e && e.message) || '请稍后重试', showCancel: false, confirmText: '知道了' });
         });
       },
     });

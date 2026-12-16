@@ -195,7 +195,7 @@
   <view wx:if="{{deleteDoneVisible}}" class="rc-mask" catchtouchmove="noop">
     <view class="rc-dialog" catchtouchmove="noop">
       <text class="rc-title">已删除</text>
-      <text class="rc-sub">事务已移入回收站，30 天内可恢复。你可以在「我的 → 回收站」找到它。</text>
+      <text class="rc-sub">已移入回收站，30 天内可在「我的 → 回收站」恢复。</text>
       <view class="rc-actions">
         <text class="rc-btn rc-btn-cancel" bindtap="backAfterDelete">返回</text>
         <text class="rc-btn rc-btn-ok" bindtap="goRecycleFromDelete">去回收站</text>

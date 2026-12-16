@@ -336,7 +336,10 @@ require(path.join(appDir, 'pages', 'detail', 'detail.js'));
   page.data.task = tw;
   page._loadTripWeather(tw);
   await wait(30);
-  ok(page.data.tripWeather.indexOf('广州 12月17日') === 0, 'TRIP-02a 旧数据只读回填并渲染', page.data.tripWeather);
+  // 「后天」是相对日期，断言必须按运行当天动态计算，不能写死日历日。
+  const afterTomorrow = new Date(Date.now() + 2 * 86400000);
+  const expectMd = (afterTomorrow.getMonth() + 1) + '月' + afterTomorrow.getDate() + '日';
+  ok(page.data.tripWeather.indexOf('广州 ' + expectMd) === 0, 'TRIP-02a 旧数据只读回填并渲染', page.data.tripWeather);
   ok(page.data.tripWeather.indexOf('中雨') !== -1, 'TRIP-02b 天气文案合并', page.data.tripWeather);
   ok(weatherCalls.length === 1 && weatherCalls[0].city === '广州', 'TRIP-02c 只请求一次且目的地正确', weatherCalls);
 
