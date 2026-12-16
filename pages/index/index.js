@@ -505,6 +505,7 @@ Page({
   goCollect() { wx.navigateTo({ url: '/pages/collect/collect' }); },
   goFollowup() { wx.switchTab({ url: '/pages/followup/followup' }); },
   goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
+  goJiacang() { wx.navigateTo({ url: '/pages/jiacang/jiacang' }); },
   goDetail(e) {
     const id = e.currentTarget.dataset.id;
     wx.navigateTo({ url: '/pages/detail/detail?id=' + id });

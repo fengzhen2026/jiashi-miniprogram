@@ -36,6 +36,16 @@
     <view class="collect-arrow">›</view>
   </view>
 
+  <!-- 家藏快捷入口：常驻，纯检索不产任务，与收集入口区分 -->
+  <view class="jiacang-entry" hover-class="jiacang-entry-hover" hover-stay-time="80" bindtap="goJiacang">
+    <view class="jiacang-icon">▤</view>
+    <view class="jiacang-text-wrap">
+      <text class="jiacang-title">家藏 · 东西放哪儿</text>
+      <text class="jiacang-sub">搜「手套」「证件」，找得到放哪了</text>
+    </view>
+    <view class="jiacang-arrow">›</view>
+  </view>
+
   <!-- 概览：空态隐藏，避免出现 0/0/0/0；四卡可点，「其中待接下」明确是「进行中」的子集 -->
   <view wx:if="{{viewState === 'ready' && recent.length > 0}}" class="stat-row">
     <view class="stat-box {{unclosedTaskCount > 0 ? '' : 'stat-disabled'}}" hover-class="{{unclosedTaskCount > 0 ? 'stat-hover' : 'none'}}" hover-stay-time="80" bindtap="goScoped" data-scope="unclosed" data-title="进行中">
