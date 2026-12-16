@@ -528,6 +528,19 @@ function createTaskStore() {
         return { data: { purged: items.length - filtered.length }, error: null };
       });
     },
+    // 过期清理：demo 数据同样按 30 天回收口径移除
+    purgeExpired() {
+      return safely(function () {
+        const K = keys();
+        const items = read(K.TASK) || [];
+        const cutoff = recycleCutoff();
+        const filtered = items.filter(function (t) {
+          return !(t.deletedAt && t.deletedAt > 0 && t.deletedAt < cutoff);
+        });
+        if (filtered.length !== items.length) write(K.TASK, filtered);
+        return { data: { purged: items.length - filtered.length }, error: null };
+      });
+    },
     // 追加操作日志（幂等 + 同类合并）
     // - 同一文案 3 秒内重复写入视为重复提交，直接忽略
     // - 同一 type 60 秒内连续写入视为同一次操作（如反复调时间），覆盖上一条而非新增

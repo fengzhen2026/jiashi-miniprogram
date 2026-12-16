@@ -49,9 +49,15 @@ Page({
           assignee: t.assignee || '',
           deletedText: formatTime(t.deletedAt),
           remainDays: remainDays(t.deletedAt),
+          // 云端行带 isCreator；demo 数据无此字段，按单机可用处理。
+          canPurge: t.isCreator !== false,
         };
       });
       self.setData({ viewState: 'ready', items: view, errorText: '' });
+      // 过期软删项无需保留：best-effort 清理，失败不影响本次列表展示。
+      if (typeof taskStore.purgeExpired === 'function') {
+        Promise.resolve(taskStore.purgeExpired()).catch(function () {});
+      }
     }).catch(function (e) {
       if (typeof done === 'function') done();
       self.setData({ viewState: 'error', errorText: (e && e.message) || '加载失败', items: [] });

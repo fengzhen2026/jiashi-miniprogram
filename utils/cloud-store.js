@@ -468,14 +468,17 @@ function createTaskStore() {
       });
     },
 
-    // 彻底删除：物理删除，仅用于回收站内二次确认。
+    // 彻底删除：物理删除，仅创建者可用（软删/恢复仍允许家庭成员协作）。
+    // RLS 的 tasks_delete 只到家庭粒度，owner 限制必须在此处显式加过滤条件。
     purge(id) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      const meId = (getFamilyContext() || {}).meId || '';
       return requireIdentity().then(function (ctx) {
         if (ctx.error) return { data: null, error: ctx.error };
         return safe(cloud.database.from('tasks').delete()
           .eq('id', Number(id))
           .eq('family_id', ctx.familyId)
+          .eq('owner_id', meId)
           .gt('deleted_at', 0)
           .select()
           .then(function (r) {
@@ -483,6 +486,22 @@ function createTaskStore() {
             const removed = Array.isArray(r.data) ? r.data : [];
             if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
             return { data: { purged: removed.length }, error: null };
+          }));
+      });
+    },
+
+    // 过期清理：移除超过 30 天的软删记录。best effort，失败不阻塞回收站展示。
+    purgeExpired() {
+      return requireIdentity().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        return safe(cloud.database.from('tasks').delete()
+          .eq('family_id', ctx.familyId)
+          .gt('deleted_at', 0)
+          .lt('deleted_at', recycleCutoff())
+          .select()
+          .then(function (r) {
+            if (r.error) return { data: null, error: r.error };
+            return { data: { purged: (r.data || []).length }, error: null };
           }));
       });
     },

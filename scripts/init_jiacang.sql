@@ -1,4 +1,6 @@
 -- 家序 · 家藏模块建表与 RLS 初始化
+-- 边界：本脚本只管理家藏三表，不涉及 tasks.deleted_at；事务软删除与
+--       tasks_delete RLS 见 scripts/migrate_recycle_bin.sql，勿在此混入事务表变更。
 -- 用法：每条语句单独在云数据库执行（工具不支持多语句）。
 -- 幂等：CREATE TABLE IF NOT EXISTS + DROP POLICY IF EXISTS；重复执行安全。
 -- 安全边界：

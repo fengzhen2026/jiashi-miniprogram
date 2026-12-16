@@ -1,4 +1,6 @@
 -- 家序 · 云端运行时配置初始化（天气凭据）
+-- 边界：本脚本只初始化 app_config；tasks.deleted_at 与 tasks_delete RLS
+--       见 scripts/migrate_recycle_bin.sql，勿在此混入事务表变更。
 -- 用法：在 WorkBuddy 云服务的数据库工具中执行本文件；或在对话里说
 --       「执行 scripts/init_app_config.sql」，由我通过云数据库工具执行。
 --

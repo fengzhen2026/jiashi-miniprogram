@@ -5,8 +5,11 @@
 --
 -- 说明：
 --   1) 已在当前应用执行完毕，两条 ALTER 均返回成功，复查 information_schema 确认列存在；
---   2) 不新增 RLS policy：tasks 表已有 tasks_read / tasks_insert / tasks_update / tasks_delete
---      四条策略，均按 is_family_member(family_id) 做家庭隔离；新增列自动继承表级权限。
+--   2) 本脚本不新增 RLS policy。tasks_read / tasks_insert / tasks_update 按
+--      is_family_member(family_id) 做家庭隔离；tasks_delete 已于 2026-12-16
+--      重建为 USING (is_family_member(family_id))，并新增 deleted_at 软删除列，
+--      详见 scripts/migrate_recycle_bin.sql。权限判断一律以 db_list_rls 实测为准，
+--      不要依据本文件历史注释推断；新增列自动继承表级权限。
 --      方案 v2 里曾建议新建 USING (true) 的 FOR ALL 策略，那会绕过家庭隔离，已废弃，切勿执行；
 --   3) 表级 GRANT SELECT,INSERT,UPDATE ON tasks TO authenticated,anon 已存在，无需重发；
 --   4) 旧数据不迁移：trip 为 NULL、trip_date 为 0，前端按标题只读回填展示。

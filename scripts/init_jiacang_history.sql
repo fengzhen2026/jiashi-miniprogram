@@ -1,4 +1,6 @@
 -- 家藏 · 变更历史与权限收口（V1）
+-- 边界：本脚本只管理家藏历史表，不涉及 tasks.deleted_at；事务软删除见
+--       scripts/migrate_recycle_bin.sql，勿在此混入事务表变更。
 -- 幂等；逐条执行。执行前先确认 home_items / home_item_moves 已存在。
 -- owner_id 默认 auth.uid()，前端不传；RLS 决定私密/共享可见性。
 

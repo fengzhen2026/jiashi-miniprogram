@@ -18,7 +18,7 @@
         <text class="remain {{item.remainDays <= 3 ? 'remain-urgent' : ''}}">剩 {{item.remainDays}} 天</text>
         <view class="ops">
           <text class="op op-restore" data-id="{{item.id}}" bindtap="onRestore">恢复</text>
-          <text class="op op-purge" data-id="{{item.id}}" bindtap="onPurge">彻底删除</text>
+          <text wx:if="{{item.canPurge}}" class="op op-purge" data-id="{{item.id}}" bindtap="onPurge">彻底删除</text>
         </view>
       </view>
     </view>
