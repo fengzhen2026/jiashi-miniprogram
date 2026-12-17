@@ -197,6 +197,47 @@ function ok(name, cond, extra) {
   ok('T13 重复使用去重并保持置顶', t2.spaces[0] === '储物间' && t2.spaces.filter(function (x) { return x === '储物间'; }).length === 1 && t2.categories[0] === '药品' && t2.categories.indexOf('工具') > 0, t2);
   ok('T13 readRecentTags 持久化一致', home.readRecentTags().spaces[0] === '储物间', home.readRecentTags());
 
+  // ---------- T14~T19 图标补全与首字兜底（v1.1） ----------
+  // T14 分类兜底全覆盖（其他类走首字色块，不强制 emoji）
+  const noCatIcon = home.CATEGORY_PRESETS.filter(function (c) { return c !== '其他' && home.iconFor('', c) === '📦'; });
+  ok('T14 14 类内置分类除「其他」外全部有图标', noCatIcon.length === 0, noCatIcon);
+  ok('T14 账号/票据分类命中', home.iconFor('', '账号') === '🔐' && home.iconFor('', '票据') === '🧾', home.iconFor('', '账号') + '/' + home.iconFor('', '票据'));
+
+  // T15 内置推荐词 100% 有图标（回归奶粉/尿不湿）
+  const noPresetIcon = home.TITLE_PRESETS.filter(function (t) { return home.iconFor(t) === '📦'; });
+  ok('T15 42 个内置词全部命中图标', noPresetIcon.length === 0, noPresetIcon);
+  ok('T15 奶粉/尿不湿有图标', home.iconFor('奶粉') === '🍼' && home.iconFor('尿不湿') === '👶', home.iconFor('奶粉') + '/' + home.iconFor('尿不湿'));
+
+  // T16 同义词走原词表路径（共享 emoji）+ 最长词优先不被破坏
+  ok('T16 发票→🧾 棉袄→🧥 充电线→🔌', home.iconFor('发票') === '🧾' && home.iconFor('棉袄') === '🧥' && home.iconFor('充电线') === '🔌', home.iconFor('发票') + '/' + home.iconFor('棉袄') + '/' + home.iconFor('充电线'));
+  ok('T16 证件照仍命中📇（最长词优先未被同义词破坏）', home.iconFor('证件照') === '📇', home.iconFor('证件照'));
+
+  // T17 首字兜底 + hash 取完整标题（同首字不同色）
+  const iv1 = home.iconView('艾灸盒');
+  ok('T17 未命中词返回 initial 首字色块', iv1.type === 'initial' && iv1.char === '艾' && /^#[0-9a-f]{6}$/i.test(iv1.bg), JSON.stringify(iv1));
+  ok('T17 同首字不同标题颜色不同（hash 取完整标题）', home.iconView('发票').bg !== home.iconView('发夹').bg, home.iconView('发票').bg + '/' + home.iconView('发夹').bg);
+  const iv2 = home.iconView('发票');
+  ok('T17 同一标题两次调用颜色一致', iv2.bg === home.iconView('发票').bg && iv2.fg === home.iconView('发票').fg, iv2.bg);
+  const colorSet = {};
+  for (let i = 0; i < 60; i++) colorSet[home.iconView('未知物品' + i).bg] = 1;
+  ok('T17 颜色分布覆盖多色', Object.keys(colorSet).length >= 4, Object.keys(colorSet).length);
+  ok('T17 命中词返回 emoji', home.iconView('手套').type === 'emoji' && home.iconView('手套').emoji === '🧤', JSON.stringify(home.iconView('手套')));
+
+  // T18 白名单守卫真实生效（非自证式）+ 违规字符已替换
+  const allowed = home._iconAllowed;
+  const badEmoji = home._iconRules.filter(function (r) { return allowed.indexOf(r[1]) < 0; })
+    .concat(Object.keys(home._iconByCategory).map(function (k) { return home._iconByCategory[k]; }).filter(function (e) { return allowed.indexOf(e) < 0; }));
+  ok('T18 所有图标 emoji 均在硬编码 EMOJI_ALLOWED 内', badEmoji.length === 0, badEmoji);
+  ok('T18 既有违规字符已替换（🩺🩹 不在规则中）', !home._iconRules.some(function (r) { return ['🩺', '🩹'].indexOf(r[1]) >= 0; }), '');
+  const HIGH = [[0x1F90C,0x1F90F],[0x1F971,0x1F972],[0x1F978,0x1F97A],[0x1F9A2,0x1F9A9],[0x1F9B5,0x1F9BD],[0x1F9CB,0x1F9CB],[0x1F9D4,0x1F9D5],[0x1FA70,0x1FAFF]];
+  const highRisk = allowed.filter(function (e) { const cp = e.codePointAt(0); return HIGH.some(function (r) { return cp >= r[0] && cp <= r[1]; }); });
+  ok('T18 白名单无 Emoji 12.0+ 高危字符', highRisk.length === 0, highRisk);
+
+  // T19 退化路径
+  ok('T19 空标题+空分类不崩返回「物」字色块', home.iconView('', '').char === '物' && home.iconView('', '').type === 'initial', JSON.stringify(home.iconView('', '')));
+  ok('T19 空标题+未知分类退化到分类首字', home.iconView('', '古董珍藏').char === '古', home.iconView('', '古董珍藏').char);
+  ok('T19 多词无命中标题取首字', home.iconView('奇怪 物件 收纳').char === '奇', home.iconView('奇怪 物件 收纳').char);
+
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('EXCEPTION', e); process.exit(1); });

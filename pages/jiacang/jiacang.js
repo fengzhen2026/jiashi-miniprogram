@@ -30,8 +30,9 @@ Page({
     titleSuggestions: [],
     locationSuggestions: [],
     categorySuggestion: '',
-    // 图标 + 智能推荐（纯本地推导，见 home-store iconFor/suggestDefaultTitles）
-    titleIcon: '',
+    // 图标 + 智能推荐（纯本地推导，见 home-store iconView/suggestDefaultTitles）
+    titleIcon: null,
+    titleIconText: '',
     spaceSuggestion: '',
     categoryIconMap: {},
     defaultSuggests: [],
@@ -112,7 +113,7 @@ Page({
       const out = Object.assign({}, it);
       out.visibilityLabel = VIS_LABEL[it.visibility] || '仅自己';
       out.private = it.visibility === 'only_me';
-      out.icon = home.iconFor(it.title, it.category);
+      out.iconView = home.iconView(it.title, it.category);
       out.isInfo = it.type === 'info';
       if (out.isInfo) {
         const localVal = it.value || home.getSecretValue(it.id);
@@ -136,7 +137,11 @@ Page({
 
   // 智能推荐数据：标题为空时的 chip 内容（列表行与录入弹层共用同一打分结果）
   refreshSuggests() {
-    this.setData({ defaultSuggests: home.suggestDefaultTitles(this.data.all, { members: this.data.members }) });
+    const rows = home.suggestDefaultTitles(this.data.all, { members: this.data.members }).map(function (s) {
+      s.iconView = home.iconView(s.text);
+      return s;
+    });
+    this.setData({ defaultSuggests: rows });
   },
 
   // 家庭成员查询（R4 best-effort）：页面生命周期内最多 1 次，失败/无家庭静默降级为无成员信号
@@ -260,7 +265,7 @@ Page({
       categoryIconMap: this._catIconMap(catOpts),
       spaceIndex: si >= 0 ? si : spaces.length - 1,
       editId: null,
-      titleIcon: '',
+      titleIcon: null, titleIconText: '',
       spaceSuggestion: '',
       titleSuggestions: [], locationSuggestions: [], categorySuggestion: '',
       showCustomSpace: false, customSpaceName: '', noteOpen: false,
@@ -278,7 +283,7 @@ Page({
     this.setData({
       editorOpen: true,
       editId: it.id,
-      titleIcon: home.iconFor(it.title, it.category),
+      titleIcon: home.iconView(it.title, it.category),
       form: {
         title: it.title, location: it.location, space: it.space || '其他',
         category: it.category || '', note: it.note || '', visibility: it.visibility,
@@ -314,9 +319,9 @@ Page({
     this._suggestTimer = setTimeout(function () {
       if (key === 'title') {
         self.setData({
-          titleIcon: home.iconFor(value, ''),
+          titleIcon: home.iconView(value, ''),
           titleSuggestions: home.suggestTitles(value, self.data.all, 5).map(function (s) {
-            s.icon = home.iconFor(s.text);
+            s.iconView = home.iconView(s.text);
             return s;
           }),
           locationSuggestions: [],
@@ -345,7 +350,7 @@ Page({
     if (!this.data.editorOpen) this.openEditor();
     this.setData({
       'form.title': s.text,
-      titleIcon: s.icon || home.iconFor(s.text, ''),
+      titleIcon: s.iconView || home.iconView(s.text, ''),
       defaultSuggests: [],
       categorySuggestion: home.guessCategory(s.text),
       spaceSuggestion: this._pickSpaceGuess(home.guessSpace(s.text, this.data.spaces)),
@@ -356,7 +361,7 @@ Page({
     const idx = Number(e.currentTarget.dataset.index);
     const s = this.data.titleSuggestions[idx];
     if (!s) return;
-    const patch = { 'form.title': s.text, titleSuggestions: [], locationSuggestions: [], titleIcon: s.icon || home.iconFor(s.text) };
+    const patch = { 'form.title': s.text, titleSuggestions: [], locationSuggestions: [], titleIcon: s.iconView || home.iconView(s.text) };
     if (s.source === 'history' && s.item) {
       patch['form.location'] = s.item.location || '';
       patch['form.category'] = s.item.category || '';

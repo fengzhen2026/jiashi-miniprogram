@@ -24,7 +24,9 @@
     <text class="recommend-label">你可能想记录</text>
     <view class="chip-row chip-row-wrap">
       <view wx:for="{{defaultSuggests}}" wx:key="text" class="chip chip-suggest" data-index="{{index}}" bindtap="pickDefaultSuggestion">
-        <text class="chip-icon">{{item.icon}}</text><text>{{item.text}}</text>
+        <text wx:if="{{item.iconView.type === 'emoji'}}" class="chip-icon">{{item.iconView.emoji}}</text>
+        <text wx:else class="chip-icon chip-icon-initial" style="background:{{item.iconView.bg}};color:{{item.iconView.fg}}">{{item.iconView.char}}</text>
+        <text>{{item.text}}</text>
       </view>
     </view>
   </view>
@@ -53,7 +55,8 @@
   <view wx:else>
     <view wx:for="{{items}}" wx:key="id" class="item-card">
       <view class="item-head">
-        <text class="item-icon">{{item.icon}}</text>
+        <text wx:if="{{item.iconView.type === 'emoji'}}" class="item-icon">{{item.iconView.emoji}}</text>
+        <view wx:else class="item-icon-initial" style="background:{{item.iconView.bg}};color:{{item.iconView.fg}}">{{item.iconView.char}}</view>
         <text class="item-title">{{item.title}}</text>
         <text class="vis-tag {{item.private ? 'vis-private' : 'vis-shared'}}">{{item.visibilityLabel}}</text>
       </view>
@@ -125,17 +128,21 @@
       <view class="field">
         <text class="field-label">物品 / 信息</text>
         <view class="title-input-row">
-          <text wx:if="{{titleIcon && form.title}}" class="title-icon">{{titleIcon}}</text>
+          <text wx:if="{{titleIcon && titleIcon.type === 'emoji' && form.title}}" class="title-icon">{{titleIcon.emoji}}</text>
+          <view wx:elif="{{titleIcon && titleIcon.type === 'initial' && form.title}}" class="title-icon-initial" style="background:{{titleIcon.bg}};color:{{titleIcon.fg}}">{{titleIcon.char}}</view>
           <input class="field-input" value="{{form.title}}" data-field="title" bindinput="onField" placeholder="例如：冬季手套" placeholder-class="ph" />
         </view>
         <view wx:if="{{!form.title && !titleSuggestions.length && defaultSuggests.length}}" class="chip-row chip-row-wrap suggest-chips">
           <view wx:for="{{defaultSuggests}}" wx:key="text" class="chip chip-suggest" data-index="{{index}}" catchtap="pickDefaultSuggestion">
-            <text class="chip-icon">{{item.icon}}</text><text>{{item.text}}</text>
+            <text wx:if="{{item.iconView.type === 'emoji'}}" class="chip-icon">{{item.iconView.emoji}}</text>
+        <text wx:else class="chip-icon chip-icon-initial" style="background:{{item.iconView.bg}};color:{{item.iconView.fg}}">{{item.iconView.char}}</text>
+        <text>{{item.text}}</text>
           </view>
         </view>
         <view wx:if="{{titleSuggestions.length}}" class="suggest-box">
           <view wx:for="{{titleSuggestions}}" wx:key="text" class="suggest-row" data-index="{{index}}" catchtap="pickTitleSuggestion">
-            <text class="suggest-text">{{item.icon}} {{item.text}}</text>
+            <text wx:if="{{item.iconView.type === 'emoji'}}" class="suggest-text">{{item.iconView.emoji}} {{item.text}}</text>
+            <text wx:else class="suggest-text"><text class="chip-icon-initial" style="background:{{item.iconView.bg}};color:{{item.iconView.fg}}">{{item.iconView.char}}</text> {{item.text}}</text>
             <text class="suggest-src">{{item.source === 'history' ? '上次记过' : '常用'}}</text>
           </view>
         </view>
