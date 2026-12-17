@@ -128,6 +128,22 @@ function ok(name, cond, extra) {
   ok('分类推断证件照→证件', home.guessCategory('证件照') === '证件', home.guessCategory('证件照'));
   ok('空间推断含玄关', home.guessSpace('玄关柜第二层') === '玄关', home.guessSpace('玄关柜第二层'));
   ok('无法推断返回空', home.guessSpace('某个地方') === '', home.guessSpace('某个地方'));
+  // 9 savedName 与截断一致性（修复「存截断名、选全名」分裂）
+  const long = home.addCustomVocab('space', '一二三四五六七八九十甲乙丙');
+  ok('savedName 截断为12字', long.savedName === '一二三四五六七八九十甲乙' && long.data.includes(long.savedName), long.savedName);
+  ok('词表存截断名而非全名',
+    mem['jiashi_jiacang_custom_vocab_v1'].spaces.includes('一二三四五六七八九十甲乙')
+    && !mem['jiashi_jiacang_custom_vocab_v1'].spaces.includes('一二三四五六七八九十甲乙丙'),
+    mem['jiashi_jiacang_custom_vocab_v1'].spaces);
+  // 10 词表 ∪ 条目实际空间（兜底淘汰与换设备词表丢失）
+  const merged = home.withUsedSpaces(home.allSpaces(), items);
+  ok('合并保留内置与词表空间', merged.includes('玄关') && merged.includes('杂物间'), merged);
+  ok('合并兜底词表外的实际空间', merged.includes('书房'), merged);
+  ok('合并不产生重复项', new Set(merged).size === merged.length, merged);
+  // 11 词表 30 上限淘汰后，被条目使用的空间仍出现在合并列表
+  for (let i = 0; i < 32; i++) home.addCustomVocab('space', '淘汰测试' + i);
+  const afterTrim = home.withUsedSpaces(home.allSpaces(), items);
+  ok('淘汰后被使用空间仍可用', afterTrim.includes('玄关') && afterTrim.includes('书房') && afterTrim.includes('卧室'), afterTrim.length);
 
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

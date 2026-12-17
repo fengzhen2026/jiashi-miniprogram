@@ -10,7 +10,7 @@ Page({
     all: [],
     items: [],
     oldRows: [],
-    spaces: home.SPACES,
+    spaces: home.allSpaces(),
     activeSpace: 'all',
     loading: false,
     emptyReason: 'none',
@@ -63,7 +63,9 @@ Page({
         wx.showToast({ title: res.error.message || '加载失败', icon: 'none' });
         return null;
       }
-      self.setData({ all: res.data || [], loading: false });
+      const items = res.data || [];
+      // 筛选 tab 与录入 chip 共用 spaces：词表 ∪ 条目实际空间，避免词表淘汰/换设备后 tab 缺项。
+      self.setData({ all: items, loading: false, spaces: home.withUsedSpaces(home.allSpaces(), items) });
       return home.createStore().listOld();
     }).then(function (oldRes) {
       if (!oldRes || oldRes.error) return;
@@ -303,7 +305,7 @@ Page({
     const res = home.addCustomVocab('space', this.data.customSpaceName);
     if (res.error) { wx.showToast({ title: res.error.message, icon: 'none' }); return; }
     const spaces = res.data;
-    const name = home._norm(self.data.customSpaceName);
+    const name = res.savedName || home._norm(self.data.customSpaceName).slice(0, 12);
     const si = spaces.indexOf(name);
     self.setData({
       spaces: spaces, spaceIndex: si >= 0 ? si : 0,

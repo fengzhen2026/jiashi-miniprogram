@@ -66,19 +66,33 @@ function allCategories() {
   return CATEGORY_PRESETS.concat(extra);
 }
 function addCustomVocab(type, raw) {
-  const name = norm(raw).slice(0, 12);
-  if (!name) return { data: null, error: { code: 'INVALID_VOCAB', message: '请输入名称' } };
+  const saved = norm(raw).slice(0, 12);
+  if (!saved) return { data: null, error: { code: 'INVALID_VOCAB', message: '请输入名称' } };
   const v = readVocab();
   const key = type === 'space' ? 'spaces' : 'categories';
   const base = type === 'space' ? SPACES : CATEGORY_PRESETS;
-  if (base.indexOf(name) >= 0 || v[key].indexOf(name) >= 0) {
-    return { data: allList(type), error: null, exists: true };
+  if (base.indexOf(saved) >= 0 || v[key].indexOf(saved) >= 0) {
+    return { data: allList(type), error: null, exists: true, savedName: saved };
   }
-  v[key] = v[key].concat([name]).slice(-30);
+  v[key] = v[key].concat([saved]).slice(-30);
   writeVocab(v);
-  return { data: allList(type), error: null, exists: false };
+  return { data: allList(type), error: null, exists: false, savedName: saved };
 }
 function allList(type) { return type === 'space' ? allSpaces() : allCategories(); }
+// 词表 ∪ 条目实际使用的空间：兜底 30 上限淘汰与换设备词表丢失导致的「孤儿空间」。
+// 纯函数，不读存储，便于定向测试。
+function withUsedSpaces(list, items) {
+  const seen = {};
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach(function (x) {
+    if (x && !seen[x]) { seen[x] = true; out.push(x); }
+  });
+  (Array.isArray(items) ? items : []).forEach(function (it) {
+    const s = it && it.space;
+    if (s && !seen[s]) { seen[s] = true; out.push(s); }
+  });
+  return out;
+}
 
 // 联想：只吃「当前条目」数组 + 常量，绝不读取旧位置索引，也不落盘
 function suggestTitles(input, items, limit) {
@@ -678,6 +692,7 @@ module.exports = {
   CATEGORY_PRESETS: CATEGORY_PRESETS.slice(),
   allSpaces, allCategories, addCustomVocab, readVocab,
   suggestTitles, suggestLocations, findSameTitle, guessSpace, guessCategory,
+  withUsedSpaces,
   _diffSummary: diffSummary, _visibilityLabel: visLabel,
   _rowToItem: rowToItem,
   _itemToRow: itemToRow,

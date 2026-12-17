@@ -119,7 +119,7 @@
           <view class="chip chip-add" catchtap="toggleCustomSpace">＋ 自定义</view>
         </view>
         <view wx:if="{{showCustomSpace}}" class="custom-row">
-          <input class="custom-input" value="{{customSpaceName}}" bindinput="onCustomSpaceInput" placeholder="新空间名，如：杂物间" placeholder-class="ph" />
+          <input class="custom-input" maxlength="12" value="{{customSpaceName}}" bindinput="onCustomSpaceInput" placeholder="新空间名，如：杂物间" placeholder-class="ph" />
           <view class="custom-add" catchtap="addCustomSpace">添加</view>
         </view>
       </view>
