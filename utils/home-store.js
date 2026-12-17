@@ -79,6 +79,41 @@ function addCustomVocab(type, raw) {
   return { data: allList(type), error: null, exists: false, savedName: saved };
 }
 function allList(type) { return type === 'space' ? allSpaces() : allCategories(); }
+
+// ---------- 最近使用优先（需求 #15）：保存时记录 MRU，下次录入 chip 置顶 ----------
+const RECENT_KEY = 'jiashi_jiacang_recent_tags_v1';
+function readRecentTags() {
+  try {
+    const v = wx.getStorageSync(RECENT_KEY);
+    if (v && typeof v === 'object') {
+      return {
+        spaces: Array.isArray(v.spaces) ? v.spaces : [],
+        categories: Array.isArray(v.categories) ? v.categories : [],
+      };
+    }
+  } catch (e) {}
+  return { spaces: [], categories: [] };
+}
+function touchRecentTags(space, category) {
+  const r = readRecentTags();
+  ['spaces', 'categories'].forEach(function (key) {
+    const val = norm(key === 'spaces' ? space : category);
+    if (!val) return;
+    r[key] = [val].concat(r[key].filter(function (x) { return x !== val; })).slice(0, 30);
+  });
+  try { wx.setStorageSync(RECENT_KEY, r); } catch (e) {}
+  return r;
+}
+// 纯函数：recent 中仍存在于 list 的项按 MRU 顺序置前，其余保持原顺序（不产生幽灵项）
+function orderByRecent(list, recent) {
+  const rest = Array.isArray(list) ? list.slice() : [];
+  const out = [];
+  (Array.isArray(recent) ? recent : []).forEach(function (x) {
+    const i = rest.indexOf(x);
+    if (i >= 0) { out.push(x); rest.splice(i, 1); }
+  });
+  return out.concat(rest);
+}
 // 词表 ∪ 条目实际使用的空间：兜底 30 上限淘汰与换设备词表丢失导致的「孤儿空间」。
 // 纯函数，不读存储，便于定向测试。
 function withUsedSpaces(list, items) {
@@ -801,6 +836,7 @@ module.exports = {
   allSpaces, allCategories, addCustomVocab, readVocab,
   suggestTitles, suggestLocations, findSameTitle, guessSpace, guessCategory,
   withUsedSpaces, iconFor, suggestDefaultTitles,
+  readRecentTags, touchRecentTags, orderByRecent,
   _iconRules: ICON_RULES, _iconByCategory: ICON_BY_CATEGORY,
   _iconWhitelist: Object.keys(ICON_WHITELIST), _seasonWords: SEASON_WORDS,
   _diffSummary: diffSummary, _visibilityLabel: visLabel,

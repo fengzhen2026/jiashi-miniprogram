@@ -186,6 +186,17 @@ function ok(name, cond, extra) {
   const rec10 = home.suggestDefaultTitles([], { month: 12 });
   ok('T10 ≤5 条且无重复', rec10.length <= 5 && new Set(rec10.map(function (r) { return r.text; })).size === rec10.length, rec10.length);
 
+  // ---------- T11~T13 最近使用优先（需求 #15） ----------
+  const ord1 = home.orderByRecent(['玄关', '客厅', '卧室', '书房'], ['卧室', '书房']);
+  ok('T11 最近使用置前且保持 MRU 顺序', JSON.stringify(ord1) === JSON.stringify(['卧室', '书房', '玄关', '客厅']), ord1);
+  const ord2 = home.orderByRecent(['玄关', '客厅'], ['杂物间']);
+  ok('T12 词表外的 recent 不产生幽灵项', JSON.stringify(ord2) === JSON.stringify(['玄关', '客厅']), ord2);
+  const t1 = home.touchRecentTags('储物间', '工具');
+  ok('T13 touch 写入 MRU 置顶', t1.spaces[0] === '储物间' && t1.categories[0] === '工具', t1);
+  const t2 = home.touchRecentTags('储物间', '药品');
+  ok('T13 重复使用去重并保持置顶', t2.spaces[0] === '储物间' && t2.spaces.filter(function (x) { return x === '储物间'; }).length === 1 && t2.categories[0] === '药品' && t2.categories.indexOf('工具') > 0, t2);
+  ok('T13 readRecentTags 持久化一致', home.readRecentTags().spaces[0] === '储物间', home.readRecentTags());
+
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('EXCEPTION', e); process.exit(1); });

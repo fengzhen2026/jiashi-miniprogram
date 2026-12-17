@@ -56,7 +56,11 @@ Page({
 
   onLoad() { this.resetForm(); },
   onShow() {
-    this.setData({ spaces: home.allSpaces(), categoryOptions: home.allCategories() });
+    const recent = home.readRecentTags();
+    this.setData({
+      spaces: home.orderByRecent(home.allSpaces(), recent.spaces),
+      categoryOptions: home.orderByRecent(home.allCategories(), recent.categories),
+    });
     this.load();
   },
 
@@ -70,8 +74,13 @@ Page({
         return null;
       }
       const items = res.data || [];
-      // 筛选 tab 与录入 chip 共用 spaces：词表 ∪ 条目实际空间，避免词表淘汰/换设备后 tab 缺项。
-      self.setData({ all: items, loading: false, spaces: home.withUsedSpaces(home.allSpaces(), items), totalCount: items.length });
+      const recent = home.readRecentTags();
+      // 筛选 tab 与录入 chip 共用 spaces：词表 ∪ 条目实际空间，避免词表淘汰/换设备后 tab 缺项；最近使用置前。
+      self.setData({
+        all: items, loading: false, totalCount: items.length,
+        spaces: home.orderByRecent(home.withUsedSpaces(home.allSpaces(), items), recent.spaces),
+        categoryOptions: home.orderByRecent(home.allCategories(), recent.categories),
+      });
       self.refreshSuggests();
       self.loadMembersBestEffort();
       return home.createStore().listOld();
@@ -214,12 +223,13 @@ Page({
 
   // ---------- 录入 / 编辑 ----------
   resetForm() {
-    const spaces = home.allSpaces();
+    const recent = home.readRecentTags();
+    const spaces = home.orderByRecent(home.allSpaces(), recent.spaces);
     let si = spaces.indexOf('其他');
     this.setData({
       form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me' },
       spaces: spaces,
-      categoryOptions: home.allCategories(),
+      categoryOptions: home.orderByRecent(home.allCategories(), recent.categories),
       spaceIndex: si >= 0 ? si : spaces.length - 1,
       editId: null,
       titleIcon: '',
@@ -429,6 +439,8 @@ Page({
       wx.showToast({ title: res.error.message || '保存失败', icon: 'none' });
       return;
     }
+    // 需求 #15：这次选过的空间/分类记入 MRU，下次录入 chip 置顶
+    home.touchRecentTags(payload.space, payload.category);
     self.setData({ editorOpen: false });
     const hint = (payload.visibility === 'only_me' && !self.data.editId) ? '已记下（仅自己可见）' : '已记下';
     wx.showToast({ title: hint, icon: 'success' });
