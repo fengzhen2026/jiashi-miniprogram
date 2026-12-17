@@ -32,6 +32,8 @@ Page({
     categorySuggestion: '',
     // 图标 + 智能推荐（纯本地推导，见 home-store iconFor/suggestDefaultTitles）
     titleIcon: '',
+    spaceSuggestion: '',
+    categoryIconMap: {},
     defaultSuggests: [],
     members: [],
     showRecommend: false,
@@ -57,9 +59,11 @@ Page({
   onLoad() { this.resetForm(); },
   onShow() {
     const recent = home.readRecentTags();
+    const catOpts = home.orderByRecent(home.allCategories(), recent.categories);
     this.setData({
       spaces: home.orderByRecent(home.allSpaces(), recent.spaces),
-      categoryOptions: home.orderByRecent(home.allCategories(), recent.categories),
+      categoryOptions: catOpts,
+      categoryIconMap: this._catIconMap(catOpts),
     });
     this.load();
   },
@@ -80,6 +84,7 @@ Page({
         all: items, loading: false, totalCount: items.length,
         spaces: home.orderByRecent(home.withUsedSpaces(home.allSpaces(), items), recent.spaces),
         categoryOptions: home.orderByRecent(home.allCategories(), recent.categories),
+        categoryIconMap: self._catIconMap(home.allCategories()),
       });
       self.refreshSuggests();
       self.loadMembersBestEffort();
@@ -108,6 +113,15 @@ Page({
       out.visibilityLabel = VIS_LABEL[it.visibility] || '仅自己';
       out.private = it.visibility === 'only_me';
       out.icon = home.iconFor(it.title, it.category);
+      out.isInfo = it.type === 'info';
+      if (out.isInfo) {
+        const localVal = it.value || home.getSecretValue(it.id);
+        out.valueMissing = !localVal;
+        out.valueShown = self.data.revealedId === it.id;
+        out.displayValue = out.valueShown ? localVal : (out.valueMissing ? '值仅存于原设备' : '••••••');
+        out.expire = home.expireLabel(it.expireAt);
+        out.matchedValueText = it.matchedValue ? '内容命中' : '';
+      }
       out.matchedOldText = it.matchedOld ? ('记忆中的位置：' + it.matchedOld + ' · 已移动') : '';
       out.stale = it.verifiedAt ? self.isStale(it.verifiedAt) : false;
       out.canEdit = it.canEdit === true;
@@ -222,17 +236,32 @@ Page({
   },
 
   // ---------- 录入 / 编辑 ----------
+  // 分类 chip 图标映射：复用 iconFor 分类级映射；无专属图标的统一给 🏷️ 弱前缀（与空间 🏠 同套弱方案）
+  _catIconMap(list) {
+    const map = {};
+    (list || []).forEach(function (c) {
+      const ic = home.iconFor('', c);
+      map[c] = ic && ic !== '📦' ? ic : '🏷️';
+    });
+    return map;
+  },
+
   resetForm() {
     const recent = home.readRecentTags();
     const spaces = home.orderByRecent(home.allSpaces(), recent.spaces);
     let si = spaces.indexOf('其他');
+    const catOpts = home.orderByRecent(home.allCategories(), recent.categories);
     this.setData({
-      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me' },
+      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', value: '', expireAt: '' },
+      formMode: recent.lastType === 'info' ? 'info' : 'item',
+      secretShared: false, revealedId: null, isSensitiveCat: false,
       spaces: spaces,
-      categoryOptions: home.orderByRecent(home.allCategories(), recent.categories),
+      categoryOptions: catOpts,
+      categoryIconMap: this._catIconMap(catOpts),
       spaceIndex: si >= 0 ? si : spaces.length - 1,
       editId: null,
       titleIcon: '',
+      spaceSuggestion: '',
       titleSuggestions: [], locationSuggestions: [], categorySuggestion: '',
       showCustomSpace: false, customSpaceName: '', noteOpen: false,
     });
@@ -253,8 +282,15 @@ Page({
       form: {
         title: it.title, location: it.location, space: it.space || '其他',
         category: it.category || '', note: it.note || '', visibility: it.visibility,
+        value: it.type === 'info' ? (it.value || home.getSecretValue(it.id) || '') : '',
+        expireAt: it.expireAt || '',
       },
+      formMode: it.type === 'info' ? 'info' : 'item',
+      isSensitiveCat: home.isSensitiveCategory(it.category),
+      secretShared: !!(it.type === 'info' && it.value),
+      revealedId: null,
       spaceIndex: si >= 0 ? si : 8,
+      spaceSuggestion: '',
     });
   },
 
@@ -294,12 +330,7 @@ Page({
           titleSuggestions: [],
         };
         if (!self.data.form.space || self.data.form.space === '其他') {
-          const guessed = home.guessSpace(value, self.data.spaces);
-          if (guessed) {
-            const gi = self.data.spaces.indexOf(guessed);
-            next['form.space'] = guessed;
-            next.spaceIndex = gi >= 0 ? gi : 0;
-          }
+          next.spaceSuggestion = self._pickSpaceGuess(home.guessSpace(value, self.data.spaces));
         }
         self.setData(next);
       }
@@ -317,6 +348,7 @@ Page({
       titleIcon: s.icon || home.iconFor(s.text, ''),
       defaultSuggests: [],
       categorySuggestion: home.guessCategory(s.text),
+      spaceSuggestion: this._pickSpaceGuess(home.guessSpace(s.text, this.data.spaces)),
     });
   },
 
@@ -327,10 +359,10 @@ Page({
     const patch = { 'form.title': s.text, titleSuggestions: [], locationSuggestions: [], titleIcon: s.icon || home.iconFor(s.text) };
     if (s.source === 'history' && s.item) {
       patch['form.location'] = s.item.location || '';
-      patch['form.space'] = s.item.space || '其他';
       patch['form.category'] = s.item.category || '';
-      const si = this.data.spaces.indexOf(s.item.space);
-      patch.spaceIndex = si >= 0 ? si : this.data.spaces.length - 1;
+      patch.spaceSuggestion = this._pickSpaceGuess(s.item.space);
+    } else {
+      patch.spaceSuggestion = this._pickSpaceGuess(home.guessSpace(s.text, this.data.spaces));
     }
     patch.categorySuggestion = home.guessCategory(s.text);
     this.setData(patch);
@@ -341,11 +373,24 @@ Page({
     const s = this.data.locationSuggestions[idx];
     if (!s) return;
     const patch = { 'form.location': s.text, locationSuggestions: [], titleSuggestions: [] };
-    if (s.space) {
-      const si = this.data.spaces.indexOf(s.space);
-      if (si >= 0) { patch['form.space'] = s.space; patch.spaceIndex = si; }
-    }
+    patch.spaceSuggestion = this._pickSpaceGuess(s.space);
     this.setData(patch);
+  },
+
+  // 空间推荐只提示不预填（B 增强版）：来源记录的空间与关键词猜测一律走显式「点此采用」，
+  // 避免静默改空间导致「以为选了 A 实际存了 B」并连带污染 MRU。
+  _pickSpaceGuess(raw) {
+    const s = home._norm(raw);
+    if (!s || s === this.data.form.space) return '';
+    return this.data.spaces.indexOf(s) >= 0 ? s : '';
+  },
+
+  applySpaceSuggestion() {
+    const s = this.data.spaceSuggestion;
+    if (!s) return;
+    const si = this.data.spaces.indexOf(s);
+    if (si < 0) return;
+    this.setData({ 'form.space': s, spaceIndex: si, spaceSuggestion: '' });
   },
 
   applyCategorySuggestion() {
@@ -356,7 +401,76 @@ Page({
 
   onCategoryTap(e) {
     const c = e.currentTarget.dataset.cat;
-    this.setData({ 'form.category': this.data.form.category === c ? '' : c });
+    const turnOff = this.data.form.category === c;
+    const patch = { 'form.category': turnOff ? '' : c, isSensitiveCat: !turnOff && home.isSensitiveCategory(c) };
+    if (turnOff) { this.setData(patch); return; }
+    // 分类驱动（决策 2）：信息类分类自动切信息模式；非信息类分类从信息模式回落物品模式
+    if (home.isInfoCategory(c)) {
+      patch.formMode = 'info';
+    } else if (this.data.formMode === 'info') {
+      if (this.data.form.value) return this._confirmDropValue();
+      patch.formMode = 'item';
+      patch.secretShared = false;
+    }
+    this.setData(patch);
+  },
+
+  // §4.3 模式切换字段冲突：信息→物品时内容值须确认清空
+  _confirmDropValue() {
+    const self = this;
+    wx.showModal({
+      title: '切换为物品模式？',
+      content: '将清空已填写的内容值',
+      success: function (r) {
+        if (r.confirm) self.setData({ formMode: 'item', 'form.value': '', secretShared: false, isSensitiveCat: false });
+      },
+    });
+  },
+
+  switchFormMode(e) {
+    const m = e.currentTarget.dataset.mode;
+    if (m === this.data.formMode) return;
+    if (m === 'item' && this.data.form.value) return this._confirmDropValue();
+    this.setData({ formMode: m, secretShared: m === 'info' ? this.data.secretShared : false, isSensitiveCat: m === 'info' ? this.data.isSensitiveCat : false });
+  },
+
+  onValueInput(e) { this.setData({ 'form.value': e.detail.value }); },
+  onValueBlur(e) {
+    const red = home.checkValueRedline(e.detail.value);
+    if (red) wx.showToast({ title: red.message, icon: 'none' });
+  },
+  toggleSecretShared() { this.setData({ secretShared: !this.data.secretShared }); },
+  onExpireDate(e) { this.setData({ 'form.expireAt': e.detail.value }); },
+  clearExpire() { this.setData({ 'form.expireAt': '' }); },
+
+  // 卡片脱敏：点按显示，15 秒自动回隐（防旁人瞟屏残留）
+  toggleValueReveal(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const idx = Number(e.currentTarget.dataset.index);
+    const it = this.data.items[idx];
+    if (!it || !it.isInfo) return;
+    clearTimeout(this._revealTimer);
+    if (this.data.revealedId === id) {
+      this.setData({ revealedId: null, ['items[' + idx + '].valueShown']: false, ['items[' + idx + '].displayValue']: '••••••' });
+      return;
+    }
+    this.setData({ revealedId: id, ['items[' + idx + '].valueShown']: true, ['items[' + idx + '].displayValue']: it.value || home.getSecretValue(id) });
+    const self = this;
+    this._revealTimer = setTimeout(function () {
+      self.setData({ revealedId: null, ['items[' + idx + '].valueShown']: false, ['items[' + idx + '].displayValue']: '••••••' });
+    }, 15000);
+  },
+
+  copyValue(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const it = this.data.all.find(function (x) { return x.id === id; });
+    if (!it) return;
+    const val = it.value || home.getSecretValue(id);
+    if (!val) { wx.showToast({ title: '这条没有可复制的内容', icon: 'none' }); return; }
+    wx.setClipboardData({
+      data: val,
+      success: function () { wx.showToast({ title: '已复制，注意粘贴安全', icon: 'none' }); },
+    });
   },
 
   toggleNote() { this.setData({ noteOpen: !this.data.noteOpen }); },
@@ -389,7 +503,7 @@ Page({
   onSpaceChip(e) {
     const space = e.currentTarget.dataset.space;
     const idx = this.data.spaces.indexOf(space);
-    this.setData({ 'form.space': space, spaceIndex: idx >= 0 ? idx : 0 });
+    this.setData({ 'form.space': space, spaceIndex: idx >= 0 ? idx : 0, spaceSuggestion: '' });
   },
 
   onVisibility(e) {
@@ -399,13 +513,21 @@ Page({
   submitEditor() {
     const self = this;
     const f = this.data.form;
-    if (!home._norm(f.title) || !home._norm(f.location)) {
-      wx.showToast({ title: '请填写名称和位置', icon: 'none' });
+    const isInfo = this.data.formMode === 'info';
+    if (!home._norm(f.title) || (!isInfo && !home._norm(f.location))) {
+      wx.showToast({ title: isInfo ? '请填写名称' : '请填写名称和位置', icon: 'none' });
       return;
     }
+    const red = home.checkValueRedline(f.value);
+    if (red) { wx.showToast({ title: red.message, icon: 'none' }); return; }
     const payload = Object.assign({}, f, {
       title: home._norm(f.title), location: home._norm(f.location),
       category: home._norm(f.category), note: home._norm(f.note),
+      type: isInfo ? 'info' : 'item',
+      value: isInfo ? home._norm(f.value) : '',
+      expireAt: f.expireAt || '',
+      // 敏感分级（决策 3/9）：敏感分类且未开共享 → 值只存本地，云端行 value 置空
+      secretLocal: !!(isInfo && home.isSensitiveCategory(f.category) && !this.data.secretShared),
     });
     if (payload.category) home.addCustomVocab('category', payload.category);
     const store = home.createStore();
@@ -443,8 +565,9 @@ Page({
       wx.showToast({ title: res.error.message || '保存失败', icon: 'none' });
       return;
     }
-    // 需求 #15：这次选过的空间/分类记入 MRU，下次录入 chip 置顶
-    home.touchRecentTags(payload.space, payload.category);
+    // 需求 #15：这次选过的空间/分类/模式记入 MRU，下次录入 chip 置顶
+    // （敏感值本地 secret 的写入已下沉到数据层 create/update，页面不重复落盘）
+    home.touchRecentTags(payload.space, payload.category, payload.type);
     self.setData({ editorOpen: false });
     const hint = (payload.visibility === 'only_me' && !self.data.editId) ? '已记下（仅自己可见）' : '已记下';
     wx.showToast({ title: hint, icon: 'success' });
@@ -479,8 +602,8 @@ Page({
   // ---------- 批量整理 ----------
   openReorg() {
     const self = this;
-    // 只把自己可见的条目纳入整理（共享条目他人不可改）
-    const editable = self.data.all.filter(function (it) { return it.private; });
+    // 决策 4：整理范围 = 私密 + 物品类（信息类无位置，不参与挪位置）
+    const editable = home.organizableItems(self.data.all);
     if (!editable.length) { wx.showToast({ title: '暂无可整理的记录', icon: 'none' }); return; }
     self.setData({
       reorgOpen: true,

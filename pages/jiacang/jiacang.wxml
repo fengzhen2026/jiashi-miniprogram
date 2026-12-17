@@ -2,8 +2,10 @@
   <view class="hero">
     <text class="hero-eyebrow">家藏</text>
     <text class="hero-title">东西放哪儿，记得住</text>
-    <text class="hero-sub">只记录位置，不安排谁去做。默认只有你能看到，需要时再共享给家人。</text>
-    <text class="hero-count">共 {{totalCount}} 条</text>
+    <view class="hero-meta">
+      <text class="hero-sub">只记录位置，不安排谁去做</text>
+      <text class="hero-count">共 {{totalCount}} 条</text>
+    </view>
   </view>
 
   <view class="search-row">
@@ -55,11 +57,20 @@
         <text class="item-title">{{item.title}}</text>
         <text class="vis-tag {{item.private ? 'vis-private' : 'vis-shared'}}">{{item.visibilityLabel}}</text>
       </view>
-      <view class="item-loc-row">
+      <view wx:if="{{!item.isInfo || item.location}}" class="item-loc-row">
         <text class="loc-label">放在</text>
         <text class="loc-value">{{item.location}}</text>
-        <text class="space-tag">{{item.space}}</text>
+        <text class="space-tag">🏠 空间·{{item.space}}</text>
       </view>
+      <view wx:if="{{item.isInfo}}" class="value-row">
+        <text class="value-text {{item.valueShown ? 'value-open' : ''}}">{{item.displayValue}}</text>
+        <block wx:if="{{!item.valueMissing}}">
+          <text class="value-op" catchtap="toggleValueReveal" data-id="{{item.id}}" data-index="{{index}}">{{item.valueShown ? '隐藏' : '显示'}}</text>
+          <text class="value-op" catchtap="copyValue" data-id="{{item.id}}">复制</text>
+        </block>
+        <text wx:if="{{item.matchedValueText}}" class="value-hit">{{item.matchedValueText}}</text>
+      </view>
+      <text wx:if="{{item.expire}}" class="expire-tag lv-{{item.expire.level}}">{{item.expire.label}}</text>
       <text wx:if="{{item.category}}" class="item-note">分类：{{item.category}}</text>
       <text wx:if="{{item.note}}" class="item-note">{{item.note}}</text>
       <view wx:if="{{item.matchedOldText}}" class="old-hint">
@@ -104,9 +115,17 @@
       </view>
 
       <view class="field">
+        <text class="field-label">记录类型</text>
+        <view class="mode-row">
+          <view class="mode-opt {{formMode === 'item' ? 'on' : ''}}" data-mode="item" catchtap="switchFormMode">📦 物品</view>
+          <view class="mode-opt {{formMode === 'info' ? 'on' : ''}}" data-mode="info" catchtap="switchFormMode">🔑 信息</view>
+        </view>
+        <text wx:if="{{formMode === 'info'}}" class="mode-hint">记录证件、账号、票据等内容信息 · 支付密码、银行卡密码不支持记录</text>
+      </view>
+      <view class="field">
         <text class="field-label">物品 / 信息</text>
         <view class="title-input-row">
-          <text wx:if="{{titleIcon}}" class="title-icon">{{titleIcon}}</text>
+          <text wx:if="{{titleIcon && form.title}}" class="title-icon">{{titleIcon}}</text>
           <input class="field-input" value="{{form.title}}" data-field="title" bindinput="onField" placeholder="例如：冬季手套" placeholder-class="ph" />
         </view>
         <view wx:if="{{!form.title && !titleSuggestions.length && defaultSuggests.length}}" class="chip-row chip-row-wrap suggest-chips">
@@ -121,8 +140,16 @@
           </view>
         </view>
       </view>
+      <view wx:if="{{formMode === 'info'}}" class="field">
+        <text class="field-label">内容值</text>
+        <input class="field-input" value="{{form.value}}" bindinput="onValueInput" bindblur="onValueBlur" placeholder="{{isSensitiveCat ? '如：WiFi 密码 / 宽带账号' : '如：保单号 / 车牌号 / 证件号'}}" placeholder-class="ph" />
+        <view wx:if="{{isSensitiveCat}}" class="share-toggle" catchtap="toggleSecretShared">
+          <text class="share-box">{{secretShared ? '☑' : '☐'}}</text>
+          <text class="share-text">共享给家人（开启后内容值保存到云端，随记录可见性走）</text>
+        </view>
+      </view>
       <view class="field">
-        <text class="field-label">放在哪里</text>
+        <text class="field-label">{{formMode === 'info' ? '放在哪里（可选，纸质材料的位置）' : '放在哪里'}}</text>
         <input class="field-input" value="{{form.location}}" data-field="location" bindinput="onField" placeholder="例如：玄关柜第二层" placeholder-class="ph" />
         <view wx:if="{{locationSuggestions.length}}" class="suggest-box">
           <view wx:for="{{locationSuggestions}}" wx:key="text" class="suggest-row" data-index="{{index}}" catchtap="pickLocationSuggestion">
@@ -134,8 +161,11 @@
       <view class="field">
         <text class="field-label">空间</text>
         <view class="chip-row">
-          <view wx:for="{{spaces}}" wx:key="*this" class="chip {{form.space === item ? 'on' : ''}}" data-space="{{item}}" catchtap="onSpaceChip">{{item}}</view>
+          <view wx:for="{{spaces}}" wx:key="*this" class="chip {{form.space === item ? 'on' : ''}}" data-space="{{item}}" catchtap="onSpaceChip">🏠 {{item}}</view>
           <view class="chip chip-add" catchtap="toggleCustomSpace">＋ 自定义</view>
+        </view>
+        <view wx:if="{{spaceSuggestion && form.space !== spaceSuggestion}}" class="suggest-inline" catchtap="applySpaceSuggestion">
+          推荐空间：{{spaceSuggestion}} <text class="suggest-use">点此采用</text>
         </view>
         <view wx:if="{{showCustomSpace}}" class="custom-row">
           <input class="custom-input" maxlength="12" value="{{customSpaceName}}" bindinput="onCustomSpaceInput" placeholder="新空间名，如：杂物间" placeholder-class="ph" />
@@ -149,7 +179,16 @@
           推荐：{{categorySuggestion}} <text class="suggest-use">点此采用</text>
         </view>
         <view class="chip-row chip-row-wrap">
-          <view wx:for="{{categoryOptions}}" wx:key="*this" class="chip chip-cat {{form.category === item ? 'on' : ''}}" data-cat="{{item}}" catchtap="onCategoryTap">{{item}}</view>
+          <view wx:for="{{categoryOptions}}" wx:key="*this" class="chip chip-cat {{form.category === item ? 'on' : ''}}" data-cat="{{item}}" catchtap="onCategoryTap"><text wx:if="{{categoryIconMap[item]}}" class="chip-icon">{{categoryIconMap[item]}}</text><text>{{item}}</text></view>
+        </view>
+      </view>
+      <view class="field">
+        <text class="field-label">有效期（可选，{{formMode === 'info' ? '证件 / 票据到期日' : '保质期'}}）</text>
+        <view class="expire-row">
+          <picker mode="date" value="{{form.expireAt}}" bindchange="onExpireDate">
+            <view class="expire-picker">{{form.expireAt || '选择日期'}}</view>
+          </picker>
+          <view wx:if="{{form.expireAt}}" class="expire-clear" catchtap="clearExpire">清除</view>
         </view>
       </view>
       <view class="field">

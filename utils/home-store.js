@@ -26,7 +26,7 @@ const TITLE_PRESETS = [
   '充电器','数据线','充电宝','耳机','鼠标','键盘','U盘','硬盘',
   '工具箱','螺丝刀','剪刀','胶带','雨伞','手电筒','电池','钥匙',
 ];
-const CATEGORY_PRESETS = ['衣物','证件','药品','工具','书籍','数码','食品','文件','清洁','儿童','户外','其他'];
+const CATEGORY_PRESETS = ['衣物','证件','账号','票据','药品','工具','书籍','数码','食品','文件','清洁','儿童','户外','其他'];
 const VOCAB_KEY = 'jiashi_jiacang_custom_vocab_v1';
 const CATEGORY_RULES = {
   '衣物': ['冬季手套','手套','围巾','帽子','口罩','羽绒服','大衣','毛衣','袜子','鞋子','衣服','裤子'],
@@ -41,6 +41,62 @@ const CATEGORY_RULES = {
   '户外': ['帐篷','登山','钓鱼','露营','雨伞','户外'],
   '文件': ['文件','档案','票据','账单','说明书'],
 };
+
+// ---------- 信息类双模板（V1）：分类驱动 + 敏感值分级存储 + 产品红线 ----------
+// 决策口径见《家藏信息类双模板实施方案》：同表双模板（type/value/expire_at）。
+const INFO_CATEGORIES = ['证件', '账号', '票据', '文件'];
+const SENSITIVE_CATEGORIES = ['账号'];
+const SECRET_KEY = 'jiashi_jiacang_secret_values_v1';
+const VALUE_REDLINE = ['支付密码', '银行卡密码', '交易密码', '取款密码', '查询密码', 'cvv'];
+
+function isInfoCategory(c) { return INFO_CATEGORIES.indexOf(norm(c)) >= 0; }
+function isSensitiveCategory(c) { return SENSITIVE_CATEGORIES.indexOf(norm(c)) >= 0; }
+// 产品级红线（决策 5）：支付/银行密码不支持记录，命中即拒绝保存
+function checkValueRedline(raw) {
+  const v = norm(raw).toLowerCase();
+  if (!v) return null;
+  for (let i = 0; i < VALUE_REDLINE.length; i++) {
+    if (v.indexOf(VALUE_REDLINE[i]) >= 0) {
+      return { code: 'VALUE_REDLINE', message: '为安全起见，不支持记录支付密码、银行卡密码' };
+    }
+  }
+  return null;
+}
+// 敏感值本地存储（决策 3/9）：默认只存本机；「共享给家人」显式开启后才上云
+function readSecrets() {
+  try {
+    const v = wx.getStorageSync(SECRET_KEY);
+    if (v && typeof v === 'object') return v;
+  } catch (e) {}
+  return {};
+}
+function getSecretValue(id) { return readSecrets()[String(id)] || ''; }
+function setSecretValue(id, val) {
+  const m = readSecrets();
+  const v = norm(val);
+  if (v) m[String(id)] = v; else delete m[String(id)];
+  try { wx.setStorageSync(SECRET_KEY, m); } catch (e) {}
+  return v;
+}
+// 有效期被动展示（原则：展示是信息，不推送不置顶）
+function expireLabel(expireAt, now) {
+  if (!expireAt) return null;
+  const t = new Date(expireAt + 'T23:59:59').getTime();
+  if (isNaN(t)) return null;
+  const today = now ? new Date(now) : new Date();
+  const base = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const days = Math.round((t - base) / (24 * 3600 * 1000));
+  if (days < 0) return { label: '已过期 ' + (-days) + ' 天', level: 'expired', days: days };
+  if (days < 7) return { label: '剩 ' + days + ' 天', level: 'danger', days: days };
+  if (days < 30) return { label: '剩 ' + days + ' 天', level: 'warn', days: days };
+  return { label: '剩 ' + days + ' 天', level: '', days: days };
+}
+// 批量整理范围（决策 4）：私密 + 物品类（整理语义是挪位置，信息类不参与）
+function organizableItems(items) {
+  return (items || []).filter(function (it) {
+    return it && it.private && (it.type || 'item') !== 'info';
+  });
+}
 
 function readVocab() {
   try {
@@ -89,18 +145,20 @@ function readRecentTags() {
       return {
         spaces: Array.isArray(v.spaces) ? v.spaces : [],
         categories: Array.isArray(v.categories) ? v.categories : [],
+        lastType: v.lastType === 'info' ? 'info' : 'item',
       };
     }
   } catch (e) {}
-  return { spaces: [], categories: [] };
+  return { spaces: [], categories: [], lastType: 'item' };
 }
-function touchRecentTags(space, category) {
+function touchRecentTags(space, category, type) {
   const r = readRecentTags();
   ['spaces', 'categories'].forEach(function (key) {
     const val = norm(key === 'spaces' ? space : category);
     if (!val) return;
     r[key] = [val].concat(r[key].filter(function (x) { return x !== val; })).slice(0, 30);
   });
+  if (type === 'info' || type === 'item') r.lastType = type;
   try { wx.setStorageSync(RECENT_KEY, r); } catch (e) {}
   return r;
 }
@@ -360,6 +418,13 @@ function diffSummary(oldRow, newRow, patch) {
     const av = patch.visibility;
     if (bv !== av) parts.push('可见性：' + visLabel(bv) + ' → ' + visLabel(av));
   }
+  // 安全红线 1：value 永不进历史明文，只记「内容已修改」。
+  // 有效值口径：云端行值 ‖ 本地 secret（敏感值云端恒空，需从本地取旧值比对）
+  if (patch.value !== undefined) {
+    const before = norm(oldRow.value) || getSecretValue(oldRow.id);
+    const after = norm(patch.value);
+    if (before !== after) parts.push('内容已修改');
+  }
   if (!parts.length) return null;
   return parts.join('；');
 }
@@ -381,6 +446,9 @@ function rowToItem(row, me) {
   return {
     id: row.id,
     title: row.title || '',
+    type: row.type === 'info' ? 'info' : 'item',
+    value: row.value || '',
+    expireAt: row.expire_at || null,
     location: row.location || '',
     space: row.space || '',
     category: row.category || '',
@@ -403,6 +471,9 @@ function rowToItem(row, me) {
 function itemToRow(payload, ctx) {
   const visibility = VISIBILITY.indexOf(payload.visibility) >= 0 ? payload.visibility : 'only_me';
   const shared = visibility !== 'only_me';
+  // 红线校验对标题/值全量生效（防敏感词从任意字段绕入）
+  const red = checkValueRedline(payload.value) || checkValueRedline(payload.title);
+  if (red) return { error: red };
   const row = {
     title: norm(payload.title),
     location: norm(payload.location),
@@ -411,7 +482,13 @@ function itemToRow(payload, ctx) {
     note: norm(payload.note),
     visibility: visibility,
     updated_at: nowIso(),
+    type: payload.type === 'info' ? 'info' : 'item',
   };
+  if (payload.type === 'info') {
+    // 敏感且未显式共享：云端 value 置空，值只写本地 secret（决策 3/9）
+    row.value = payload.secretLocal ? '' : (norm(payload.value) || '');
+  }
+  if (payload.expireAt) row.expire_at = payload.expireAt;
   if (payload.photoKey) row.photo_key = payload.photoKey;
   if (shared) {
     const fid = payload.familyId || (ctx.family && ctx.family.familyId) || null;
@@ -447,7 +524,7 @@ function createStore() {
     create(payload) {
       return requireSession().then(function (ctx) {
         if (ctx.error) return { data: null, error: ctx.error };
-        if (!payload || !norm(payload.title) || !norm(payload.location)) {
+        if (!payload || !norm(payload.title) || (payload.type !== 'info' && !norm(payload.location))) {
           return { data: null, error: ERR.INVALID_PAYLOAD };
         }
         const ctxFull = { session: ctx.session, family: getFamilyContext() };
@@ -458,6 +535,10 @@ function createStore() {
           const created = Array.isArray(r.data) ? r.data[0] : null;
           if (!created) return { data: null, error: ERR.NOT_FOUND };
           const actor = ctx.session.user.name || '';
+          // 敏感+本地模式（决策 3/9）：值只存本机 secret，云端行 value 为空
+          if (payload.type === 'info' && payload.secretLocal && norm(payload.value)) {
+            setSecretValue(created.id, payload.value);
+          }
           const hrow = historyRow(created, 'create', '创建了这条记录', actor, {});
           return safe(cloud.database.from('home_item_history').insert(hrow).then(function (hr) {
             const out = { data: rowToItem(created, ctx.session.user.id), error: null };
@@ -478,6 +559,13 @@ function createStore() {
         if (patch.space !== undefined) row.space = norm(patch.space) || '其他';
         if (patch.category !== undefined) row.category = norm(patch.category);
         if (patch.note !== undefined) row.note = norm(patch.note);
+        if (patch.type !== undefined) row.type = patch.type === 'info' ? 'info' : 'item';
+        if (patch.expireAt !== undefined) row.expire_at = patch.expireAt || null;
+        if (patch.value !== undefined) {
+          const red = checkValueRedline(patch.value);
+          if (red) return { data: null, error: red };
+          row.value = patch.secretLocal ? '' : norm(patch.value);
+        }
         if (patch.photoKey !== undefined) row.photo_key = patch.photoKey || null;
         if (patch.visibility !== undefined) {
           const v = VISIBILITY.indexOf(patch.visibility) >= 0 ? patch.visibility : 'only_me';
@@ -508,6 +596,13 @@ function createStore() {
               const out = { data: rowToItem(saved, ctx.session.user.id), error: null };
               const extra = [];
 
+              // 事件级日志先算：value 的 diff 依赖本地 secret 旧值，必须在 secret 同步之前取
+              const summary = diffSummary(oldRow, saved, patch);
+              // 本地 secret 同步：本地模式写入新值；转上云（未开 secretLocal）时清除本机残留
+              if (patch.value !== undefined) {
+                setSecretValue(Number(id), patch.secretLocal ? norm(patch.value) : '');
+              }
+
               // 可见性降级：把该条目全部历史同步降为 only_me（P0）
               if (wantDemote && oldRow && oldRow.visibility !== 'only_me') {
                 extra.push(safe(cloud.database.from('home_item_history')
@@ -515,8 +610,6 @@ function createStore() {
                   .eq('item_id', Number(id))
                   .then(function (dr) { return { demoteError: dr && dr.error ? dr.error : null }; })));
               }
-              // 事件级日志：一次提交合并一条；无变化不写
-              const summary = diffSummary(oldRow, saved, patch);
               if (summary) {
                 const hrow = historyRow(saved, 'edit', summary, actor, patch);
                 extra.push(safe(cloud.database.from('home_item_history').insert(hrow).then(function (hr) {
@@ -542,7 +635,7 @@ function createStore() {
     updateLocked(id, patch) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       const safePatch = {};
-      ['title', 'location', 'space', 'category', 'note', 'photoKey'].forEach(function (k) {
+      ['title', 'location', 'space', 'category', 'note', 'photoKey', 'type', 'value', 'expireAt', 'secretLocal'].forEach(function (k) {
         if (patch && patch[k] !== undefined) safePatch[k] = patch[k];
       });
       return this.update(id, safePatch);
@@ -675,7 +768,10 @@ function createStore() {
       const hit = (text) => String(text || '').toLowerCase().indexOf(kw) >= 0;
       const result = [];
       (items || []).forEach(function (it) {
-        const own = hit(it.title) || hit(it.location) || hit(it.space) || hit(it.category) || hit(it.note);
+        const base = hit(it.title) || hit(it.location) || hit(it.space) || hit(it.category) || hit(it.note);
+        // 值命中：仅用于筛出条目，结果永不回显原文（安全红线 2）
+        const valueHit = !base && hit(it.value);
+        const own = base || valueHit;
         let matchedOld = null;
         if (!matchedOld) {
           for (let i = 0; i < olds.length; i++) {
@@ -688,6 +784,7 @@ function createStore() {
         if (own || matchedOld) {
           const out = Object.assign({}, it);
           if (matchedOld) out.matchedOld = matchedOld.oldLocation || matchedOld.oldSpace;
+          if (valueHit) out.matchedValue = true;
           result.push(out);
         }
       });
@@ -840,6 +937,9 @@ module.exports = {
   _iconRules: ICON_RULES, _iconByCategory: ICON_BY_CATEGORY,
   _iconWhitelist: Object.keys(ICON_WHITELIST), _seasonWords: SEASON_WORDS,
   _diffSummary: diffSummary, _visibilityLabel: visLabel,
+  isInfoCategory, isSensitiveCategory, checkValueRedline, expireLabel, organizableItems,
+  getSecretValue, setSecretValue,
+  INFO_CATEGORIES, SENSITIVE_CATEGORIES,
   _rowToItem: rowToItem,
   _itemToRow: itemToRow,
   _norm: norm,
