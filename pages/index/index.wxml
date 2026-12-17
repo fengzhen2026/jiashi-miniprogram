@@ -41,7 +41,7 @@
     <view class="jiacang-icon">▤</view>
     <view class="jiacang-text-wrap">
       <text class="jiacang-title">家藏 · 东西放哪儿</text>
-      <text class="jiacang-sub">搜「手套」「证件」，找得到放哪了</text>
+      <text class="jiacang-sub">搜「手套」「证件」，找得到放哪了{{homeCount > 0 ? ' · 共 ' + homeCount + ' 条' : ''}}</text>
     </view>
     <view class="jiacang-arrow">›</view>
   </view>

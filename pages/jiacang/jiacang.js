@@ -11,6 +11,7 @@ Page({
     items: [],
     oldRows: [],
     spaces: home.allSpaces(),
+    totalCount: 0,
     activeSpace: 'all',
     loading: false,
     emptyReason: 'none',
@@ -65,7 +66,7 @@ Page({
       }
       const items = res.data || [];
       // 筛选 tab 与录入 chip 共用 spaces：词表 ∪ 条目实际空间，避免词表淘汰/换设备后 tab 缺项。
-      self.setData({ all: items, loading: false, spaces: home.withUsedSpaces(home.allSpaces(), items) });
+      self.setData({ all: items, loading: false, spaces: home.withUsedSpaces(home.allSpaces(), items), totalCount: items.length });
       return home.createStore().listOld();
     }).then(function (oldRes) {
       if (!oldRes || oldRes.error) return;

@@ -7,6 +7,7 @@ const weather = require('../../utils/weather');
 const config = require('../../utils/config');
 const taskAvatar = require('../../utils/task-avatar');
 const recommend = require('../../utils/recommend');
+const homeStore = require('../../utils/home-store');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -85,6 +86,7 @@ Page({
     this.refreshChrome();
     if (this.data.viewState !== 'loading') this.loadAll();
     this.loadWeather();
+    this.loadHomeCount();
   },
 
   // 头部文案：日期行 + 农历节日 / 节气 / 农历初一十五（全部本地计算，无网络依赖）
@@ -506,6 +508,19 @@ Page({
   goFollowup() { wx.switchTab({ url: '/pages/followup/followup' }); },
   goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
   goJiacang() { wx.navigateTo({ url: '/pages/jiacang/jiacang' }); },
+
+  // 家藏卡总数：失败静默（demo 模式 / 未登录时保持原副文案，不显示数字）。
+  loadHomeCount() {
+    const self = this;
+    try {
+      const hs = homeStore.createStore();
+      if (!hs || typeof hs.list !== 'function') return;
+      hs.list().then(function (r) {
+        const n = r && !r.error && Array.isArray(r.data) ? r.data.length : 0;
+        self.setData({ homeCount: n });
+      }).catch(function () {});
+    } catch (e) {}
+  },
   goDetail(e) {
     const id = e.currentTarget.dataset.id;
     wx.navigateTo({ url: '/pages/detail/detail?id=' + id });

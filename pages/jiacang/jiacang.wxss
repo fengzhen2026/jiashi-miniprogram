@@ -4,6 +4,7 @@
 .hero-eyebrow { display: block; font-size: var(--fs-caption); color: var(--brand); font-weight: var(--fw-bold); letter-spacing: 2rpx; }
 .hero-title { display: block; font-size: var(--fs-hero); font-weight: var(--fw-bold); margin-top: var(--sp-2); }
 .hero-sub { display: block; font-size: var(--fs-callout); color: var(--label-2); margin-top: var(--sp-2); line-height: 1.6; }
+.hero-count { display: block; font-size: 24rpx; color: var(--label-3); margin-top: 6rpx; }
 
 .search-row { display: flex; align-items: center; background: var(--bg-elevated); border: 1rpx solid var(--hairline); border-radius: var(--r-control); padding: 0 var(--sp-4); margin-bottom: var(--sp-4); }
 .search-input { flex: 1; height: 84rpx; font-size: var(--fs-callout); }

@@ -3,6 +3,7 @@
     <text class="hero-eyebrow">家藏</text>
     <text class="hero-title">东西放哪儿，记得住</text>
     <text class="hero-sub">只记录位置，不安排谁去做。默认只有你能看到，需要时再共享给家人。</text>
+    <text class="hero-count">共 {{totalCount}} 条</text>
   </view>
 
   <view class="search-row">
