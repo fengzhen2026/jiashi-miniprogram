@@ -69,7 +69,7 @@ Page({
     this.setData({ loading: true });
     home.createStore().list().then(function (res) {
       if (res.error) {
-        self.setData({ loading: false, all: [], items: [], emptyReason: 'error' });
+        self.setData({ loading: false, all: [], items: [], emptyReason: 'error', showRecommend: false });
         wx.showToast({ title: res.error.message || '加载失败', icon: 'none' });
         return null;
       }
@@ -286,6 +286,8 @@ Page({
           locationSuggestions: [],
           categorySuggestion: home.guessCategory(value),
         });
+        // 标题清空后恢复推荐 chips（点过 chip 后 defaultSuggests 已被清空）
+        if (!home._norm(value)) self.refreshSuggests();
       } else {
         const next = {
           locationSuggestions: home.suggestLocations(value, self.data.all, 5),
@@ -308,6 +310,8 @@ Page({
     const idx = Number(e.currentTarget.dataset.index);
     const s = this.data.defaultSuggests[idx];
     if (!s) return;
+    // 列表页推荐行入口：自动打开录入弹层再预填（弹层内入口则弹层已开）
+    if (!this.data.editorOpen) this.openEditor();
     this.setData({
       'form.title': s.text,
       titleIcon: s.icon || home.iconFor(s.text, ''),
