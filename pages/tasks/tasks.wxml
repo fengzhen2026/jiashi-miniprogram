@@ -5,6 +5,16 @@
     <text class="hero-sub">{{sub}}</text>
   </view>
 
+  <!-- 到期提醒横幅（P0 端内）：仅在「进行中」页、有到点未触达提醒时出现 -->
+  <view wx:if="{{viewState === 'ready' && remindBanner}}" class="remind-banner" bindtap="goRemindDetail">
+    <text class="remind-banner-icon">⏰</text>
+    <view class="remind-banner-body">
+      <text class="remind-banner-title">{{remindBanner.count}} 项提醒到点</text>
+      <text class="remind-banner-preview">{{remindBanner.preview}}</text>
+    </view>
+    <text class="remind-banner-arrow">›</text>
+  </view>
+
   <view wx:if="{{viewState === 'loading'}}" class="state-card">
     <view class="spinner"></view>
     <text class="state-title">正在加载</text>
@@ -44,6 +54,7 @@
           <text wx:if="{{item.dueText}}" class="task-due {{item.overdue ? 'task-overdue' : ''}}">{{item.dueText}}</text>
           <text wx:if="{{item.location}}" class="task-loc">{{item.location}}</text>
           <text wx:if="{{item.repeat}}" class="task-repeat">{{item.repeat}}</text>
+          <text wx:if="{{item.remindLabel}}" class="task-remind">{{item.remindLabel}}·提醒到点</text>
         </view>
       </view>
     </block>

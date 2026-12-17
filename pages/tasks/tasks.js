@@ -1,6 +1,7 @@
 const store = require('../../utils/store');
 const due = require('../../utils/due');
 const taskAvatar = require('../../utils/task-avatar');
+const remind = require('../../utils/remind');
 const taskStore = store.createTaskStore();
 
 // 与跟进页一致的状态标签；declined 在此显式呈现，避免首页「进行中」里出现无标签的婉拒任务。
@@ -18,6 +19,8 @@ Page({
   data: {
     scope: 'unclosed', title: '进行中', sub: '',
     viewState: 'loading', groups: [], count: 0,
+    // 到期提醒横幅（P0 端内）：仅在「进行中」页展示到点未触达的提醒级别。
+    remindBanner: null,
   },
 
   onLoad(options) {
@@ -61,10 +64,32 @@ Page({
         return t.viewType !== 'done';
       });
       const nowTs = Date.now();
+      // 到期提醒（P0 端内）：逐任务评估，产出「到点未触达」的级别清单。
+      // 正式模式任务带 remind（row.remind_json 回读）；演示/旧数据无 remind → evaluateTask 返回空，不报错。
+      const remindMap = {};
+      all.forEach(function (t) { remindMap[t.id] = remind.evaluateTask(t, nowTs); });
+      // 横幅：仅「进行中」页展示，聚合全部非完成任务的到点提醒，按触发时间升序。
+      const dueReminds = [];
+      if (scope === 'unclosed') {
+        all.forEach(function (t) {
+          const ev = remindMap[t.id];
+          if (ev && ev.dueLevels.length) {
+            dueReminds.push({ id: t.id, title: t.title, label: ev.dueLevels[0].label, time: ev.dueLevels[0].time });
+          }
+        });
+        dueReminds.sort(function (a, b) { return a.time - b.time; });
+      }
+      const remindBanner = dueReminds.length ? {
+        count: dueReminds.length,
+        first: dueReminds[0],
+        preview: dueReminds.slice(0, 2).map(function (r) { return r.title + ' · ' + r.label; }).join('；') +
+          (dueReminds.length > 2 ? ' 等' : ''),
+      } : null;
       const groups = store.groupByDue(filtered).map(function (g) {
         return {
           key: g.key, label: g.label,
           items: g.items.map(function (t) {
+            const ev = remindMap[t.id] || { dueLevels: [] };
             const dueText = store.dueTextOf(t);
             const disp = due.toDueDisplay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText));
             // 组头已是「今天」，桶内不再重复「今天」，但保留周几（如「周六」）。
@@ -82,11 +107,16 @@ Page({
               dueText: dueText, location: t.location || '', repeat: t.repeat || '',
               relLabel: relLabel,
               overdue: !!(t.dueAt && t.dueAt < nowTs && t.state !== 'done'),
+              // 本条到点未触达的提醒级别（如「前30分钟」「提前1天」），无则空串。
+              remindLabel: ev.dueLevels.length ? ev.dueLevels[0].label : '',
             };
           }),
         };
       });
-      self.setData({ viewState: 'ready', groups: groups, count: filtered.length });
+      self.setData({
+        viewState: 'ready', groups: groups, count: filtered.length,
+        remindBanner: remindBanner,
+      });
     });
   },
 
@@ -100,6 +130,12 @@ Page({
 
   goDetail(e) {
     wx.navigateTo({ url: '/pages/detail/detail?id=' + e.currentTarget.dataset.id });
+  },
+  goRemindDetail() {
+    const b = this.data.remindBanner;
+    if (b && b.first && b.first.id) {
+      wx.navigateTo({ url: '/pages/detail/detail?id=' + b.first.id });
+    }
   },
   goCollect() { wx.navigateTo({ url: '/pages/collect/collect' }); },
 });

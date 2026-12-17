@@ -1,1 +1,24 @@
 /* 事务卡与分组样式统一由 app.wxss 提供（首页 / 跟进 / 清单共用） */
+/* 到期提醒横幅与提醒级别标签（P0 端内，仅清单页使用） */
+.remind-banner {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 20rpx 32rpx 4rpx;
+  padding: 22rpx 24rpx;
+  background: #fff8e9;
+  border: 1rpx solid #f4dfb4;
+  border-radius: 16rpx;
+}
+.remind-banner-icon { font-size: 36rpx; line-height: 1; }
+.remind-banner-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.remind-banner-title { font-size: 28rpx; font-weight: 600; color: #8a5b12; }
+.remind-banner-preview {
+  font-size: 24rpx; color: #a97c37;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.remind-banner-arrow { font-size: 40rpx; color: #c9a463; }
+.task-remind {
+  font-size: 22rpx; color: #b26a00;
+  background: #fff3dc; border-radius: 8rpx; padding: 2rpx 10rpx;
+}

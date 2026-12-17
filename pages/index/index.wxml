@@ -46,6 +46,16 @@
     <view class="jiacang-arrow">›</view>
   </view>
 
+  <!-- 到期提示条（P0 端内）：逾期未办 / 今日待办，按 dueAt 口径；无到期项不显示 -->
+  <view wx:if="{{viewState === 'ready' && dueBanner}}" class="due-banner" hover-class="due-banner-hover" hover-stay-time="80" bindtap="goDueBanner">
+    <text class="due-banner-icon">⏰</text>
+    <view class="due-banner-body">
+      <text class="due-banner-title">{{dueBanner.text}}</text>
+      <text class="due-banner-sub">点击查看待处理事务</text>
+    </view>
+    <text class="due-banner-arrow">›</text>
+  </view>
+
   <!-- 概览：空态隐藏，避免出现 0/0/0/0；四卡可点，「其中待接下」明确是「进行中」的子集 -->
   <view wx:if="{{viewState === 'ready' && recent.length > 0}}" class="stat-row">
     <view class="stat-box {{unclosedTaskCount > 0 ? '' : 'stat-disabled'}}" hover-class="{{unclosedTaskCount > 0 ? 'stat-hover' : 'none'}}" hover-stay-time="80" bindtap="goScoped" data-scope="unclosed" data-title="进行中">

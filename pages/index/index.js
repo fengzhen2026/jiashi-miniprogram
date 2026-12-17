@@ -8,6 +8,7 @@ const config = require('../../utils/config');
 const taskAvatar = require('../../utils/task-avatar');
 const recommend = require('../../utils/recommend');
 const homeStore = require('../../utils/home-store');
+const remind = require('../../utils/remind');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -246,6 +247,16 @@ Page({
         else if (t.viewType === 'done') done++;
         if (t.state === 'pending') unclosed++;
       });
+      // 到期提示条（P0 端内，按 dueAt 口径）：逾期未办 / 今日待办计数。
+      // 独立于四卡统计字段，避免改动 goScoped/_test_scope_counts 的既有契约。
+      const dueSum = remind.countDueSummary(tasks, nowTs);
+      let dueBanner = null;
+      if (dueSum.overdue > 0 || dueSum.today > 0) {
+        const parts = [];
+        if (dueSum.overdue > 0) parts.push('逾期 ' + dueSum.overdue + ' 项');
+        if (dueSum.today > 0) parts.push('今日 ' + dueSum.today + ' 项');
+        dueBanner = { overdue: dueSum.overdue, today: dueSum.today, text: parts.join(' · ') };
+      }
       const meName = me ? me.name : '';
       // 首页空态话术与创建页共用同一推荐逻辑，保持两页一致。
       const starters = recommend.buildRecommendations({
@@ -263,6 +274,7 @@ Page({
         unclosedCount: unclosed, memberCount: members.length,
         // 首页「进行中」= todo + wait_other + follow_up，与清单页 scope=unclosed 同口径。
         unclosedTaskCount: todo + wait + follow,
+        dueBanner: dueBanner,
       });
       // 若当前处于日历模式，数据刷新后同步重建当月网格。
       if (self.data.viewMode === 'calendar') self.buildCalendar(self.data.calYear, self.data.calMonth);
@@ -502,6 +514,11 @@ Page({
         fail: function () { wx.reLaunch({ url: '/pages/onboarding/onboarding' }); },
       });
     });
+  },
+
+  // 到期提示条 → 事务清单「进行中」（逾期/今日待办均在其中，倒计时按 dueAt 升序）。
+  goDueBanner() {
+    wx.navigateTo({ url: '/pages/tasks/tasks?scope=unclosed&title=' + encodeURIComponent('进行中') });
   },
 
   goCollect() { wx.navigateTo({ url: '/pages/collect/collect' }); },

@@ -22,6 +22,24 @@
 .collect-hint { font-size: 22rpx; opacity: 0.85; margin-top: 6rpx; }
 .collect-arrow { font-size: 44rpx; opacity: 0.8; }
 
+/* 到期提示条（P0 端内）：逾期未办 / 今日待办，独立于概览四卡 */
+.due-banner {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 0 32rpx 20rpx;
+  padding: 22rpx 24rpx;
+  background: #fff8e9;
+  border: 1rpx solid #f4dfb4;
+  border-radius: 16rpx;
+}
+.due-banner-hover { background: #fdefcd; }
+.due-banner-icon { font-size: 36rpx; line-height: 1; }
+.due-banner-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.due-banner-title { font-size: 28rpx; font-weight: 600; color: #8a5b12; }
+.due-banner-sub { font-size: 24rpx; color: #a97c37; }
+.due-banner-arrow { font-size: 40rpx; color: #c9a463; }
+
 .stat-row {
   display: flex;
   background: #ffffff;

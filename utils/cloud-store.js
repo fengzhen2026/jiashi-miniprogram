@@ -6,6 +6,8 @@ const { cloud } = require('./cloud');
 const localStore = require('./local-store');
 const avatar = require('./avatar');
 const avatarCache = require('./avatar-cache');
+// 提醒分发（P0）：纯函数模块，负责 remind_json 的生成/联动/解析。
+const remind = require('./remind');
 
 const FAMILY_KEY = 'jiashi_family_ctx_v1';
 const ERR = {
@@ -168,6 +170,7 @@ function rowToTask(row) {
     tripDate: row.trip_date || 0,
     tripWeatherOff: !!(row.trip && row.trip.weatherOff),
     repeat: row.repeat_rule || '',
+    remind: remind.parseRemindJson(row.remind_json),
     rawText: row.raw_text || '',
     logs: Array.isArray(row.logs) ? row.logs : [],
     ownerId: row.owner_id || '',
@@ -201,6 +204,8 @@ function taskToRow(payload, ctx) {
       : null,
     trip_date: payload.tripDate || 0,
     repeat_rule: payload.repeat || '',
+    // 提醒结构随行存储（TEXT/空串）：创建时有 dueAt 自动按场景模板初始化，见 remind.initRemindJsonForCreate
+    remind_json: remind.initRemindJsonForCreate(payload),
     raw_text: payload.rawText || '',
     owner_name: fctx.meName || (ctx && ctx.meName) || null,
     logs: [],
@@ -396,16 +401,33 @@ function createTaskStore() {
         if (patch.tripDate !== undefined) row.trip_date = patch.tripDate || 0;
         if (patch.repeat !== undefined) row.repeat_rule = patch.repeat;
         if (patch.logs !== undefined) row.logs = patch.logs;
+        // remind 联动：显式 patch.remind 直接落库；否则「改期→重置 pending」「完成→cancel」。
+        // 需要读旧行决定联动值（cancel/reset 基于现有 remind 结构），读不到则不写该列。
+        const needRemindRead = patch.remind === undefined &&
+          (patch.state === 'done' || patch.dueAt !== undefined);
         row.updated_at = new Date().toISOString();
-        return safe(cloud.database.from('tasks').update(row)
+        function doUpdate() {
+          return safe(cloud.database.from('tasks').update(row)
+            .eq('id', Number(id))
+            .eq('family_id', ctx.familyId)
+            .select()
+            .then(function (r) {
+              if (r.error) return { data: null, error: r.error };
+              const affected = Array.isArray(r.data) ? r.data : [];
+              if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+              return { data: rowToTask(affected[0]), error: null };
+            }));
+        }
+        if (!needRemindRead) return doUpdate();
+        return safe(cloud.database.from('tasks').select('*')
           .eq('id', Number(id))
           .eq('family_id', ctx.familyId)
-          .select()
-          .then(function (r) {
-            if (r.error) return { data: null, error: r.error };
-            const affected = Array.isArray(r.data) ? r.data : [];
-            if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
-            return { data: rowToTask(affected[0]), error: null };
+          .then(function (r0) {
+            if (!r0.error && Array.isArray(r0.data) && r0.data.length) {
+              const rj = remind.patchRemindJson(r0.data[0].remind_json, patch);
+              if (rj !== undefined) row.remind_json = rj;
+            }
+            return doUpdate();
           }));
       });
     },
