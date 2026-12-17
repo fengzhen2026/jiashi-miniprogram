@@ -30,6 +30,11 @@ Page({
     titleSuggestions: [],
     locationSuggestions: [],
     categorySuggestion: '',
+    // 图标 + 智能推荐（纯本地推导，见 home-store iconFor/suggestDefaultTitles）
+    titleIcon: '',
+    defaultSuggests: [],
+    members: [],
+    showRecommend: false,
     // 变更历史与收口菜单
     activeMenuId: null,
     historyOpen: false,
@@ -67,6 +72,8 @@ Page({
       const items = res.data || [];
       // 筛选 tab 与录入 chip 共用 spaces：词表 ∪ 条目实际空间，避免词表淘汰/换设备后 tab 缺项。
       self.setData({ all: items, loading: false, spaces: home.withUsedSpaces(home.allSpaces(), items), totalCount: items.length });
+      self.refreshSuggests();
+      self.loadMembersBestEffort();
       return home.createStore().listOld();
     }).then(function (oldRes) {
       if (!oldRes || oldRes.error) return;
@@ -91,13 +98,39 @@ Page({
       const out = Object.assign({}, it);
       out.visibilityLabel = VIS_LABEL[it.visibility] || '仅自己';
       out.private = it.visibility === 'only_me';
+      out.icon = home.iconFor(it.title, it.category);
       out.matchedOldText = it.matchedOld ? ('记忆中的位置：' + it.matchedOld + ' · 已移动') : '';
       out.stale = it.verifiedAt ? self.isStale(it.verifiedAt) : false;
       out.canEdit = it.canEdit === true;
       out.updatedMeta = self.formatMeta(it);
       return out;
     });
-    self.setData({ items: decorated, emptyReason: decorated.length ? 'none' : (self.data.all.length ? 'filter' : 'empty') });
+    // 列表页推荐行（R3）：全部 tab · 无搜索词 · 列表非空 · 非弹层/加载态
+    const showRec = !self.data.loading && self.data.activeSpace === 'all' && !self.data.keyword
+      && decorated.length > 0 && !self.data.editorOpen && !self.data.reorgOpen && !self.data.historyOpen;
+    self.setData({ items: decorated, emptyReason: decorated.length ? 'none' : (self.data.all.length ? 'filter' : 'empty'), showRecommend: showRec });
+  },
+
+  // 智能推荐数据：标题为空时的 chip 内容（列表行与录入弹层共用同一打分结果）
+  refreshSuggests() {
+    this.setData({ defaultSuggests: home.suggestDefaultTitles(this.data.all, { members: this.data.members }) });
+  },
+
+  // 家庭成员查询（R4 best-effort）：页面生命周期内最多 1 次，失败/无家庭静默降级为无成员信号
+  loadMembersBestEffort() {
+    if (this._membersQueried) return;
+    this._membersQueried = true;
+    const self = this;
+    try {
+      require('../../utils/cloud-store').listMembers().then(function (list) {
+        const members = (Array.isArray(list) ? list : []).map(function (m) {
+          return { name: m && m.name, role: m && m.role };
+        });
+        if (!members.length) return;
+        self.setData({ members: members });
+        self.refreshSuggests();
+      });
+    } catch (e) {}
   },
 
   // 卡片底部元信息：创建/最后修改人 + 时间（存量数据回退创建人）
@@ -189,9 +222,11 @@ Page({
       categoryOptions: home.allCategories(),
       spaceIndex: si >= 0 ? si : spaces.length - 1,
       editId: null,
+      titleIcon: '',
       titleSuggestions: [], locationSuggestions: [], categorySuggestion: '',
       showCustomSpace: false, customSpaceName: '', noteOpen: false,
     });
+    this.refreshSuggests();
   },
 
   openEditor() { this.resetForm(); this.setData({ editorOpen: true }); },
@@ -204,6 +239,7 @@ Page({
     this.setData({
       editorOpen: true,
       editId: it.id,
+      titleIcon: home.iconFor(it.title, it.category),
       form: {
         title: it.title, location: it.location, space: it.space || '其他',
         category: it.category || '', note: it.note || '', visibility: it.visibility,
@@ -232,7 +268,11 @@ Page({
     this._suggestTimer = setTimeout(function () {
       if (key === 'title') {
         self.setData({
-          titleSuggestions: home.suggestTitles(value, self.data.all, 5),
+          titleIcon: home.iconFor(value, ''),
+          titleSuggestions: home.suggestTitles(value, self.data.all, 5).map(function (s) {
+            s.icon = home.iconFor(s.text);
+            return s;
+          }),
           locationSuggestions: [],
           categorySuggestion: home.guessCategory(value),
         });
@@ -254,11 +294,23 @@ Page({
     }, 150);
   },
 
+  pickDefaultSuggestion(e) {
+    const idx = Number(e.currentTarget.dataset.index);
+    const s = this.data.defaultSuggests[idx];
+    if (!s) return;
+    this.setData({
+      'form.title': s.text,
+      titleIcon: s.icon || home.iconFor(s.text, ''),
+      defaultSuggests: [],
+      categorySuggestion: home.guessCategory(s.text),
+    });
+  },
+
   pickTitleSuggestion(e) {
     const idx = Number(e.currentTarget.dataset.index);
     const s = this.data.titleSuggestions[idx];
     if (!s) return;
-    const patch = { 'form.title': s.text, titleSuggestions: [], locationSuggestions: [] };
+    const patch = { 'form.title': s.text, titleSuggestions: [], locationSuggestions: [], titleIcon: s.icon || home.iconFor(s.text) };
     if (s.source === 'history' && s.item) {
       patch['form.location'] = s.item.location || '';
       patch['form.space'] = s.item.space || '其他';

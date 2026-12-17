@@ -18,6 +18,15 @@
     </view>
   </scroll-view>
 
+  <view wx:if="{{showRecommend && !editorOpen && !reorgOpen && !historyOpen}}" class="recommend-row">
+    <text class="recommend-label">你可能想记录</text>
+    <view class="chip-row chip-row-wrap">
+      <view wx:for="{{defaultSuggests}}" wx:key="text" class="chip chip-suggest" data-index="{{index}}" bindtap="pickDefaultSuggestion">
+        <text class="chip-icon">{{item.icon}}</text><text>{{item.text}}</text>
+      </view>
+    </view>
+  </view>
+
   <view wx:if="{{undoVisible}}" class="undo-bar" bindtap="undoLast">
     <text class="undo-icon">↶</text>
     <text class="undo-text">撤销刚才的整理</text>
@@ -42,6 +51,7 @@
   <view wx:else>
     <view wx:for="{{items}}" wx:key="id" class="item-card">
       <view class="item-head">
+        <text class="item-icon">{{item.icon}}</text>
         <text class="item-title">{{item.title}}</text>
         <text class="vis-tag {{item.private ? 'vis-private' : 'vis-shared'}}">{{item.visibilityLabel}}</text>
       </view>
@@ -95,10 +105,18 @@
 
       <view class="field">
         <text class="field-label">物品 / 信息</text>
-        <input class="field-input" value="{{form.title}}" data-field="title" bindinput="onField" placeholder="例如：冬季手套" placeholder-class="ph" />
+        <view class="title-input-row">
+          <text wx:if="{{titleIcon}}" class="title-icon">{{titleIcon}}</text>
+          <input class="field-input" value="{{form.title}}" data-field="title" bindinput="onField" placeholder="例如：冬季手套" placeholder-class="ph" />
+        </view>
+        <view wx:if="{{!form.title && !titleSuggestions.length && defaultSuggests.length}}" class="chip-row chip-row-wrap suggest-chips">
+          <view wx:for="{{defaultSuggests}}" wx:key="text" class="chip chip-suggest" data-index="{{index}}" catchtap="pickDefaultSuggestion">
+            <text class="chip-icon">{{item.icon}}</text><text>{{item.text}}</text>
+          </view>
+        </view>
         <view wx:if="{{titleSuggestions.length}}" class="suggest-box">
           <view wx:for="{{titleSuggestions}}" wx:key="text" class="suggest-row" data-index="{{index}}" catchtap="pickTitleSuggestion">
-            <text class="suggest-text">{{item.text}}</text>
+            <text class="suggest-text">{{item.icon}} {{item.text}}</text>
             <text class="suggest-src">{{item.source === 'history' ? '上次记过' : '常用'}}</text>
           </view>
         </view>

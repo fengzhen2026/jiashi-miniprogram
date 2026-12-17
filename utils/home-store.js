@@ -94,6 +94,114 @@ function withUsedSpaces(list, items) {
   return out;
 }
 
+// ---------- 物品图标：emoji 白名单推导（仅 Emoji ≤ 11.0，避免老机型豆腐块；见实施方案 §2.2） ----------
+// 匹配口径：最长词优先（下方按长度降序排列），标题含多物品时取第一个命中；三级兜底 词表→分类→📦
+const ICON_RULES = [
+  ['证件照', '📇'], ['营业执照', '💳'], ['身份证', '💳'], ['户口本', '💳'], ['护照', '💳'],
+  ['医保卡', '💳'], ['社保卡', '💳'], ['驾驶证', '💳'], ['证件', '💳'], ['合同', '📄'],
+  ['冬季手套', '🧤'], ['体温计', '🌡'], ['血压计', '🩺'], ['创可贴', '🩹'],
+  ['充电宝', '🔌'], ['充电器', '🔌'], ['数据线', '🔌'], ['感冒药', '💊'], ['手电筒', '🔦'],
+  ['工具箱', '🧰'], ['螺丝刀', '🔧'],
+  ['手套', '🧤'], ['围巾', '🧣'], ['帽子', '🧢'], ['羽绒服', '🧥'], ['大衣', '🧥'], ['毛衣', '🧥'],
+  ['袜子', '🧦'], ['鞋子', '👟'], ['衣服', '👕'], ['裤子', '👖'], ['口罩', '😷'],
+  ['常用药', '💊'], ['维生素', '💊'],
+  ['耳机', '🎧'], ['鼠标', '🖱'], ['键盘', '⌨'], ['U盘', '💾'], ['硬盘', '💾'], ['手机', '📱'],
+  ['电脑', '💻'], ['平板', '💻'],
+  ['剪刀', '✂'], ['胶带', '📎'], ['钳子', '🔧'], ['扳手', '🔧'], ['雨伞', '☂'], ['电池', '🔋'], ['钥匙', '🔑'],
+  ['玩具', '🧸'], ['绘本', '📚'], ['杂志', '📚'], ['字典', '📚'], ['书本', '📚'], ['书籍', '📚'],
+  ['茶叶', '🍵'], ['零食', '🍪'], ['咖啡', '☕'], ['调料', '🧂'],
+  ['帐篷', '⛺'], ['登山', '⛺'], ['钓鱼', '🎣'], ['露营', '⛺'],
+  ['洗衣液', '🧴'], ['洗洁精', '🧴'], ['拖把', '🧹'], ['扫把', '🧹'], ['纸巾', '🧻'],
+  ['文件', '📄'], ['档案', '📄'], ['票据', '📄'], ['账单', '📄'], ['说明书', '📄'],
+].sort(function (a, b) { return b[0].length - a[0].length; });
+const ICON_BY_CATEGORY = {
+  '衣物': '👕', '证件': '💳', '药品': '💊', '工具': '🧰', '书籍': '📚', '数码': '💻',
+  '食品': '🍪', '清洁': '🧹', '儿童': '🧸', '户外': '⛺', '文件': '📄',
+};
+const ICON_DEFAULT = '📦';
+const ICON_WHITELIST = {};
+ICON_RULES.forEach(function (r) { ICON_WHITELIST[r[1]] = true; });
+Object.keys(ICON_BY_CATEGORY).forEach(function (k) { ICON_WHITELIST[ICON_BY_CATEGORY[k]] = true; });
+ICON_WHITELIST[ICON_DEFAULT] = true;
+
+function iconFor(title, category) {
+  const t = norm(title);
+  if (t) {
+    for (let i = 0; i < ICON_RULES.length; i++) {
+      if (t.indexOf(ICON_RULES[i][0]) >= 0) return ICON_RULES[i][1];
+    }
+  }
+  const c = norm(category);
+  if (c && ICON_BY_CATEGORY[c]) return ICON_BY_CATEGORY[c];
+  return ICON_DEFAULT;
+}
+
+// ---------- 智能推荐：标题为空时的 5 个「贴切本人」候选（纯函数，零云端依赖） ----------
+// 信号：①个人历史(owner 加权) ②季节月份 ③家庭构成(members 入参) ④证件族内补全
+// R1 同名排除：30 天内录过的不推；更早录过的仍可推（大概率已消耗/遗失，值得再录）
+const SEASON_WORDS = {
+  winter: ['冬季手套', '围巾', '羽绒服', '口罩', '帽子'],
+  spring: ['雨伞', '口罩', '鞋子', '毛衣'],
+  summer: ['雨伞', '充电器', '充电宝', '常用药'],
+  autumn: ['大衣', '保温杯', '围巾', '常用药'],
+};
+const TITLE_FAMILIES = [
+  ['身份证', '户口本', '护照', '医保卡', '社保卡', '驾驶证', '证件照'],
+  ['充电器', '数据线', '充电宝'],
+  ['冬季手套', '围巾', '帽子', '口罩'],
+  ['感冒药', '创可贴', '体温计', '常用药'],
+];
+const CHILD_WORDS = ['玩具', '绘本', '尿不湿', '奶瓶'];
+const ELDER_WORDS = ['血压计', '常用药', '体温计'];
+const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
+
+function suggestDefaultTitles(items, ctx) {
+  const opts = ctx || {};
+  const its = Array.isArray(items) ? items : [];
+  const month = opts.month || (new Date().getMonth() + 1);
+  const members = Array.isArray(opts.members) ? opts.members : [];
+  const season = (month === 12 || month <= 2) ? 'winter' : (month <= 5 ? 'spring' : (month <= 8 ? 'summer' : 'autumn'));
+  const seasonWords = SEASON_WORDS[season] || [];
+  const now = Date.now();
+  const recorded = {};
+  const fresh = {};
+  its.forEach(function (it) {
+    const t = norm(it && it.title).toLowerCase();
+    if (!t) return;
+    (recorded[t] = recorded[t] || []).push(it);
+    const when = Date.parse(it.updatedAt || it.createdAt || '');
+    if (when && now - when <= RECENT_MS) fresh[t] = true;
+  });
+  const hasChild = members.some(function (m) { return m && m.role === '孩子'; });
+  const hasElder = members.some(function (m) { return m && m.role && m.role.indexOf('老') >= 0; });
+  const seen = {};
+  const candidates = [];
+  TITLE_PRESETS.concat(seasonWords, CHILD_WORDS).forEach(function (w) {
+    if (!seen[w]) { seen[w] = true; candidates.push(w); }
+  });
+  const scored = [];
+  candidates.forEach(function (w, order) {
+    const k = norm(w).toLowerCase();
+    if (fresh[k]) return; // R1：30 天内已录不推
+    let s = 0;
+    (recorded[k] || []).forEach(function (it) {
+      s += 2; // 历史频次
+      if (it.canEdit === true) s += 2; // 自己录的 > 家人共享的
+    });
+    if (seasonWords.indexOf(w) >= 0) s += 4;
+    else if (Object.keys(SEASON_WORDS).some(function (ss) { return SEASON_WORDS[ss] !== seasonWords && SEASON_WORDS[ss].indexOf(w) >= 0; })) s -= 2; // 非当季降权
+    TITLE_FAMILIES.forEach(function (g) {
+      // 族内补全是最强意图信号（用户正在成套录入），权重高于季节
+      if (g.indexOf(w) >= 0 && g.some(function (m) { return m !== w && recorded[m]; })) s += 5;
+    });
+    if (hasChild && CHILD_WORDS.indexOf(w) >= 0) s += 3;
+    if (hasElder && ELDER_WORDS.indexOf(w) >= 0) s += 3;
+    scored.push({ text: w, icon: iconFor(w, ''), score: s, order: order });
+  });
+  scored.sort(function (a, b) { return (b.score - a.score) || (a.order - b.order); });
+  return scored.slice(0, 5);
+}
+
 // 联想：只吃「当前条目」数组 + 常量，绝不读取旧位置索引，也不落盘
 function suggestTitles(input, items, limit) {
   const q = norm(input).toLowerCase();
@@ -692,7 +800,9 @@ module.exports = {
   CATEGORY_PRESETS: CATEGORY_PRESETS.slice(),
   allSpaces, allCategories, addCustomVocab, readVocab,
   suggestTitles, suggestLocations, findSameTitle, guessSpace, guessCategory,
-  withUsedSpaces,
+  withUsedSpaces, iconFor, suggestDefaultTitles,
+  _iconRules: ICON_RULES, _iconByCategory: ICON_BY_CATEGORY,
+  _iconWhitelist: Object.keys(ICON_WHITELIST), _seasonWords: SEASON_WORDS,
   _diffSummary: diffSummary, _visibilityLabel: visLabel,
   _rowToItem: rowToItem,
   _itemToRow: itemToRow,

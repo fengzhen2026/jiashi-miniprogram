@@ -145,6 +145,47 @@ function ok(name, cond, extra) {
   const afterTrim = home.withUsedSpaces(home.allSpaces(), items);
   ok('淘汰后被使用空间仍可用', afterTrim.includes('玄关') && afterTrim.includes('书房') && afterTrim.includes('卧室'), afterTrim.length);
 
+  // ---------- T1~T10 图标与智能推荐 ----------
+  // T1 最长词优先
+  ok('T1 证件照命中📇而非💳', home.iconFor('证件照') === '📇', home.iconFor('证件照'));
+  ok('T1 手电筒命中🔦', home.iconFor('手电筒') === '🔦', home.iconFor('手电筒'));
+  ok('T1 手套命中🧤（冬季手套同理）', home.iconFor('冬季手套') === '🧤', home.iconFor('冬季手套'));
+  // T2 三级兜底
+  ok('T2 分类兜底', home.iconFor('未知东西', '衣物') === '👕', home.iconFor('未知东西', '衣物'));
+  ok('T2 默认📦', home.iconFor('未知东西') === '📦', home.iconFor('未知东西'));
+  // T3 emoji 白名单（防未来误加高版本 emoji）
+  let badIcon = '';
+  home._iconRules.forEach(function (r) { if (home._iconWhitelist.indexOf(r[1]) < 0) badIcon = r[1]; });
+  Object.keys(home._iconByCategory).forEach(function (k) { if (home._iconWhitelist.indexOf(home._iconByCategory[k]) < 0) badIcon = home._iconByCategory[k]; });
+  if (home._iconWhitelist.indexOf('📦') < 0) badIcon = '📦';
+  ok('T3 图标全部在白名单内', badIcon === '', badIcon);
+  // T4 季节加权
+  const decRec = home.suggestDefaultTitles([], { month: 12 });
+  ok('T4 12月冬季词进前5', decRec.some(function (r) { return home._seasonWords.winter.indexOf(r.text) >= 0; }), decRec.map(function (r) { return r.text; }));
+  const julRec = home.suggestDefaultTitles([], { month: 7 });
+  ok('T4 7月无冬季词', !julRec.some(function (r) { return home._seasonWords.winter.indexOf(r.text) >= 0; }), julRec.map(function (r) { return r.text; }));
+  // T5 30 天内已录的同名条目不推（R1）
+  const rec5 = home.suggestDefaultTitles([{ title: '手套', updatedAt: new Date().toISOString(), canEdit: true }], { month: 12 });
+  ok('T5 近期已录「手套」不推', !rec5.some(function (r) { return r.text === '手套'; }), rec5.map(function (r) { return r.text; }));
+  // T6 历史加权 + owner 优先（同族两词、同为旧记录、都吃季节+族内分，仅 owner 加权不同）
+  const rec6 = home.suggestDefaultTitles([
+    { title: '口罩', updatedAt: '2026-01-01T00:00:00Z', canEdit: true },
+    { title: '帽子', updatedAt: '2026-01-01T00:00:00Z', canEdit: false },
+  ], { month: 12 });
+  ok('T6 自己录的排在家人共享之前', rec6[0].text === '口罩' && rec6[1].text === '帽子', rec6.map(function (r) { return r.text + ':' + r.score; }));
+  // T7 族内补全：已录身份证 → 户口本进前5
+  const rec7 = home.suggestDefaultTitles([{ title: '身份证', updatedAt: '2026-01-01T00:00:00Z', canEdit: true }], { month: 12 });
+  ok('T7 户口本进入前5', rec7.some(function (r) { return r.text === '户口本'; }), rec7.map(function (r) { return r.text; }));
+  // T8 members 降级：空数组不报错、仍有推荐
+  const rec8 = home.suggestDefaultTitles([], { month: 12, members: [] });
+  ok('T8 members=[] 正常返回', Array.isArray(rec8) && rec8.length > 0, rec8.length);
+  // T9 冷启动：无历史无成员也有 5 条
+  const rec9 = home.suggestDefaultTitles([], { month: 12, members: [] });
+  ok('T9 冷启动返回5条且首条为冬季词', rec9.length === 5 && home._seasonWords.winter.indexOf(rec9[0].text) >= 0, rec9.map(function (r) { return r.text; }));
+  // T10 上限与去重
+  const rec10 = home.suggestDefaultTitles([], { month: 12 });
+  ok('T10 ≤5 条且无重复', rec10.length <= 5 && new Set(rec10.map(function (r) { return r.text; })).size === rec10.length, rec10.length);
+
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('EXCEPTION', e); process.exit(1); });

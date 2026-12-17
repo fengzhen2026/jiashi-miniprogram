@@ -115,6 +115,14 @@
 .chip.on { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand); font-weight: var(--fw-bold); }
 .chip-add { border-style: dashed; color: var(--brand); }
 .chip-cat { font-size: var(--fs-footnote); padding: 8rpx 18rpx; }
+.chip-suggest { display: inline-flex; align-items: center; border-style: dashed; border-color: var(--brand); color: var(--brand); }
+.chip-icon { margin-right: 6rpx; }
+.recommend-row { margin-bottom: var(--sp-4); }
+.recommend-label { display: block; font-size: var(--fs-callout); color: var(--label-2); margin-bottom: 4rpx; }
+.item-icon { margin-right: 10rpx; font-size: var(--fs-h2); }
+.title-input-row { display: flex; align-items: center; }
+.title-icon { margin-right: 12rpx; font-size: 36rpx; flex: none; }
+.suggest-chips { margin-top: 8rpx; }
 .custom-row { display: flex; gap: 12rpx; margin-top: 12rpx; }
 .custom-input { flex: 1; height: 72rpx; background: var(--bg); border: 1rpx solid var(--hairline); border-radius: var(--r-control); padding: 0 var(--sp-3); font-size: var(--fs-callout); }
 .custom-add { width: 120rpx; height: 72rpx; line-height: 72rpx; text-align: center; background: var(--brand); color: #fff; border-radius: var(--r-control); font-size: var(--fs-callout); }
