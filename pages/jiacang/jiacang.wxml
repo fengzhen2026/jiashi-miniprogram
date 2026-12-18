@@ -126,11 +126,11 @@
         <text wx:if="{{formMode === 'info'}}" class="mode-hint">记录证件、账号、票据等内容信息 · 支付密码、银行卡密码不支持记录</text>
       </view>
       <view class="field">
-        <text class="field-label">物品 / 信息</text>
+        <text class="field-label">{{formMode === 'info' ? '信息名称' : '物品名称'}}</text>
         <view class="title-input-row">
           <text wx:if="{{titleIcon && titleIcon.type === 'emoji' && form.title}}" class="title-icon">{{titleIcon.emoji}}</text>
           <view wx:elif="{{titleIcon && titleIcon.type === 'initial' && form.title}}" class="title-icon-initial" style="background:{{titleIcon.bg}};color:{{titleIcon.fg}}">{{titleIcon.char}}</view>
-          <input class="field-input" value="{{form.title}}" data-field="title" bindinput="onField" placeholder="例如：冬季手套" placeholder-class="ph" />
+          <input class="field-input" value="{{form.title}}" data-field="title" bindinput="onField" placeholder="{{formMode === 'info' ? '例如：营业执照号 / WiFi 名称' : '例如：冬季手套'}}" placeholder-class="ph" />
         </view>
         <view wx:if="{{!form.title && !titleSuggestions.length && defaultSuggests.length}}" class="chip-row chip-row-wrap suggest-chips">
           <view wx:for="{{defaultSuggests}}" wx:key="text" class="chip chip-suggest" data-index="{{index}}" catchtap="pickDefaultSuggestion">
@@ -149,7 +149,7 @@
       </view>
       <view wx:if="{{formMode === 'info'}}" class="field">
         <text class="field-label">内容值</text>
-        <input class="field-input" value="{{form.value}}" bindinput="onValueInput" bindblur="onValueBlur" placeholder="{{isSensitiveCat ? '如：WiFi 密码 / 宽带账号' : '如：保单号 / 车牌号 / 证件号'}}" placeholder-class="ph" />
+        <input class="field-input" value="{{form.value}}" bindinput="onValueInput" bindblur="onValueBlur" placeholder="{{valuePlaceholder}}" placeholder-class="ph" />
         <view wx:if="{{isSensitiveCat}}" class="share-toggle" catchtap="toggleSecretShared">
           <text class="share-box">{{secretShared ? '☑' : '☐'}}</text>
           <text class="share-text">共享给家人（开启后内容值保存到云端，随记录可见性走）</text>
@@ -157,7 +157,7 @@
       </view>
       <view class="field">
         <text class="field-label">{{formMode === 'info' ? '放在哪里（可选，纸质材料的位置）' : '放在哪里'}}</text>
-        <input class="field-input" value="{{form.location}}" data-field="location" bindinput="onField" placeholder="例如：玄关柜第二层" placeholder-class="ph" />
+        <input class="field-input" value="{{form.location}}" data-field="location" bindinput="onField" placeholder="{{formMode === 'info' ? '纸质材料放在哪，如：抽屉第二层' : '例如：玄关柜第二层'}}" placeholder-class="ph" />
         <view wx:if="{{locationSuggestions.length}}" class="suggest-box">
           <view wx:for="{{locationSuggestions}}" wx:key="text" class="suggest-row" data-index="{{index}}" catchtap="pickLocationSuggestion">
             <text class="suggest-text">{{item.text}}</text>
@@ -165,7 +165,7 @@
           </view>
         </view>
       </view>
-      <view class="field">
+      <view wx:if="{{formMode !== 'info'}}" class="field">
         <text class="field-label">空间</text>
         <view class="chip-row">
           <view wx:for="{{spaces}}" wx:key="*this" class="chip {{form.space === item ? 'on' : ''}}" data-space="{{item}}" catchtap="onSpaceChip"><text wx:if="{{spaceIconMap[item].type === 'emoji'}}" class="chip-icon">{{spaceIconMap[item].emoji}}</text><text wx:else class="chip-icon chip-icon-initial" style="background:{{spaceIconMap[item].bg}};color:{{spaceIconMap[item].fg}}">{{spaceIconMap[item].char}}</text><text>{{item}}</text></view>
@@ -181,7 +181,7 @@
       </view>
       <view class="field">
         <text class="field-label">分类（可选）</text>
-        <input class="field-input" value="{{form.category}}" data-field="category" bindinput="onField" placeholder="可自定义，如：衣物 / 证件" placeholder-class="ph" />
+        <input class="field-input" value="{{form.category}}" data-field="category" bindinput="onField" placeholder="{{formMode === 'info' ? '可自定义，如：证件 / 账号 / 票据' : '可自定义，如：衣物 / 工具'}}" placeholder-class="ph" />
         <view wx:if="{{categorySuggestion && form.category !== categorySuggestion}}" class="suggest-inline" catchtap="applyCategorySuggestion">
           推荐：{{categorySuggestion}} <text class="suggest-use">点此采用</text>
         </view>

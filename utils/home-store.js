@@ -162,6 +162,13 @@ function touchRecentTags(space, category, type) {
   try { wx.setStorageSync(RECENT_KEY, r); } catch (e) {}
   return r;
 }
+// 只写 lastType：切换模式即记忆，不必等保存（修复 D）
+function setLastType(type) {
+  const r = readRecentTags();
+  if (type === 'info' || type === 'item') r.lastType = type;
+  try { wx.setStorageSync(RECENT_KEY, r); } catch (e) {}
+  return r.lastType;
+}
 // 纯函数：recent 中仍存在于 list 的项按 MRU 顺序置前，其余保持原顺序（不产生幽灵项）
 function orderByRecent(list, recent) {
   const rest = Array.isArray(list) ? list.slice() : [];
@@ -363,7 +370,13 @@ const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 
 function suggestDefaultTitles(items, ctx) {
   const opts = ctx || {};
-  const its = Array.isArray(items) ? items : [];
+  const presetOverride = Array.isArray(opts.presetTitles) ? opts.presetTitles : null;
+  const typeFilter = opts.typeFilter; // 'info' / 'item' / 空：信息模式只统计信息类历史
+  const its = (Array.isArray(items) ? items : []).filter(function (it) {
+    if (!typeFilter) return true;
+    const t = it && it.type === 'info' ? 'info' : 'item';
+    return t === typeFilter;
+  });
   const month = opts.month || (new Date().getMonth() + 1);
   const members = Array.isArray(opts.members) ? opts.members : [];
   const season = (month === 12 || month <= 2) ? 'winter' : (month <= 5 ? 'spring' : (month <= 8 ? 'summer' : 'autumn'));
@@ -382,7 +395,8 @@ function suggestDefaultTitles(items, ctx) {
   const hasElder = members.some(function (m) { return m && m.role && m.role.indexOf('老') >= 0; });
   const seen = {};
   const candidates = [];
-  TITLE_PRESETS.concat(seasonWords, CHILD_WORDS).forEach(function (w) {
+  const pool = presetOverride || TITLE_PRESETS.concat(seasonWords, CHILD_WORDS);
+  pool.forEach(function (w) {
     if (!seen[w]) { seen[w] = true; candidates.push(w); }
   });
   const scored = [];
@@ -445,12 +459,19 @@ function suggestLocations(input, items, limit) {
   });
   return out.slice(0, max);
 }
-function findSameTitle(title, items) {
+// 可选 type 参数：同名隔离，避免物品「证件」与信息「证件」互判为同一条（修复 H）
+// 不传 type 时保持旧行为，兼容既有调用与测试
+function findSameTitle(title, items, type) {
   const t = norm(title);
   if (!t) return null;
-  const hit = (items || []).filter(function (it) { return norm(it && it.title) === t; });
-  if (!hit.length) return null;
-  return hit.filter(function (it) { return it.canEdit; })[0] || hit[0];
+  let pool = (items || []).filter(function (it) { return norm(it && it.title) === t; });
+  if (type === 'info' || type === 'item') {
+    const sameType = pool.filter(function (it) { return (it && it.type === 'info' ? 'info' : 'item') === type; });
+    // 仅当同类型确有命中时按类型收窄；老数据无 type 字段时回退全量，避免漏判
+    if (sameType.length) pool = sameType;
+  }
+  if (!pool.length) return null;
+  return pool.filter(function (it) { return it.canEdit; })[0] || pool[0];
 }
 function guessSpace(text, spaces) {
   const t = norm(text);
@@ -1046,7 +1067,7 @@ module.exports = {
   allSpaces, allCategories, addCustomVocab, readVocab,
   suggestTitles, suggestLocations, findSameTitle, guessSpace, guessCategory,
   withUsedSpaces, iconFor, iconView, spaceIconView, suggestDefaultTitles,
-  readRecentTags, touchRecentTags, orderByRecent,
+  readRecentTags, touchRecentTags, setLastType, orderByRecent,
   _iconRules: ICON_RULES, _iconByCategory: ICON_BY_CATEGORY,
   _iconWhitelist: Object.keys(ICON_WHITELIST), _iconAllowed: EMOJI_ALLOWED.slice(),
   _iconColors: ICON_COLORS, _iconSynonyms: ICON_SYNONYMS, _spaceColorMap: SPACE_COLOR_MAP,

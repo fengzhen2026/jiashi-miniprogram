@@ -144,7 +144,10 @@ store.create({ title: 'WiFi 密码', location: '', space: '书房', category: '�
   // I11 WXML：信息模式无拍照入口（当前无拍照 UI；断言 info 模式块不含 chooseMedia/photoKey 输入）
   const fs = require('fs');
   const wxml = fs.readFileSync(path.join(__dirname, 'pages/jiacang/jiacang.wxml'), 'utf8');
-  ok(wxml.indexOf('formMode') >= 0 && wxml.indexOf('switchFormMode') >= 0, 'I11a 双模板模式切换已接线');
+  // I11a 升级：由字符串存在性改为模板字段断言，防止「接线在但字段没分化」名不副实
+  ok(wxml.indexOf('formMode') >= 0 && wxml.indexOf('switchFormMode') >= 0
+    && wxml.indexOf("'信息名称'") >= 0 && wxml.indexOf('valuePlaceholder') >= 0
+    && wxml.indexOf('物品 / 信息') < 0, 'I11a 双模板模式切换+字段分化接线');
   ok(wxml.indexOf('toggleValueReveal') >= 0 && wxml.indexOf('copyValue') >= 0 && wxml.indexOf('displayValue') >= 0, 'I11b 卡片脱敏/复制已接线');
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
