@@ -238,21 +238,20 @@ function ok(name, cond, extra) {
   ok('T19 空标题+未知分类退化到分类首字', home.iconView('', '古董珍藏').char === '古', home.iconView('', '古董珍藏').char);
   ok('T19 多词无命中标题取首字', home.iconView('奇怪 物件 收纳').char === '奇', home.iconView('奇怪 物件 收纳').char);
 
-  // ---------- T20 空间图标专属映射（2026-12-18） ----------
-  const spaceMap = home._spaceIconMap;
-  ok('T20 9 个内置空间各有专属 emoji', home.SPACES.every(function (s) {
+  // ---------- T20 空间图标方案 C：首字色块 + 9 色专属（2026-12-18） ----------
+  const spaceColors = home._spaceColorMap;
+  ok('T20 9 个内置空间全部为首字色块（无 emoji）', home.SPACES.every(function (s) {
     const v = home.spaceIconView(s);
-    return v.type === 'emoji' && v.emoji && Object.values(spaceMap).indexOf(v.emoji) >= 0;
-  }), home.SPACES.map(function (s) { return s + home.spaceIconView(s).emoji; }).join(' '));
-  ok('T20 9 个空间图标互不相同', new Set(home.SPACES.map(function (s) { return home.spaceIconView(s).emoji; })).size === 9, home.SPACES.length);
-  ok('T20 用户点选定稿 4 个映射', home.spaceIconView('书房').emoji === '📖' && home.spaceIconView('厨房').emoji === '🍽️' && home.spaceIconView('卫生间').emoji === '🛁' && home.spaceIconView('阳台').emoji === '🌇', home.SPACES.map(function (s) { return s + home.spaceIconView(s).emoji; }).join(' '));
-  ok('T20 文本默认 emoji 均带 VS16（彩色渲染）', home.spaceIconView('玄关').emoji === '🚪️' && home.spaceIconView('客厅').emoji === '🛋️' && home.spaceIconView('卧室').emoji === '🛏️' && home.spaceIconView('储物间').emoji === '🗄️' && home.spaceIconView('其他').emoji === '🗂️', home.SPACES.map(function (s) { return s + home.spaceIconView(s).emoji; }).join(' '));
-  ok('T20 其他=分类夹🗂️（替代定位针）', home.spaceIconView('其他').emoji === '🗂️', home.spaceIconView('其他').emoji);
-  ok('T20 自定义空间含关键词命中对应图标', home.spaceIconView('大厨房').emoji === spaceMap['厨房'] && home.spaceIconView('主卧室').emoji === spaceMap['卧室'], home.spaceIconView('大厨房').emoji);
-  ok('T20 自定义空间无命中走首字色块', home.spaceIconView('杂物间').type === 'initial' && home.spaceIconView('杂物间').char === '杂', JSON.stringify(home.spaceIconView('杂物间')));
-  ok('T20 空间图标全部在白名单内', Object.values(spaceMap).every(function (e) { return home._iconAllowed.indexOf(e) >= 0; }), Object.values(spaceMap).filter(function (e) { return home._iconAllowed.indexOf(e) < 0; }));
-  ok('T20 分类 iconView 返回对象（弃用字符串🏷️）', home.iconView('', '未知分类').type === 'initial' && home.iconView('', '账号').type === 'emoji', JSON.stringify(home.iconView('', '未知分类')));
-  ok('T20 空空间名退化到「其他」', home.spaceIconView('').emoji === spaceMap['其他'], home.spaceIconView('').emoji);
+    return v.type === 'initial' && v.char === s.charAt(0) && /^#[0-9a-f]{6}$/i.test(v.bg);
+  }), home.SPACES.map(function (s) { return s + home.spaceIconView(s).char; }).join(' '));
+  const colorPairs = home.SPACES.map(function (s) { const v = home.spaceIconView(s); return v.bg + '|' + v.fg; });
+  ok('T20 9 个空间配色互不相同（无撞色）', new Set(colorPairs).size === 9, colorPairs);
+  ok('T20 首字即空间名（语义零歧义）', home.spaceIconView('书房').char === '书' && home.spaceIconView('厨房').char === '厨' && home.spaceIconView('卫生间').char === '卫' && home.spaceIconView('阳台').char === '阳', 'ok');
+  ok('T20 自定义空间含关键词沿用专属配色', home.spaceIconView('大厨房').bg === spaceColors['厨房'][0] && home.spaceIconView('主卧室').bg === spaceColors['卧室'][0], home.spaceIconView('大厨房').bg);
+  ok('T20 纯自定义空间走 hash 兜底', home.spaceIconView('杂物间').type === 'initial' && home.spaceIconView('杂物间').char === '杂' && /^#[0-9a-f]{6}$/i.test(home.spaceIconView('杂物间').bg), JSON.stringify(home.spaceIconView('杂物间')));
+  ok('T20 配色对比度可读（fg 为深色）', home.SPACES.every(function (s) { const v = home.spaceIconView(s); const n = parseInt(v.fg.slice(1),16); return (n>>16&255) + (n>>8&255) + (n&255) < 600; }), 'ok');
+  ok('T20 分类 iconView 仍为对象契约（未受影响）', home.iconView('', '未知分类').type === 'initial' && home.iconView('', '账号').type === 'emoji', JSON.stringify(home.iconView('', '未知分类')));
+  ok('T20 空空间名退化到「其他」配色', home.spaceIconView('').bg === spaceColors['其他'][0], home.spaceIconView('').bg);
 
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

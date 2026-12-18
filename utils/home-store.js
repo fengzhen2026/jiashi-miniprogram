@@ -278,8 +278,7 @@ const EMOJI_ALLOWED = [
   '🎮','💧','🔨','📏','🔪','🧵','📓','🗺','🍚','🌾','🍶','🍬','🥛','🥤','🗑',
   '🥣','🚼','🧱','🧩','🖌','🎸','🛏','🥾','🎒','🏕','🔭','🏆','👛','👓','⌚',
   '🔥','🌱','🖼','📖','🧽','📦',
-  // 空间图标（2026-12-18 定稿）：文本默认 emoji 带 VS16 才彩色；🛏 上方为无 VS16 版本（物品词表用）
-  '🚪️','🛋️','🛏️','🗄️','🗂️','📖','🍽️','🌇','🛁',
+  // 2026-12-18：空间图标改方案 C（首字色块），不再占用 emoji 白名单；🛏 上方保留供物品词表用
 ];
 const ICON_WHITELIST = {};
 EMOJI_ALLOWED.forEach(function (e) { ICON_WHITELIST[e] = true; });
@@ -318,19 +317,26 @@ function iconView(title, category) {
   return { type: 'initial', char: (t || c || '物').charAt(0), bg: pair[0], fg: pair[1] };
 }
 
-// 空间图标：内置 9 个空间专属 emoji（≤11.0，见 EMOJI_ALLOWED）；自定义空间走关键词命中或首字色块
-// 2026-12-18 定稿：文本默认 emoji 必须带 VS16(U+FE0F) 才渲染彩色，否则小 chip 里是黑白线框看不清
-const SPACE_ICON_MAP = {
-  '玄关': '🚪️', '客厅': '🛋️', '卧室': '🛏️', '书房': '📖', '厨房': '🍽️',
-  '卫生间': '🛁', '阳台': '🌇', '储物间': '🗄️', '其他': '🗂️',
+// 空间图标（2026-12-18 方案 C）：首字色块 + 9 色专属固定配色，彻底解决「emoji 词不达意」与「hash 撞色」
+// 9 个空间各占一色，互不重复；自定义空间含关键词沿用对应色，纯自定义走 hash 兜底
+const SPACE_COLOR_MAP = {
+  '玄关': ['#e8f7f4', '#0b6c5f'], '客厅': ['#e8f0fe', '#1a56a8'], '卧室': ['#f3e8ff', '#6b21a8'],
+  '书房': ['#e8f7ee', '#00894f'], '厨房': ['#fff3e0', '#b35c00'], '卫生间': ['#fdecee', '#b4232e'],
+  '阳台': ['#d9f2e6', '#0b6b45'], '储物间': ['#e8f0fe', '#1e40af'], '其他': ['#f0eae4', '#7a5c45'],
 };
 function spaceIconView(name) {
   const s = norm(name) || '其他';
-  if (SPACE_ICON_MAP[s]) return { type: 'emoji', emoji: SPACE_ICON_MAP[s] };
-  // 自定义空间：名称含内置空间关键词则复用其 emoji（最长词优先）
-  const keys = Object.keys(SPACE_ICON_MAP).sort(function (a, b) { return b.length - a.length; });
+  if (SPACE_COLOR_MAP[s]) {
+    const pair0 = SPACE_COLOR_MAP[s];
+    return { type: 'initial', char: s.charAt(0), bg: pair0[0], fg: pair0[1] };
+  }
+  // 自定义空间：名称含内置空间关键词则沿用其专属配色（最长词优先）
+  const keys = Object.keys(SPACE_COLOR_MAP).sort(function (a, b) { return b.length - a.length; });
   for (let i = 0; i < keys.length; i++) {
-    if (keys[i] !== '其他' && s.indexOf(keys[i]) >= 0) return { type: 'emoji', emoji: SPACE_ICON_MAP[keys[i]] };
+    if (keys[i] !== '其他' && s.indexOf(keys[i]) >= 0) {
+      const p = SPACE_COLOR_MAP[keys[i]];
+      return { type: 'initial', char: s.charAt(0), bg: p[0], fg: p[1] };
+    }
   }
   const pair = ICON_COLORS[iconColorIndex(s)];
   return { type: 'initial', char: s.charAt(0), bg: pair[0], fg: pair[1] };
@@ -1043,7 +1049,7 @@ module.exports = {
   readRecentTags, touchRecentTags, orderByRecent,
   _iconRules: ICON_RULES, _iconByCategory: ICON_BY_CATEGORY,
   _iconWhitelist: Object.keys(ICON_WHITELIST), _iconAllowed: EMOJI_ALLOWED.slice(),
-  _iconColors: ICON_COLORS, _iconSynonyms: ICON_SYNONYMS, _spaceIconMap: SPACE_ICON_MAP,
+  _iconColors: ICON_COLORS, _iconSynonyms: ICON_SYNONYMS, _spaceColorMap: SPACE_COLOR_MAP,
   _seasonWords: SEASON_WORDS,
   _diffSummary: diffSummary, _visibilityLabel: visLabel,
   isInfoCategory, isSensitiveCategory, checkValueRedline, expireLabel, organizableItems,
