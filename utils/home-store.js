@@ -278,6 +278,8 @@ const EMOJI_ALLOWED = [
   '🎮','💧','🔨','📏','🔪','🧵','📓','🗺','🍚','🌾','🍶','🍬','🥛','🥤','🗑',
   '🥣','🚼','🧱','🧩','🖌','🎸','🛏','🥾','🎒','🏕','🔭','🏆','👛','👓','⌚',
   '🔥','🌱','🖼','📖','🧽','📦',
+  // 空间图标（2026-12-18）：🛏 已在上方，补其余 8 个
+  '🚪','🛋','🍳','🚿','🌿','🗄','📍',
 ];
 const ICON_WHITELIST = {};
 EMOJI_ALLOWED.forEach(function (e) { ICON_WHITELIST[e] = true; });
@@ -314,6 +316,23 @@ function iconView(title, category) {
   const c = norm(category);
   const pair = ICON_COLORS[iconColorIndex(t || c || '物')];
   return { type: 'initial', char: (t || c || '物').charAt(0), bg: pair[0], fg: pair[1] };
+}
+
+// 空间图标：内置 9 个空间专属 emoji（≤11.0，见 EMOJI_ALLOWED）；自定义空间走关键词命中或首字色块
+const SPACE_ICON_MAP = {
+  '玄关': '🚪', '客厅': '🛋', '卧室': '🛏', '书房': '📚', '厨房': '🍳',
+  '卫生间': '🚿', '阳台': '🌿', '储物间': '🗄', '其他': '📍',
+};
+function spaceIconView(name) {
+  const s = norm(name) || '其他';
+  if (SPACE_ICON_MAP[s]) return { type: 'emoji', emoji: SPACE_ICON_MAP[s] };
+  // 自定义空间：名称含内置空间关键词则复用其 emoji（最长词优先）
+  const keys = Object.keys(SPACE_ICON_MAP).sort(function (a, b) { return b.length - a.length; });
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i] !== '其他' && s.indexOf(keys[i]) >= 0) return { type: 'emoji', emoji: SPACE_ICON_MAP[keys[i]] };
+  }
+  const pair = ICON_COLORS[iconColorIndex(s)];
+  return { type: 'initial', char: s.charAt(0), bg: pair[0], fg: pair[1] };
 }
 
 // ---------- 智能推荐：标题为空时的 5 个「贴切本人」候选（纯函数，零云端依赖） ----------
@@ -1019,11 +1038,11 @@ module.exports = {
   CATEGORY_PRESETS: CATEGORY_PRESETS.slice(),
   allSpaces, allCategories, addCustomVocab, readVocab,
   suggestTitles, suggestLocations, findSameTitle, guessSpace, guessCategory,
-  withUsedSpaces, iconFor, iconView, suggestDefaultTitles,
+  withUsedSpaces, iconFor, iconView, spaceIconView, suggestDefaultTitles,
   readRecentTags, touchRecentTags, orderByRecent,
   _iconRules: ICON_RULES, _iconByCategory: ICON_BY_CATEGORY,
   _iconWhitelist: Object.keys(ICON_WHITELIST), _iconAllowed: EMOJI_ALLOWED.slice(),
-  _iconColors: ICON_COLORS, _iconSynonyms: ICON_SYNONYMS,
+  _iconColors: ICON_COLORS, _iconSynonyms: ICON_SYNONYMS, _spaceIconMap: SPACE_ICON_MAP,
   _seasonWords: SEASON_WORDS,
   _diffSummary: diffSummary, _visibilityLabel: visLabel,
   isInfoCategory, isSensitiveCategory, checkValueRedline, expireLabel, organizableItems,

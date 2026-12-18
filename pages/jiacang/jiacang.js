@@ -35,6 +35,7 @@ Page({
     titleIconText: '',
     spaceSuggestion: '',
     categoryIconMap: {},
+    spaceIconMap: {},
     defaultSuggests: [],
     members: [],
     showRecommend: false,
@@ -61,10 +62,12 @@ Page({
   onShow() {
     const recent = home.readRecentTags();
     const catOpts = home.orderByRecent(home.allCategories(), recent.categories);
+    const spOpts1 = home.orderByRecent(home.allSpaces(), recent.spaces);
     this.setData({
-      spaces: home.orderByRecent(home.allSpaces(), recent.spaces),
+      spaces: spOpts1,
       categoryOptions: catOpts,
       categoryIconMap: this._catIconMap(catOpts),
+      spaceIconMap: this._spaceIconMap(spOpts1),
     });
     this.load();
   },
@@ -81,11 +84,13 @@ Page({
       const items = res.data || [];
       const recent = home.readRecentTags();
       // 筛选 tab 与录入 chip 共用 spaces：词表 ∪ 条目实际空间，避免词表淘汰/换设备后 tab 缺项；最近使用置前。
+      const spOpts2 = home.orderByRecent(home.withUsedSpaces(home.allSpaces(), items), recent.spaces);
       self.setData({
         all: items, loading: false, totalCount: items.length,
-        spaces: home.orderByRecent(home.withUsedSpaces(home.allSpaces(), items), recent.spaces),
+        spaces: spOpts2,
         categoryOptions: home.orderByRecent(home.allCategories(), recent.categories),
         categoryIconMap: self._catIconMap(home.allCategories()),
+        spaceIconMap: self._spaceIconMap(spOpts2),
       });
       self.refreshSuggests();
       self.loadMembersBestEffort();
@@ -114,6 +119,7 @@ Page({
       out.visibilityLabel = VIS_LABEL[it.visibility] || '仅自己';
       out.private = it.visibility === 'only_me';
       out.iconView = home.iconView(it.title, it.category);
+      out.spaceIconView = home.spaceIconView(it.space);
       out.isInfo = it.type === 'info';
       if (out.isInfo) {
         const localVal = it.value || home.getSecretValue(it.id);
@@ -241,13 +247,15 @@ Page({
   },
 
   // ---------- 录入 / 编辑 ----------
-  // 分类 chip 图标映射：复用 iconFor 分类级映射；无专属图标的统一给 🏷️ 弱前缀（与空间 🏠 同套弱方案）
+  // chip 图标映射：分类走 iconView（emoji/首字色块），空间走 spaceIconView；三处口径统一
   _catIconMap(list) {
     const map = {};
-    (list || []).forEach(function (c) {
-      const ic = home.iconFor('', c);
-      map[c] = ic && ic !== '📦' ? ic : '🏷️';
-    });
+    (list || []).forEach(function (c) { map[c] = home.iconView('', c); });
+    return map;
+  },
+  _spaceIconMap(list) {
+    const map = {};
+    (list || []).forEach(function (s) { map[s] = home.spaceIconView(s); });
     return map;
   },
 
@@ -263,6 +271,7 @@ Page({
       spaces: spaces,
       categoryOptions: catOpts,
       categoryIconMap: this._catIconMap(catOpts),
+      spaceIconMap: this._spaceIconMap(spaces),
       spaceIndex: si >= 0 ? si : spaces.length - 1,
       editId: null,
       titleIcon: null, titleIconText: '',

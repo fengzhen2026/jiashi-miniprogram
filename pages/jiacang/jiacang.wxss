@@ -36,6 +36,8 @@
 .loc-label { font-size: var(--fs-callout); color: var(--label-3); }
 .loc-value { font-size: var(--fs-title); font-weight: var(--fw-emphasis); color: var(--brand); flex: 1; }
 .space-tag { font-size: var(--fs-caption); color: var(--label-2); background: var(--bg-sunken); padding: 4rpx 12rpx; border-radius: var(--r-pill); }
+.space-tag-icon { margin-right: 4rpx; }
+.space-tag-icon-initial { display: inline-block; width: 28rpx; height: 28rpx; line-height: 28rpx; text-align: center; border-radius: 6rpx; font-size: 16rpx; font-weight: 600; }
 .item-note { display: block; font-size: var(--fs-callout); color: var(--label-2); margin-top: var(--sp-2); line-height: 1.5; }
 .old-hint { margin-top: var(--sp-3); background: var(--warning-subtle); border-radius: var(--r-block); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-caption); color: var(--label-2); }
 .stale-hint { margin-top: var(--sp-3); background: var(--danger-line); border-radius: var(--r-block); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-caption); color: var(--danger); }

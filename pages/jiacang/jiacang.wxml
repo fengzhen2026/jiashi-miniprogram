@@ -63,7 +63,7 @@
       <view wx:if="{{!item.isInfo || item.location}}" class="item-loc-row">
         <text class="loc-label">放在</text>
         <text class="loc-value">{{item.location}}</text>
-        <text class="space-tag">🏠 空间·{{item.space}}</text>
+        <text class="space-tag"><text wx:if="{{item.spaceIconView.type === 'emoji'}}" class="space-tag-icon">{{item.spaceIconView.emoji}}</text><text wx:else class="space-tag-icon space-tag-icon-initial" style="background:{{item.spaceIconView.bg}};color:{{item.spaceIconView.fg}}">{{item.spaceIconView.char}}</text> 空间·{{item.space}}</text>
       </view>
       <view wx:if="{{item.isInfo}}" class="value-row">
         <text class="value-text {{item.valueShown ? 'value-open' : ''}}">{{item.displayValue}}</text>
@@ -168,7 +168,7 @@
       <view class="field">
         <text class="field-label">空间</text>
         <view class="chip-row">
-          <view wx:for="{{spaces}}" wx:key="*this" class="chip {{form.space === item ? 'on' : ''}}" data-space="{{item}}" catchtap="onSpaceChip">🏠 {{item}}</view>
+          <view wx:for="{{spaces}}" wx:key="*this" class="chip {{form.space === item ? 'on' : ''}}" data-space="{{item}}" catchtap="onSpaceChip"><text wx:if="{{spaceIconMap[item].type === 'emoji'}}" class="chip-icon">{{spaceIconMap[item].emoji}}</text><text wx:else class="chip-icon chip-icon-initial" style="background:{{spaceIconMap[item].bg}};color:{{spaceIconMap[item].fg}}">{{spaceIconMap[item].char}}</text><text>{{item}}</text></view>
           <view class="chip chip-add" catchtap="toggleCustomSpace">＋ 自定义</view>
         </view>
         <view wx:if="{{spaceSuggestion && form.space !== spaceSuggestion}}" class="suggest-inline" catchtap="applySpaceSuggestion">
@@ -186,7 +186,7 @@
           推荐：{{categorySuggestion}} <text class="suggest-use">点此采用</text>
         </view>
         <view class="chip-row chip-row-wrap">
-          <view wx:for="{{categoryOptions}}" wx:key="*this" class="chip chip-cat {{form.category === item ? 'on' : ''}}" data-cat="{{item}}" catchtap="onCategoryTap"><text wx:if="{{categoryIconMap[item]}}" class="chip-icon">{{categoryIconMap[item]}}</text><text>{{item}}</text></view>
+          <view wx:for="{{categoryOptions}}" wx:key="*this" class="chip chip-cat {{form.category === item ? 'on' : ''}}" data-cat="{{item}}" catchtap="onCategoryTap"><text wx:if="{{categoryIconMap[item].type === 'emoji'}}" class="chip-icon">{{categoryIconMap[item].emoji}}</text><text wx:elif="{{categoryIconMap[item].type === 'initial'}}" class="chip-icon chip-icon-initial" style="background:{{categoryIconMap[item].bg}};color:{{categoryIconMap[item].fg}}">{{categoryIconMap[item].char}}</text><text>{{item}}</text></view>
         </view>
       </view>
       <view class="field">
