@@ -245,6 +245,7 @@ function ok(name, cond, extra) {
     return v.type === 'emoji' && v.emoji && Object.values(spaceMap).indexOf(v.emoji) >= 0;
   }), home.SPACES.map(function (s) { return s + home.spaceIconView(s).emoji; }).join(' '));
   ok('T20 9 个空间图标互不相同', new Set(home.SPACES.map(function (s) { return home.spaceIconView(s).emoji; })).size === 9, home.SPACES.length);
+  ok('T20 用户点选定稿 4 个映射', home.spaceIconView('书房').emoji === '📖' && home.spaceIconView('厨房').emoji === '🍽️' && home.spaceIconView('卫生间').emoji === '🛁' && home.spaceIconView('阳台').emoji === '🌇', home.SPACES.map(function (s) { return s + home.spaceIconView(s).emoji; }).join(' '));
   ok('T20 自定义空间含关键词命中对应图标', home.spaceIconView('大厨房').emoji === spaceMap['厨房'] && home.spaceIconView('主卧室').emoji === spaceMap['卧室'], home.spaceIconView('大厨房').emoji);
   ok('T20 自定义空间无命中走首字色块', home.spaceIconView('杂物间').type === 'initial' && home.spaceIconView('杂物间').char === '杂', JSON.stringify(home.spaceIconView('杂物间')));
   ok('T20 空间图标全部在白名单内', Object.values(spaceMap).every(function (e) { return home._iconAllowed.indexOf(e) >= 0; }), Object.values(spaceMap).filter(function (e) { return home._iconAllowed.indexOf(e) < 0; }));
