@@ -19,6 +19,15 @@ function valuePlaceholder(category, sensitive) {
   return sensitive ? '如：WiFi 密码 / 宽带账号' : '如：保单号 / 车牌号 / 证件号';
 }
 
+// 信息模式标题图标：按分类/关键词映射到 💳/🔑/📄，与物品图标口径分离（修复 F 图标项）
+function infoTitleIcon(text, category) {
+  const t = home._norm(text);
+  const c = home._norm(category);
+  if (c === '账号' || /密码|账号|wifi|宽带|钥匙|PIN|口令/i.test(t)) return { type: 'emoji', emoji: '🔑' };
+  if (c === '证件' || c === '票据' || /证件|身份证|护照|营业执照|卡|保单|票据|车牌/i.test(t)) return { type: 'emoji', emoji: '💳' };
+  return { type: 'emoji', emoji: '📄' }; // 文件 / 兜底
+}
+
 Page({
   data: {
     keyword: '',
@@ -164,7 +173,7 @@ Page({
     const preset = isInfo ? INFO_TITLE_PRESETS : null;
     const typeFilter = isInfo ? 'info' : null;
     const rows = home.suggestDefaultTitles(this.data.all, { members: this.data.members, presetTitles: preset, typeFilter: typeFilter }).map(function (s) {
-      s.iconView = home.iconView(s.text);
+      s.iconView = isInfo ? infoTitleIcon(s.text) : home.iconView(s.text);
       return s;
     });
     this.setData({ defaultSuggests: rows });
@@ -361,7 +370,7 @@ Page({
     this.setData({
       editorOpen: true,
       editId: it.id,
-      titleIcon: home.iconView(it.title, it.category),
+      titleIcon: it.type === 'info' ? infoTitleIcon(it.title, it.category) : home.iconView(it.title, it.category),
       form: {
         title: it.title, location: it.location, space: it.space || '其他',
         category: it.category || '', note: it.note || '', visibility: it.visibility,
@@ -404,10 +413,11 @@ Page({
     clearTimeout(this._suggestTimer);
     this._suggestTimer = setTimeout(function () {
       if (key === 'title') {
+        const infoMode = self.data.formMode === 'info';
         self.setData({
-          titleIcon: home.iconView(value, ''),
+          titleIcon: infoMode ? infoTitleIcon(value, self.data.form.category) : home.iconView(value, ''),
           titleSuggestions: home.suggestTitles(value, self.data.all, 5).map(function (s) {
-            s.iconView = home.iconView(s.text);
+            s.iconView = infoMode ? infoTitleIcon(s.text) : home.iconView(s.text);
             return s;
           }),
           locationSuggestions: [],
@@ -436,7 +446,8 @@ Page({
     if (!this.data.editorOpen) this.openEditor();
     this.setData({
       'form.title': s.text,
-      titleIcon: s.iconView || home.iconView(s.text, ''),
+      // 信息模式强制用信息图标，避免列表页(item模式)生成的 chip 图标带进信息弹层
+      titleIcon: this.data.formMode === 'info' ? infoTitleIcon(s.text) : (s.iconView || home.iconView(s.text, '')),
       defaultSuggests: [],
       categorySuggestion: home.guessCategory(s.text),
       spaceSuggestion: this._pickSpaceGuess(home.guessSpace(s.text, this.data.spaces)),
@@ -447,7 +458,10 @@ Page({
     const idx = Number(e.currentTarget.dataset.index);
     const s = this.data.titleSuggestions[idx];
     if (!s) return;
-    const patch = { 'form.title': s.text, titleSuggestions: [], locationSuggestions: [], titleIcon: s.iconView || home.iconView(s.text) };
+    const patch = {
+      'form.title': s.text, titleSuggestions: [], locationSuggestions: [],
+      titleIcon: this.data.formMode === 'info' ? infoTitleIcon(s.text) : (s.iconView || home.iconView(s.text)),
+    };
     if (s.source === 'history' && s.item) {
       patch['form.location'] = s.item.location || '';
       // 历史预填分类走统一入口：同步敏感标记 + 按分类驱动模式（修复 A/B）

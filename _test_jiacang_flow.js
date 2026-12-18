@@ -108,5 +108,21 @@ ok(wxml.indexOf("'信息名称'") >= 0 && wxml.indexOf("'物品名称'") >= 0, '
 ok(wxml.indexOf("wx:if=\"{{formMode !== 'info'}}\"") >= 0, 'F12c 信息模式隐藏空间字段');
 ok(wxml.indexOf('valuePlaceholder') >= 0, 'F12d 内容值占位走动态字段');
 
+// ---------- F13 信息模式标题图标 💳/🔑/📄（图标项修复） ----------
+// refreshSuggests 同步产出信息词池图标，验证映射口径
+p = newPage();
+p.data.formMode = 'info';
+p.refreshSuggests();
+const infoIcons = p.data.defaultSuggests.map((r) => r.iconView && r.iconView.emoji);
+ok(infoIcons.length > 0 && infoIcons.every((e) => ['🔑', '💳', '📄'].indexOf(e) >= 0),
+  'F13 信息模式推荐图标走信息图标集', infoIcons);
+ok(infoIcons.indexOf('🔑') >= 0 && infoIcons.indexOf('💳') >= 0,
+  'F13b 账号类🔑与证件类💳均命中', infoIcons);
+// 物品模式仍走原 home.iconView 口径
+p = newPage();
+p.refreshSuggests();
+ok(p.data.defaultSuggests.some((r) => r.iconView && r.iconView.type === 'emoji' && ['🔑', '💳', '📄'].indexOf(r.iconView.emoji) < 0),
+  'F13c 物品模式图标未受影响');
+
 console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);
