@@ -47,6 +47,10 @@ require.cache[rcPath] = {
   id: rcPath, filename: rcPath, loaded: true,
   exports: { getConfig: function () { return Promise.resolve(CFG); } },
 };
+// 固定时钟：weather.readTripCache 用真实 Date.now() 判过期，测试基准日(12-15)一旦过去，
+// expireAt(出行日 12-17 23:59:59.999) 必然过期 → 缓存永不命中 → TW-19 误报失败。
+// 本测试为纯内存 mock 环境，全局锁定时钟与下方 NOW 常量一致，无副作用。
+Date.now = function () { return new Date(2026, 11, 15, 12, 0, 0).getTime(); };
 const w = require('./utils/weather');
 
 let pass = 0, fail = 0;
