@@ -5,6 +5,16 @@ try {
   require('@tencent-ai/workbuddy-analytics').init({ applicationId: ANALYTICS_APP_ID });
 } catch (_) {}
 
+// P1 订阅消息推送：初始化微信云开发（失败不影响主流程，端内提醒照常可用）
+try {
+  if (typeof wx !== 'undefined' && typeof wx.cloud !== 'undefined') {
+    wx.cloud.init({
+      env: 'jiashi-remind-d2gywufep3e482c55',
+      traceUser: false
+    });
+  }
+} catch (_) {}
+
 App({
   globalData: {
     appName: '家序',

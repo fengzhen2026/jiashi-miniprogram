@@ -2,6 +2,8 @@ const store = require('../../utils/store');
 const ai = require('../../utils/ai');
 const due = require('../../utils/due');
 const weather = require('../../utils/weather');
+const push = require('../../utils/push');
+const remind = require('../../utils/remind');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -417,6 +419,18 @@ Page({
         return taskStore.addLog(self.data.taskId, logText, 'due', actorId);
       })
       .then(function () {
+        // P1：改期后重算提醒计划（不重复弹授权窗；openid 有缓存则用，无则跳过）。
+        var latest = Object.assign({}, self.data.task, { dueAt: ts });
+        if (ts) {
+          push.getOpenid().then(function (oid) {
+            if (!oid) return null;
+            return push.syncPlans(require('../../utils/subscribe').buildPlans(latest, remind, {
+              now: Date.now(), openid: oid
+            }));
+          }).catch(function () {});
+        } else {
+          push.cancelTask(self.data.taskId);
+        }
         // 清除与修改是两种结果，toast 需区分，避免用户误判操作是否生效。
         wx.showToast({ title: ts ? '时间已更新' : '时间已清除', icon: 'success' });
         self.loadTask();
@@ -445,6 +459,11 @@ Page({
     const self = this;
     const who = this.actingAs();
     this._busy = true;
+    // P1：接下任务时请求订阅授权（tap 同步栈），同意后同步该任务的提醒计划。
+    push.requestAuth().then(function (agreed) {
+      if (agreed) return push.syncTaskPlans(Object.assign({}, task, { state: 'active' }), remind);
+      return null;
+    }).catch(function () {});
     // 乐观更新：立即隐藏「接下」按钮，消除「已写完但视图未刷新」的二次点击窗口。
     this.setData({ 'task.state': 'active' });
     // 负责人绑定到当前视角成员 uid；若为代操作，轨迹署名自动带「（代 X）」。
@@ -549,6 +568,8 @@ Page({
   confirmComplete() {
     if (this._busy || !this.data.completeVisible) return;
     const receipt = (this.data.receiptText || '').trim() || '已完成';
+    // P1：完成后取消该任务的云端提醒计划（云不可用时静默）
+    push.cancelTask(this.data.taskId);
     this.closeComplete();
     this._completeWithRepeat(receipt);
   },
@@ -604,6 +625,12 @@ Page({
     const self = this;
     if (this._busy) return;
     this._busy = true;
+    // P1：重新打开时恢复提醒（tap 授权 + 重新同步计划）
+    var taskSnap = this.data.task;
+    push.requestAuth().then(function (agreed) {
+      if (agreed) return push.syncTaskPlans(Object.assign({}, taskSnap, { state: 'active' }), remind);
+      return null;
+    }).catch(function () {});
     const patch = { state: 'active' };
     if (this.data.task.viewType !== 'follow_up') patch.viewType = 'todo';
     this.updateWithLog(patch, this.signerName() + ' 重新打开', 'reopen')
@@ -649,6 +676,8 @@ Page({
       confirmColor: '#b42318',
       success(res) {
         if (!res.confirm) return;
+        // P1：删除任务时取消其云端提醒计划
+        push.cancelTask(self.data.taskId);
         taskStore.remove(self.data.taskId).then(function (r) {
           if (r.error) {
             // 展示真实失败原因（如未登录 / 未加入家庭 / 已被删除），不再吞成固定文案。

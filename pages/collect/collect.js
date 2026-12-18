@@ -3,6 +3,8 @@ const ai = require('../../utils/ai');
 const due = require('../../utils/due');
 const llmEngine = require('../../utils/llm-engine');
 const recommend = require('../../utils/recommend');
+const push = require('../../utils/push');
+const remind = require('../../utils/remind');
 const taskStore = store.createTaskStore();
 
 const VISIBILITY = [
@@ -379,6 +381,8 @@ Page({
   cancelDraft() { this.setData({ draft: null, similarHint: null, dupExisting: null }); },
 
   confirmSave() {
+    // P1：订阅授权必须在用户 tap 同步栈内触发，结果缓存到实例供保存成功后消费。
+    this._authPromise = push.requestAuth();
     this._saveDraft(false);
   },
 
@@ -421,6 +425,14 @@ Page({
       // 引导完成锚点：第一条「真实」事务创建成功。演示模式不计入，
       // 保证退出演示后引导卡仍在。
       if (!demo) store.markGuideDone();
+      // P1：订阅成功后同步提醒计划到云端（异步，不阻塞跳转；仅正式模式）。
+      if (!demo && result.data && result.data.id && self._authPromise) {
+        self._authPromise.then(function (agreed) {
+          if (!agreed) return null;
+          return push.syncTaskPlans(result.data, remind);
+        }).catch(function () {});
+      }
+      self._authPromise = null;
       // 草稿已落库：清空表单，避免从详情页删除后返回时残留「幽灵草稿」，
       // 也让连续记账从空白开始，避免新内容被误追加到旧句尾。
       self.setData({ draft: null, similarHint: null, dupExisting: null, rawText: '' });
@@ -472,6 +484,7 @@ Page({
 
   forceCreate() {
     this.setData({ dupExisting: null });
+    this._authPromise = this._authPromise || push.requestAuth();
     this._saveDraft(true);
   },
 

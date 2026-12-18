@@ -65,6 +65,7 @@
   "appid": "wx1a2b2f660be76b30",
   "projectname": "jiashi-miniprogram",
   "miniprogramRoot": "./",
+  "cloudfunctionRoot": "cloudfunctions/",
   "simulatorPluginLibVersion": {},
   "editorSetting": {}
 }
