@@ -100,8 +100,10 @@
   </view>
 
   <view class="fab-row">
-    <view class="fab fab-secondary" hover-class="fab-hover" bindtap="openReorg">批量整理</view>
-    <view class="fab fab-primary" hover-class="fab-hover" bindtap="openEditor">＋ 记一条</view>
+    <view class="fab-inner">
+      <view class="fab fab-secondary" hover-class="fab-hover" bindtap="openReorg">批量整理</view>
+      <view class="fab fab-primary" hover-class="fab-hover" bindtap="openEditor">＋ 记一条</view>
+    </view>
   </view>
 
   <view class="note-card">

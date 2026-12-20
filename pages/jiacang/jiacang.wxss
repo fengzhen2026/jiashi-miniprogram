@@ -65,7 +65,18 @@
 .history-empty { text-align: center; color: var(--label-3); font-size: var(--fs-callout); padding: 48rpx 0; }
 .history-warning { font-size: var(--fs-footnote); color: var(--warning); margin-top: 12rpx; }
 
-.fab-row { position: fixed; left: var(--sp-5); right: var(--sp-5); bottom: var(--sp-6); display: flex; gap: var(--sp-3); z-index: 10; }
+/* 吸底操作栏：全宽实色底，彻底遮挡下方滚动内容（对齐 collect 页 dock-bar 模式）。
+   z-index 低于弹层遮罩 .mask(100)；safe-area 适配全面屏手势条。 */
+.fab-row {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 10;
+  background: var(--bg-elevated);
+  border-top: 1rpx solid var(--hairline);
+  box-shadow: var(--sh-bar);
+  padding: var(--sp-4) var(--sp-5) calc(var(--sp-4) + env(safe-area-inset-bottom));
+}
+.fab-inner { display: flex; gap: var(--sp-3); }
 .fab { height: 92rpx; line-height: 92rpx; text-align: center; border-radius: var(--r-control); font-size: var(--fs-title); font-weight: var(--fw-bold); }
 .fab-primary { flex: 2; background: var(--brand); color: #fff; }
 .fab-secondary { flex: 1; background: var(--bg-elevated); color: var(--brand); border: 1rpx solid var(--brand-line); }
