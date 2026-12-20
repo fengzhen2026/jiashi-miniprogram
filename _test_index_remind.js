@@ -9,6 +9,11 @@ function ok(cond, name) {
 }
 function eq(a, b, name) { ok(a === b, name + '（期望 ' + b + '，实际 ' + a + '）'); }
 
+// 固定时钟：本用例用 Date.now() 构造「今日待办」，真实时间过了 23:00 后
+// todayTaskTs = Math.min(now+1h, 今天23:00-1min) 会被压到过去 → 今日误判为逾期（IDX-01/02）。
+// 锁定到本文件 NOW 常量（2026-06-17 15:00），纯内存测试无副作用。
+Date.now = function () { return new Date(2026, 5, 17, 15, 0, 0).getTime(); };
+
 const fs = require('fs');
 const path = require('path');
 const remind = require('./utils/remind');

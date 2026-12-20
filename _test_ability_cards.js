@@ -1,6 +1,20 @@
 // 家序 · P1 能力卡 / 成员录入 / 状态图例 验收
 // 运行：node _test_ability_cards.js
 
+// 固定时钟：卡片5 示例「周六」由 ai.parseText 用 new Date() 相对解析，
+// 断言写死「12月19日」；真实日期漂移（如 12-20）会导致 AC-07a 误报失败。
+// 锁定到 2026-12-17（测试基准），带参 new Date(y,m,d) 行为保持不变。
+const _RealDate = Date;
+const _FIXED = new _RealDate(2026, 11, 17, 12, 0, 0).getTime();
+function _MockDate() {
+  return arguments.length ? new (Function.prototype.bind.apply(_RealDate, [null].concat([].slice.call(arguments))))() : new _RealDate(_FIXED);
+}
+_MockDate.prototype = _RealDate.prototype;
+_MockDate.now = function () { return _FIXED; };
+_MockDate.parse = _RealDate.parse;
+_MockDate.UTC = _RealDate.UTC;
+global.Date = _MockDate;
+
 const fs = require('fs');
 const path = require('path');
 let pass = 0, fail = 0;
