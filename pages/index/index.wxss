@@ -27,8 +27,8 @@
   display: flex;
   align-items: center;
   gap: 20rpx;
-  margin: 0 32rpx 20rpx;
-  padding: 22rpx 24rpx;
+  margin: 0 0 24rpx;
+  padding: 22rpx 28rpx;
   background: #fff8e9;
   border: 1rpx solid #f4dfb4;
   border-radius: 16rpx;
