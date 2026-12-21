@@ -19,8 +19,10 @@ function dayDate(year, month, day) {
 }
 
 // 返回当月命中的「日」数组（1..N，升序，已去重）
-// params: dueAt(ms) repeat(string) year(4位) month(1-12)
-function expandRepeat(dueAt, repeat, year, month) {
+// params: dueAt(ms) repeat(string) year(4位) month(1-12) extra(可选，生日字段)
+//   extra = { calendarType:'lunar'|'solar', lunarMonth, lunarDay, isLeapMonth }
+//   农历生日每年公历日期不同，需用 lunar2solar 动态投影；不传 extra 走公历固定月日。
+function expandRepeat(dueAt, repeat, year, month, extra) {
   const r = String(repeat || '');
   const total = daysInMonth(year, month);
   const dueDate = new Date(dueAt);
@@ -63,6 +65,24 @@ function expandRepeat(dueAt, repeat, year, month) {
     const diff = ((month - dueM) % 12 + 12) % 12;
     if (diff % 3 === 0) return [Math.min(dueD, total)];
     return [];
+  }
+
+  if (r === '每年') {
+    if (cur < dm) return []; // 不回溯到事务创建年之前
+    let targetMonth = dueM;
+    let targetDay = dueD;
+    const ex = extra || {};
+    if (ex.calendarType === 'lunar' && ex.lunarMonth && ex.lunarDay) {
+      // 农历生日：每年动态转换为该年公历月日（闰月降级/三十小月由 lunar2solar 处理）
+      const lunar = require('./lunar');
+      const conv = lunar.lunar2solar(year, ex.lunarMonth, ex.lunarDay, !!ex.isLeapMonth);
+      if (!conv) return []; // 越界年份降级：无投影
+      targetMonth = conv.cMonth;
+      targetDay = conv.cDay;
+    }
+    if (month !== targetMonth) return [];
+    // 闰日 2/29 在平年取月末 2/28
+    return [Math.min(targetDay, total)];
   }
 
   // 每学期 及其他未知规则：不投影（只保留原始 dueAt）

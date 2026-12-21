@@ -5,7 +5,20 @@ const llmEngine = require('../../utils/llm-engine');
 const recommend = require('../../utils/recommend');
 const push = require('../../utils/push');
 const remind = require('../../utils/remind');
+const lunar = require('../../utils/lunar');
 const taskStore = store.createTaskStore();
+
+// 生日关系 → 提醒强度 + 默认可见性（方案 §4.4：隐私随关系亲疏分级）
+// 朋友/闺蜜 default only_me = 隐私红线，绝不入家庭共享。
+const BIRTHDAY_RELATIONS = [
+  { key: 'self', label: '自己', advance: 0, visibility: 'only_me' },
+  { key: 'spouse', label: '配偶', advance: 7, visibility: 'core_family' },
+  { key: 'child', label: '孩子', advance: 7, visibility: 'family' },
+  { key: 'parent', label: '父母', advance: 7, visibility: 'core_family' },
+  { key: 'friend', label: '朋友/闺蜜', advance: 3, visibility: 'only_me' },
+  { key: 'colleague', label: '同事/领导', advance: 0, visibility: 'only_me' },
+  { key: 'other', label: '其他', advance: 0, visibility: 'only_me' },
+];
 
 const VISIBILITY = [
   { key: 'only_me', label: '仅自己' },
@@ -38,6 +51,11 @@ Page({
     viewIndex: 0,
     similarHint: null,
     dupExisting: null,
+    // 生日录入弹层（独立入口，不碰 NLP draft 流程）
+    birthdayOpen: false,
+    birthdayForm: null,
+    birthdayRelations: BIRTHDAY_RELATIONS.map(function (r) { return r.label; }),
+    birthdayCalendars: ['公历', '农历'],
   },
 
   onLoad(options) {
@@ -375,6 +393,171 @@ Page({
       viewIndex: idx,
       'draft.viewType': VIEWS[idx].key,
       'draft.viewLabel': VIEWS[idx].label,
+    });
+  },
+
+  // ---------- 生日录入（独立入口，不碰 NLP draft） ----------
+  openBirthday() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    const months = [], days = [];
+    for (let i = 1; i <= 12; i++) months.push(String(i));
+    for (let i = 1; i <= 30; i++) days.push(String(i));
+    const init = {
+      name: '', relationIndex: 4, // 默认「朋友/闺蜜」= 最严隐私，用户可改
+      calendarType: 'solar', calendarIndex: 0,
+      solarDate: y + '-' + m + '-' + d,
+      lunarMonth: 8, lunarDay: 15, isLeapMonth: false,
+      monthRange: months, dayRange: days,
+      visibilityIndex: 0,
+      visibilityLabels: VISIBILITY.map(function (v) { return v.label; }),
+      visibilityLabel: VISIBILITY[0].label,
+      visibility: VISIBILITY[0].key,
+      previewText: '',
+    };
+    this.setData({ birthdayOpen: true, birthdayForm: init });
+    this._syncBirthdayPrivacy();
+  },
+
+  closeBirthday() { this.setData({ birthdayOpen: false, birthdayForm: null }); },
+
+  onBirthdayName(e) { this.setData({ 'birthdayForm.name': e.detail.value }); },
+
+  onBirthdayRelation(e) {
+    const idx = parseInt(e.detail.value, 10);
+    this.setData({ 'birthdayForm.relationIndex': idx }, () => this._syncBirthdayPrivacy());
+  },
+
+  onBirthdayCalendar(e) {
+    const idx = parseInt(e.detail.value, 10);
+    const self = this;
+    this.setData({ 'birthdayForm.calendarIndex': idx, 'birthdayForm.calendarType': idx === 1 ? 'lunar' : 'solar' }, function () {
+      self._syncBirthdayPreview();
+    });
+  },
+
+  onBirthdaySolarDate(e) { this.setData({ 'birthdayForm.solarDate': e.detail.value }); },
+
+  onBirthdayLunarMonth(e) {
+    const self = this;
+    this.setData({ 'birthdayForm.lunarMonth': parseInt(e.detail.value, 10) + 1 }, function () { self._syncBirthdayPreview(); });
+  },
+
+  onBirthdayLunarDay(e) {
+    const self = this;
+    this.setData({ 'birthdayForm.lunarDay': parseInt(e.detail.value, 10) + 1 }, function () { self._syncBirthdayPreview(); });
+  },
+
+  onBirthdayLeap(e) {
+    const self = this;
+    this.setData({ 'birthdayForm.isLeapMonth': !!e.detail.value }, function () { self._syncBirthdayPreview(); });
+  },
+
+  onBirthdayVisibility(e) {
+    const idx = parseInt(e.detail.value, 10);
+    this.setData({
+      'birthdayForm.visibilityIndex': idx,
+      'birthdayForm.visibility': VISIBILITY[idx].key,
+      'birthdayForm.visibilityLabel': VISIBILITY[idx].label,
+    });
+  },
+
+  // 关系 → 默认可见性（用户仍可手改）
+  _syncBirthdayPrivacy() {
+    const f = this.data.birthdayForm;
+    if (!f) return;
+    const rel = BIRTHDAY_RELATIONS[f.relationIndex] || BIRTHDAY_RELATIONS[6];
+    const vi = VISIBILITY.findIndex(function (v) { return v.key === rel.visibility; });
+    const hints = {
+      self: '自己的生日默认仅自己可见，用于提醒自己准备。',
+      spouse: '配偶生日提前 7 天提醒，核心家人可见。',
+      child: '孩子生日提前 7 天提醒，全家可见、孩子有期待感。',
+      parent: '父母生日提前 7 天提醒，核心家人可见。',
+      friend: '隐私红线：朋友/闺蜜生日默认仅自己可见，不进家庭共享。',
+      colleague: '同事/领导生日当天提醒，仅自己可见。',
+      other: '其他关系默认仅自己可见。',
+    };
+    this.setData({
+      'birthdayForm.visibilityIndex': vi < 0 ? 0 : vi,
+      'birthdayForm.visibility': rel.visibility,
+      'birthdayForm.visibilityLabel': VISIBILITY[vi < 0 ? 0 : vi].label,
+      'birthdayForm.privacyHint': hints[rel.key] || hints.other,
+    });
+  },
+
+  // 农历月日 → 当年公历预览（下一次生日）
+  _syncBirthdayPreview() {
+    const f = this.data.birthdayForm;
+    if (!f || f.calendarType !== 'lunar') return;
+    const now = new Date();
+    let y = now.getFullYear();
+    let conv = lunar.lunar2solar(y, f.lunarMonth, f.lunarDay, f.isLeapMonth);
+    if (conv && (conv.cYear < y || (conv.cYear === y && new Date(conv.cYear, conv.cMonth - 1, conv.cDay).getTime() < now.getTime()))) {
+      y += 1;
+      conv = lunar.lunar2solar(y, f.lunarMonth, f.lunarDay, f.isLeapMonth);
+    }
+    const text = conv
+      ? conv.cYear + '年' + conv.cMonth + '月' + conv.cDay + '日' + (f.isLeapMonth && lunar.leapMonth(y) !== f.lunarMonth ? '（该年无闰月，按平月）' : '')
+      : '该年份超出 1900-2100 范围';
+    this.setData({ 'birthdayForm.previewText': text });
+  },
+
+  saveBirthday() {
+    const f = this.data.birthdayForm;
+    if (!f) return;
+    const name = String(f.name || '').trim();
+    if (!name) { wx.showToast({ title: '请填写是谁', icon: 'none' }); return; }
+
+    const rel = BIRTHDAY_RELATIONS[f.relationIndex] || BIRTHDAY_RELATIONS[6];
+    let dueAt = 0, calendarType = 'solar', lunarMonth = 0, lunarDay = 0, isLeapMonth = false, dueText = '';
+    if (f.calendarType === 'lunar') {
+      const now = new Date();
+      let y = now.getFullYear();
+      let conv = lunar.lunar2solar(y, f.lunarMonth, f.lunarDay, f.isLeapMonth);
+      if (conv) {
+        const curYearTs = new Date(conv.cYear, conv.cMonth - 1, conv.cDay).getTime();
+        if (curYearTs < now.getTime()) { y += 1; conv = lunar.lunar2solar(y, f.lunarMonth, f.lunarDay, f.isLeapMonth); }
+      }
+      if (!conv) { wx.showToast({ title: '日期超出范围', icon: 'none' }); return; }
+      calendarType = 'lunar'; lunarMonth = f.lunarMonth; lunarDay = f.lunarDay; isLeapMonth = f.isLeapMonth;
+      dueAt = new Date(conv.cYear, conv.cMonth - 1, conv.cDay, 9, 0, 0).getTime();
+      dueText = '每年农历' + f.lunarMonth + '月' + f.lunarDay + '日';
+    } else {
+      if (!f.solarDate) { wx.showToast({ title: '请选择公历生日', icon: 'none' }); return; }
+      const parts = String(f.solarDate).split('-').map(Number);
+      // 用今年（或明年，若已过）作为投影起点
+      const now = new Date();
+      let y = now.getFullYear();
+      let ts = new Date(y, parts[1] - 1, parts[0], 9, 0, 0).getTime();
+      if (ts < now.getTime()) { y += 1; ts = new Date(y, parts[1] - 1, parts[0], 9, 0, 0).getTime(); }
+      dueAt = ts;
+      dueText = '每年' + parts[1] + '月' + parts[0] + '日';
+    }
+
+    const self = this;
+    taskStore.create({
+      title: name + '生日',
+      note: rel.label + '生日 · 提前' + rel.advance + '天提醒',
+      assignee: this.meName || '我',
+      visibility: f.visibility,
+      viewType: 'todo',
+      state: 'active',
+      dueAt: dueAt,
+      dueText: dueText,
+      repeat: '每年',
+      calendarType: calendarType,
+      lunarMonth: lunarMonth,
+      lunarDay: lunarDay,
+      isLeapMonth: isLeapMonth,
+      relation: rel.key,
+      advanceDays: rel.advance,
+      rawText: '',
+    }).then(function (result) {
+      if (result.error) { wx.showToast({ title: '保存失败', icon: 'none' }); return; }
+      wx.showToast({ title: '生日提醒已保存', icon: 'success' });
+      self.closeBirthday();
     });
   },
 

@@ -245,3 +245,32 @@
 }
 .dup-primary { background: var(--brand); color: #ffffff; border-color: var(--brand); font-weight: var(--fw-bold); }
 .dup-ghost { border-color: transparent; color: var(--label-3); }
+
+/* 生日录入入口 */
+.birthday-entry {
+  display: flex; align-items: center; gap: 20rpx;
+  background: var(--bg-elevated); border: 1rpx solid var(--brand-line);
+  border-radius: var(--r-control); padding: 20rpx 24rpx; margin-bottom: 24rpx;
+}
+.birthday-entry-hover { opacity: .7; }
+.birthday-entry-icon { font-size: 44rpx; line-height: 1; }
+.birthday-entry-text { flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
+.birthday-entry-title { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
+.birthday-entry-sub { font-size: var(--fs-footnote); color: var(--label-3); }
+.birthday-entry-arrow { font-size: 40rpx; color: var(--label-3); }
+
+/* 生日录入弹层 */
+.birthday-mask {
+  position: fixed; inset: 0; background: rgba(0,0,0,.45);
+  display: flex; align-items: flex-end; z-index: 1001;
+}
+.birthday-card {
+  width: 100%; max-height: 88vh; overflow-y: auto;
+  background: var(--bg-elevated); border-radius: 32rpx 32rpx 0 0;
+  padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));
+}
+.birthday-hd { font-size: var(--fs-h2); font-weight: var(--fw-bold); color: var(--label-1); }
+.birthday-tip { font-size: var(--fs-footnote); color: var(--label-2); margin: 8rpx 0 24rpx; line-height: 1.5; }
+.birthday-preview { font-size: var(--fs-footnote); color: var(--brand); padding: 12rpx 0; }
+.birthday-privacy { font-size: var(--fs-footnote); color: var(--label-2); line-height: 1.5; padding: 8rpx 0 16rpx; }
+.birthday-save { margin-top: 16rpx; }

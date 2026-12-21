@@ -12,6 +12,16 @@
 
   <view wx:if="{{demoMode}}" style="background:#fff7e6;border:1rpx solid #f5d99a;border-radius:16rpx;padding:20rpx 24rpx;margin-bottom:24rpx;font-size:23rpx;color:#8a5a00;line-height:1.6;">演示模式下创建的记录只用于体验，退出演示后不会保留。</view>
 
+  <!-- 生日入口：周期提醒，独立于一句话事务录入 -->
+  <view class="birthday-entry" hover-class="birthday-entry-hover" bindtap="openBirthday">
+    <text class="birthday-entry-icon">🎂</text>
+    <view class="birthday-entry-text">
+      <text class="birthday-entry-title">记一个生日</text>
+      <text class="birthday-entry-sub">每年自动提醒 · 支持农历 · 按关系设隐私</text>
+    </view>
+    <text class="birthday-entry-arrow">›</text>
+  </view>
+
   <!-- 输入区 -->
   <view class="card">
     <view class="raw-input-wrap">
@@ -121,5 +131,69 @@
     <button class="dup-btn dup-primary" bindtap="viewExisting">查看这条（推荐）</button>
     <button class="dup-btn" bindtap="closeDup">返回修改</button>
     <button class="dup-btn dup-ghost" bindtap="forceCreate">仍要新建</button>
+  </view>
+</view>
+
+<!-- 生日录入弹层：关系驱动提醒强度与隐私，公历/农历双模式 -->
+<view wx:if="{{birthdayOpen}}" class="birthday-mask" bindtap="closeBirthday">
+  <view class="birthday-card" catchtap="noop">
+    <view class="birthday-hd">记一个生日</view>
+    <view class="birthday-tip">每年到日子前提醒你，农历每年自动换算。</view>
+
+    <view class="field">
+      <text class="field-label">是谁</text>
+      <input class="field-input" value="{{birthdayForm.name}}" bindinput="onBirthdayName" placeholder="如：朵朵 / 妈妈 / 小雨" placeholder-class="ph" />
+    </view>
+    <view class="field">
+      <text class="field-label">关系</text>
+      <picker mode="selector" range="{{birthdayRelations}}" value="{{birthdayForm.relationIndex}}" bindchange="onBirthdayRelation">
+        <view class="field-value">{{birthdayRelations[birthdayForm.relationIndex]}} ›</view>
+      </picker>
+    </view>
+    <view class="field">
+      <text class="field-label">历法</text>
+      <picker mode="selector" range="{{birthdayCalendars}}" value="{{birthdayForm.calendarIndex}}" bindchange="onBirthdayCalendar">
+        <view class="field-value">{{birthdayCalendars[birthdayForm.calendarIndex]}} ›</view>
+      </picker>
+    </view>
+
+    <block wx:if="{{birthdayForm.calendarType === 'solar'}}">
+      <view class="field">
+        <text class="field-label">公历生日</text>
+        <picker mode="date" value="{{birthdayForm.solarDate}}" start="1930-01-01" end="2100-12-31" bindchange="onBirthdaySolarDate">
+          <view class="field-value">{{birthdayForm.solarDate || '请选择'}} ›</view>
+        </picker>
+      </view>
+    </block>
+    <block wx:else>
+      <view class="field">
+        <text class="field-label">农历月</text>
+        <picker mode="selector" range="{{birthdayForm.monthRange}}" value="{{birthdayForm.lunarMonth - 1}}" bindchange="onBirthdayLunarMonth">
+          <view class="field-value">农历{{birthdayForm.lunarMonth}}月 ›</view>
+        </picker>
+      </view>
+      <view class="field">
+        <text class="field-label">农历日</text>
+        <picker mode="selector" range="{{birthdayForm.dayRange}}" value="{{birthdayForm.lunarDay - 1}}" bindchange="onBirthdayLunarDay">
+          <view class="field-value">{{birthdayForm.lunarDay}}日 ›</view>
+        </picker>
+      </view>
+      <view class="field">
+        <text class="field-label">闰月</text>
+        <switch checked="{{birthdayForm.isLeapMonth}}" bindchange="onBirthdayLeap" color="#3157d5" />
+      </view>
+      <view class="birthday-preview">下一次：{{birthdayForm.previewText || '选择月日后自动换算'}}</view>
+    </block>
+
+    <view class="field">
+      <text class="field-label">可见范围</text>
+      <picker mode="selector" range="{{birthdayForm.visibilityLabels}}" value="{{birthdayForm.visibilityIndex}}" bindchange="onBirthdayVisibility">
+        <view class="field-value">{{birthdayForm.visibilityLabel}} ›</view>
+      </picker>
+    </view>
+    <view class="birthday-privacy">{{birthdayForm.privacyHint}}</view>
+
+    <button class="dup-btn dup-primary birthday-save" bindtap="saveBirthday">保存生日提醒</button>
+    <button class="dup-btn dup-ghost" bindtap="closeBirthday">取消</button>
   </view>
 </view>

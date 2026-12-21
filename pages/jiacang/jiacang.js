@@ -5,7 +5,28 @@ const home = require('../../utils/home-store');
 const VIS_LABEL = { only_me: '仅自己', core_family: '核心家人', family: '全家可见' };
 
 // 信息模式默认推荐词（与 home-store 的物品预设词池分离，避免信息模式推「冬季手套」）
-const INFO_TITLE_PRESETS = ['营业执照号', '身份证号', '保单号', '车牌号', '宽带账号', 'WiFi 名称'];
+// L1-L4 分层：按中国城市家庭覆盖率排序；营业执照按用户决策降 L4（仅企业主画像命中才推）。
+// 结构 [{text,level}] —— home-store.suggestDefaultTitles 兼容字符串与对象两种格式。
+const INFO_TITLE_PRESETS = [
+  // L1 人人有（85%+）
+  { text: '身份证号', level: 'L1' }, { text: 'WiFi 名称', level: 'L1' },
+  { text: 'WiFi 密码', level: 'L1' }, { text: '社保卡号', level: 'L1' },
+  { text: '医保卡号', level: 'L1' }, { text: '手机号', level: 'L1' },
+  // L2 多数家庭（50-70%）
+  { text: '驾驶证号', level: 'L2' }, { text: '常用邮箱', level: 'L2' },
+  { text: '宽带账号', level: 'L2' }, { text: '车牌号', level: 'L2' },
+  { text: '视频会员', level: 'L2' }, { text: '超市购物卡', level: 'L2' },
+  { text: '公交卡', level: 'L2' }, { text: '电商会员', level: 'L2' },
+  // L3 条件持有（20-50%，画像命中加权）
+  { text: '房产证', level: 'L3' }, { text: '护照号', level: 'L3' },
+  { text: '出生证明', level: 'L3' }, { text: '疫苗本', level: 'L3' },
+  { text: '加油卡', level: 'L3' }, { text: 'ETC 卡', level: 'L3' },
+  { text: '充电卡', level: 'L3' }, { text: '健身卡', level: 'L3' },
+  { text: '体检卡', level: 'L3' },
+  // L4 小众（<10%，仅企业主/赠送画像命中）
+  { text: '营业执照号', level: 'L4' }, { text: '统一社会信用代码', level: 'L4' },
+  { text: '对公账户', level: 'L4' }, { text: '礼品卡', level: 'L4' },
+];
 
 // 内容值占位：按分类给具体示例，帮助用户理解填什么（修复 F）
 const VALUE_PLACEHOLDER_BY_CAT = {
@@ -13,6 +34,9 @@ const VALUE_PLACEHOLDER_BY_CAT = {
   '账号': '如：WiFi 密码 / 宽带账号',
   '票据': '如：P2026-889 / 保单号',
   '文件': '如：合同编号 / 档案号',
+  '卡券': '如：会员卡号 / 加油卡号 / 余额',
+  '合同': '如：合同编号 / 签约方',
+  '健康': '如：体检卡号 / 档案号',
 };
 function valuePlaceholder(category, sensitive) {
   if (category && VALUE_PLACEHOLDER_BY_CAT[category]) return VALUE_PLACEHOLDER_BY_CAT[category];
@@ -172,7 +196,10 @@ Page({
     const isInfo = this.data.formMode === 'info';
     const preset = isInfo ? INFO_TITLE_PRESETS : null;
     const typeFilter = isInfo ? 'info' : null;
-    const rows = home.suggestDefaultTitles(this.data.all, { members: this.data.members, presetTitles: preset, typeFilter: typeFilter }).map(function (s) {
+    const rows = home.suggestDefaultTitles(this.data.all, {
+      members: this.data.members, presetTitles: preset, typeFilter: typeFilter,
+      profileItems: this.data.all, // 画像反推取全量家藏（含物品），不只信息类
+    }).map(function (s) {
       s.iconView = isInfo ? infoTitleIcon(s.text) : home.iconView(s.text);
       return s;
     });

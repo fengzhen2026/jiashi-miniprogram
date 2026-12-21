@@ -103,6 +103,46 @@ function solar2lunar(y, m, d) {
   };
 }
 
+// 农历 -> 公历。入参农历年月日 + 是否闰月，返回 {cYear,cMonth,cDay}（公历，月从 1 开始）。
+// 复用同一张 LUNAR_INFO 表反推，与 solar2lunar 严格互逆（见 _test_lunar_birthday.js 逐日往返）。
+// 边界策略：
+//   - 非闰年请求闰月 → 降级为同年平月（方案决策：无闰月年份按平月庆祝）
+//   - 农历三十落在小月（该月只有 29 天）→ 取该月 29 日（月末）
+//   - 超出 1900-2100 → 返回 null
+function lunar2solar(lYear, lMonth, lDay, isLeap) {
+  if (lYear < 1900 || lYear > 2100) return null;
+  if (lMonth < 1 || lMonth > 12 || lDay < 1 || lDay > 30) return null;
+
+  const leap = leapMonth(lYear);
+  // 闰月降级：请求闰月但当年无此闰月 → 按平月
+  let useLeap = !!isLeap;
+  if (useLeap && leap !== lMonth) useLeap = false;
+
+  // 日数修正：三十落在小月取月末
+  const daysInTarget = useLeap ? leapDays(lYear) : monthDays(lYear, lMonth);
+  const day = Math.min(lDay, daysInTarget);
+
+  // 累加 1900 正月初一到目标农历年正月初一的偏移天数
+  let offset = 0;
+  for (let y = 1900; y < lYear; y++) offset += yearDays(y);
+
+  // 累加目标年内、目标月之前的月份天数（含该年闰月插入位置）
+  const lm = leapMonth(lYear);
+  for (let m = 1; m < lMonth; m++) {
+    offset += monthDays(lYear, m);
+    if (lm > 0 && m === lm) offset += leapDays(lYear); // 闰月紧跟在 lm 月之后
+  }
+  // 目标月是闰月：先加平月天数
+  if (useLeap) offset += monthDays(lYear, lMonth);
+  // 目标为平月且位于闰月之后：上面循环已计入闰月（m 经过 lm 时）
+  offset += day - 1;
+
+  const target = BASE_MS + offset * DAY_MS;
+  const d = new Date(target);
+  if (isNaN(d.getTime())) return null;
+  return { cYear: d.getUTCFullYear(), cMonth: d.getUTCMonth() + 1, cDay: d.getUTCDate() };
+}
+
 // 农历节日名（除夕需按当年腊月天数判断，单独处理），非节日返回空串
 function festivalOf(l) {
   if (!l || l.isLeap) return '';
@@ -126,6 +166,7 @@ function dayLabel(y, m, d, always) {
 
 module.exports = {
   solar2lunar,
+  lunar2solar,
   festivalOf,
   dayLabel,
   monthDays,

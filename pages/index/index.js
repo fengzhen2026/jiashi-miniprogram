@@ -310,7 +310,11 @@ Page({
     if (isNaN(dueDate.getTime())) return [];
     const repeat = String(t.repeat || '');
     if (repeat) {
-      const days = calendar.expandRepeat(t.dueAt, repeat, year, month);
+      // 生日字段：农历生日每年公历日期不同，传给 calendar 做动态投影；普通事务无此字段，行为不变
+      const birthdayExtra = t.calendarType === 'lunar' && t.lunarMonth
+        ? { calendarType: 'lunar', lunarMonth: t.lunarMonth, lunarDay: t.lunarDay, isLeapMonth: t.isLeapMonth }
+        : null;
+      const days = calendar.expandRepeat(t.dueAt, repeat, year, month, birthdayExtra);
       // 无投影（如每学期）时，仍保留原始日期当月那次。
       if (days.length === 0) {
         if (dueDate.getFullYear() === year && dueDate.getMonth() + 1 === month) return [dueDate.getDate()];

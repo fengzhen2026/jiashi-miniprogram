@@ -44,7 +44,7 @@ const CATEGORY_RULES = {
 
 // ---------- 信息类双模板（V1）：分类驱动 + 敏感值分级存储 + 产品红线 ----------
 // 决策口径见《家藏信息类双模板实施方案》：同表双模板（type/value/expire_at）。
-const INFO_CATEGORIES = ['证件', '账号', '票据', '文件'];
+const INFO_CATEGORIES = ['证件', '账号', '票据', '文件', '卡券', '合同', '健康'];
 const SENSITIVE_CATEGORIES = ['账号'];
 const SECRET_KEY = 'jiashi_jiacang_secret_values_v1';
 const VALUE_REDLINE = ['支付密码', '银行卡密码', '交易密码', '取款密码', '查询密码', 'cvv'];
@@ -368,6 +368,59 @@ const CHILD_WORDS = ['玩具', '绘本', '尿不湿', '奶瓶'];
 const ELDER_WORDS = ['血压计', '常用药', '体温计'];
 const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 
+// ---------- 信息模式个性化推荐（L1-L4 分层 + 画像信号） ----------
+// 设计见《家序_家藏信息推荐与生日提醒_最终方案》§5-§7。
+// 覆盖率基线：L1=10(人人有) L2=7(多数家庭) L3=4(条件持有) L4=1(小众)。
+// 营业执照按用户决策降 L4，仅在「企业主」画像命中时进入推荐。
+const INFO_LEVEL_BASE = { L1: 10, L2: 7, L3: 4, L4: 1 };
+const INFO_FAMILIES = [
+  ['身份证号', '社保卡号', '医保卡号', '护照号', '驾驶证号'],
+  ['WiFi 名称', 'WiFi 密码', '宽带账号', '常用邮箱'],
+  ['视频会员', '电商会员', '音乐会员'],
+  ['加油卡', 'ETC 卡', '充电卡', '车牌号'],
+  ['出生证明', '疫苗本', '体检卡'],
+  ['营业执照号', '统一社会信用代码', '对公账户'],
+];
+// 画像标签 → 命中的词条（命中即 +5）
+const INFO_PROFILE_HINTS = {
+  hasChild: ['出生证明', '疫苗本', '健身卡'],
+  hasCar: ['驾驶证号', '车牌号', '加油卡', 'ETC 卡', '充电卡'],
+  hasHouse: ['房产证', '购房合同'],
+  health: ['体检卡', '医保卡号', '健身卡'],
+  business: ['营业执照号', '统一社会信用代码', '对公账户', '礼品卡'],
+};
+// 从家藏物品标题反推画像（B 打底，零录入）：命中任一关键词即置位
+const PROFILE_ITEM_HINTS = {
+  hasCar: ['车钥匙', '行驶证', '驾驶证', '加油卡', 'ETC'],
+  hasChild: ['奶瓶', '绘本', '尿不湿', '出生证明', '疫苗本', '玩具'],
+  hasElder: ['血压计', '常用药', '体温计', '体检卡'],
+  hasHouse: ['房产证', '购房合同', '租房合同'],
+  health: ['体检卡', '常用药', '血压计', '健身卡'],
+  business: ['营业执照', '公章', '发票章'],
+};
+
+// 反推画像：B(物品反推) + A(成员标签) 两路信号合并
+function inferProfile(items, members) {
+  const profile = { hasChild: false, hasCar: false, hasElder: false, hasHouse: false, health: false, business: false };
+  (Array.isArray(items) ? items : []).forEach(function (it) {
+    const title = norm(it && it.title);
+    if (!title) return;
+    Object.keys(PROFILE_ITEM_HINTS).forEach(function (k) {
+      if (PROFILE_ITEM_HINTS[k].some(function (w) { return title.indexOf(w) >= 0; })) profile[k] = true;
+    });
+  });
+  (Array.isArray(members) ? members : []).forEach(function (m) {
+    if (!m) return;
+    const tags = Array.isArray(m.tags) ? m.tags : [];
+    const role = norm(m.role);
+    if (role === '孩子' || tags.indexOf('孩子') >= 0) profile.hasChild = true;
+    if (tags.indexOf('老人') >= 0 || role.indexOf('老人') >= 0) profile.hasElder = true;
+    if (tags.indexOf('车主') >= 0) profile.hasCar = true;
+    if (tags.indexOf('企业主') >= 0) profile.business = true;
+  });
+  return profile;
+}
+
 function suggestDefaultTitles(items, ctx) {
   const opts = ctx || {};
   const presetOverride = Array.isArray(opts.presetTitles) ? opts.presetTitles : null;
@@ -393,33 +446,56 @@ function suggestDefaultTitles(items, ctx) {
   });
   const hasChild = members.some(function (m) { return m && m.role === '孩子'; });
   const hasElder = members.some(function (m) { return m && m.role && m.role.indexOf('老') >= 0; });
+  // 信息模式画像（仅 presetOverride 存在时计算，物品模式零开销）
+  // 画像信号取全量家藏（含物品）：车钥匙/奶瓶等物品反推有车/有娃；未传时退回 its。
+  const isInfoPool = !!presetOverride;
+  const profileItems = Array.isArray(opts.profileItems) ? opts.profileItems : its;
+  const profile = isInfoPool ? inferProfile(profileItems, members) : null;
   const seen = {};
   const candidates = [];
   const pool = presetOverride || TITLE_PRESETS.concat(seasonWords, CHILD_WORDS);
-  pool.forEach(function (w) {
-    if (!seen[w]) { seen[w] = true; candidates.push(w); }
+  pool.forEach(function (entry) {
+    // 兼容：字符串 = 物品模式/老测试；{text,level} = 信息模式分层词
+    const w = typeof entry === 'string' ? entry : (entry && entry.text);
+    if (!w || seen[w]) return;
+    seen[w] = true;
+    candidates.push(typeof entry === 'string' ? { text: w } : { text: w, level: entry.level });
   });
   const scored = [];
-  candidates.forEach(function (w, order) {
+  candidates.forEach(function (c, order) {
+    const w = c.text;
     const k = norm(w).toLowerCase();
     if (fresh[k]) return; // R1：30 天内已录不推
     let s = 0;
     (recorded[k] || []).forEach(function (it) {
-      s += 2; // 历史频次
-      if (it.canEdit === true) s += 2; // 自己录的 > 家人共享的
+      s += isInfoPool ? 3 : 2; // 历史频次：信息模式上调到 +3/次
+      if (it.canEdit === true) s += isInfoPool ? 4 : 2; // isMe 视角：信息模式 +4
     });
     if (seasonWords.indexOf(w) >= 0) s += 4;
     else if (Object.keys(SEASON_WORDS).some(function (ss) { return SEASON_WORDS[ss] !== seasonWords && SEASON_WORDS[ss].indexOf(w) >= 0; })) s -= 2; // 非当季降权
     TITLE_FAMILIES.forEach(function (g) {
-      // 族内补全是最强意图信号（用户正在成套录入），权重高于季节
       if (g.indexOf(w) >= 0 && g.some(function (m) { return m !== w && recorded[m]; })) s += 5;
     });
     if (hasChild && CHILD_WORDS.indexOf(w) >= 0) s += 3;
     if (hasElder && ELDER_WORDS.indexOf(w) >= 0) s += 3;
+    if (isInfoPool) {
+      // 覆盖率基线：L1=10 L2=7 L3=4 L4=1
+      s += INFO_LEVEL_BASE[c.level] !== undefined ? INFO_LEVEL_BASE[c.level] : 0;
+      // 画像匹配 +10/项：个性化优先于通用覆盖率。
+      // 若按方案初稿 +5，L4(1)+5=6 仍低于 L1(10)，企业主永远看不到营业执照，
+      // 「不同人看到不一样」不成立；+10 使画像命中的小众词可越过 L1 进入前 5。
+      Object.keys(INFO_PROFILE_HINTS).forEach(function (p) {
+        if (profile[p] && INFO_PROFILE_HINTS[p].indexOf(w) >= 0) s += 10;
+      });
+      // 信息词族同族补全 +5
+      INFO_FAMILIES.forEach(function (g) {
+        if (g.indexOf(w) >= 0 && g.some(function (m) { return m !== w && recorded[m]; })) s += 5;
+      });
+    }
     scored.push({ text: w, icon: iconFor(w, ''), score: s, order: order });
   });
   scored.sort(function (a, b) { return (b.score - a.score) || (a.order - b.order); });
-  return scored.slice(0, 5);
+  return scored.slice(0, Math.max(1, opts.limit || 5));
 }
 
 // 联想：只吃「当前条目」数组 + 常量，绝不读取旧位置索引，也不落盘
@@ -1076,6 +1152,7 @@ module.exports = {
   isInfoCategory, isSensitiveCategory, checkValueRedline, expireLabel, organizableItems,
   getSecretValue, setSecretValue,
   INFO_CATEGORIES, SENSITIVE_CATEGORIES,
+  inferProfile, INFO_LEVEL_BASE, INFO_FAMILIES, INFO_PROFILE_HINTS,
   _rowToItem: rowToItem,
   _itemToRow: itemToRow,
   _norm: norm,

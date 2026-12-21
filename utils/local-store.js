@@ -433,6 +433,11 @@ function createTaskStore() {
           viewType: payload.viewType || 'todo', state: payload.state || 'pending',
           dueAt: payload.dueAt || 0, dueText: payload.dueText || '',
           repeat: payload.repeat || '', rawText: payload.rawText || '',
+          // 生日周期提醒：农历动态投影字段（普通事务为空，行为不变）
+          calendarType: payload.calendarType || 'solar',
+          lunarMonth: payload.lunarMonth || 0, lunarDay: payload.lunarDay || 0,
+          isLeapMonth: !!payload.isLeapMonth,
+          relation: payload.relation || '', advanceDays: payload.advanceDays || 0,
           // 目的地天气：weatherOff 存在 trip 对象内，云端只加 trip / trip_date 两列即可持久化。
           trip: payload.trip && typeof payload.trip === 'object'
             ? Object.assign({}, payload.trip, { weatherOff: !!payload.tripWeatherOff })
