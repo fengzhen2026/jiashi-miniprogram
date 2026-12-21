@@ -36,11 +36,11 @@
     <view class="collect-arrow">›</view>
   </view>
 
-  <!-- 家藏快捷入口：常驻，纯检索不产任务，与收集入口区分 -->
+  <!-- 家记快捷入口：常驻，纯检索不产任务，与收集入口区分 -->
   <view class="jiacang-entry" hover-class="jiacang-entry-hover" hover-stay-time="80" bindtap="goJiacang">
     <view class="jiacang-icon">▤</view>
     <view class="jiacang-text-wrap">
-      <text class="jiacang-title">家藏 · 东西放哪儿</text>
+      <text class="jiacang-title">家记 · 物品与信息</text>
       <text class="jiacang-sub">搜「手套」「证件」，找得到放哪了{{homeCount > 0 ? ' · 共 ' + homeCount + ' 条' : ''}}</text>
     </view>
     <view class="jiacang-arrow">›</view>

@@ -1,6 +1,6 @@
 <view class="page">
   <view class="hero">
-    <text class="hero-eyebrow">家藏</text>
+    <text class="hero-eyebrow">家记</text>
     <text class="hero-title">东西放哪儿，记得住</text>
     <view class="hero-meta">
       <text class="hero-sub">只记录位置，不安排谁去做</text>
@@ -40,7 +40,7 @@
     <text class="state-title">读取中…</text>
   </view>
   <view wx:elif="{{emptyReason === 'error'}}" class="state-card">
-    <text class="state-title">暂时读不到家藏</text>
+    <text class="state-title">暂时读不到家记</text>
     <text class="state-desc">请检查网络后重试。私密记录只存在云端，不会留在手机上。</text>
   </view>
   <view wx:elif="{{emptyReason === 'empty'}}" class="state-card">
@@ -107,8 +107,8 @@
   </view>
 
   <view class="note-card">
-    <text class="note-title">关于家藏</text>
-    <text class="note-text">家藏只记位置，不生成待办、不指派给谁。私密记录只你可见，共享记录家人可见；整理后旧位置仍可被搜到。</text>
+    <text class="note-title">关于家记</text>
+    <text class="note-text">家记记录物品与信息放在哪里，不生成待办、不指派给谁。私密记录只你可见，共享记录家人可见；整理后旧位置仍可被搜到。</text>
   </view>
 
   <!-- 录入 / 编辑弹层 -->

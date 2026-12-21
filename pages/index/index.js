@@ -530,7 +530,7 @@ Page({
   goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
   goJiacang() { wx.navigateTo({ url: '/pages/jiacang/jiacang' }); },
 
-  // 家藏卡总数：失败静默（demo 模式 / 未登录时保持原副文案，不显示数字）。
+  // 家记卡总数：失败静默（demo 模式 / 未登录时保持原副文案，不显示数字）。
   loadHomeCount() {
     const self = this;
     try {

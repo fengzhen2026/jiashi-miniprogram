@@ -1,4 +1,4 @@
-// 家序 · 家藏数据层（纯记录：物品/信息放在哪里）
+// 家序 · 家记数据层（纯记录：物品/信息放在哪里）
 // 与 tasks 体系隔离：不调用 parseText、不写 tasks 表、不依赖 requireIdentity 的家庭硬门槛。
 // 权限由 RLS 决定：私密=owner 可读，共享=家庭成员可读；前端不传 owner_id。
 // 私密记录 family_id 可为空——无家庭也能用；仅当用户主动共享时才要求家庭上下文。
@@ -8,7 +8,7 @@ const { cloud } = require('./cloud');
 
 const FAMILY_KEY = 'jiashi_family_ctx_v1';
 const ERR = {
-  NO_SESSION: { code: 'NO_SESSION', message: '请先登录后再使用家藏' },
+  NO_SESSION: { code: 'NO_SESSION', message: '请先登录后再使用家记' },
   NO_FAMILY: { code: 'NO_FAMILY', message: '共享给家人需要先创建或加入家庭' },
   INVALID_ID: { code: 'INVALID_ID', message: '缺少记录 id' },
   INVALID_PAYLOAD: { code: 'INVALID_PAYLOAD', message: '请填写名称和位置' },
@@ -389,7 +389,7 @@ const INFO_PROFILE_HINTS = {
   health: ['体检卡', '医保卡号', '健身卡'],
   business: ['营业执照号', '统一社会信用代码', '对公账户', '礼品卡'],
 };
-// 从家藏物品标题反推画像（B 打底，零录入）：命中任一关键词即置位
+// 从家记物品标题反推画像（B 打底，零录入）：命中任一关键词即置位
 const PROFILE_ITEM_HINTS = {
   hasCar: ['车钥匙', '行驶证', '驾驶证', '加油卡', 'ETC'],
   hasChild: ['奶瓶', '绘本', '尿不湿', '出生证明', '疫苗本', '玩具'],
@@ -447,7 +447,7 @@ function suggestDefaultTitles(items, ctx) {
   const hasChild = members.some(function (m) { return m && m.role === '孩子'; });
   const hasElder = members.some(function (m) { return m && m.role && m.role.indexOf('老') >= 0; });
   // 信息模式画像（仅 presetOverride 存在时计算，物品模式零开销）
-  // 画像信号取全量家藏（含物品）：车钥匙/奶瓶等物品反推有车/有娃；未传时退回 its。
+  // 画像信号取全量家记（含物品）：车钥匙/奶瓶等物品反推有车/有娃；未传时退回 its。
   const isInfoPool = !!presetOverride;
   const profileItems = Array.isArray(opts.profileItems) ? opts.profileItems : its;
   const profile = isInfoPool ? inferProfile(profileItems, members) : null;

@@ -1,4 +1,4 @@
-// 家藏页面：纯记录物品/信息放在哪里。非待办，无负责人、无截止。
+// 家记页面：纯记录物品/信息放在哪里。非待办，无负责人、无截止。
 // 交互：搜索（含旧位置）、按空间浏览、录入（默认私密）、批量整理、整批撤销。
 const home = require('../../utils/home-store');
 
@@ -198,7 +198,7 @@ Page({
     const typeFilter = isInfo ? 'info' : null;
     const rows = home.suggestDefaultTitles(this.data.all, {
       members: this.data.members, presetTitles: preset, typeFilter: typeFilter,
-      profileItems: this.data.all, // 画像反推取全量家藏（含物品），不只信息类
+      profileItems: this.data.all, // 画像反推取全量家记（含物品），不只信息类
     }).map(function (s) {
       s.iconView = isInfo ? infoTitleIcon(s.text) : home.iconView(s.text);
       return s;
