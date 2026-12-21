@@ -1,7 +1,7 @@
 // 家序 · 农历回归测试
 // 运行：node _test_lunar.js
-// 主校验：与独立实现 solarlunar@3.1.0 逐日比对 2000-01-01 ~ 2045-12-31 共 16800+ 天，
-//         任一天的年/月/日/闰月标记不一致即失败。
+// 主校验：与独立实现 solarlunar@3.1.0 逐日比对全表范围 1900-01-31 ~ 2100-12-31 共约 7.3 万天，
+//         任一天的年/月/日/闰月标记不一致即失败。起点取表基准（1900 正月初一），此前无农历数据。
 // 辅校验：外部锚点（历书公开的春节日期）+ 胶囊文案规则。
 
 const lunar = require('./utils/lunar');
@@ -16,10 +16,10 @@ function ok(cond, name, extra) {
   console.log('  ✗ ' + name + (extra ? ' → ' + extra : ''));
 }
 
-console.log('[1] 逐日交叉比对 2000-01-01 ~ 2045-12-31');
+console.log('[1] 逐日交叉比对 1900-01-31 ~ 2100-12-31（全表范围）');
 let mismatch = [];
-let day = new Date(2000, 0, 1);
-const end = new Date(2045, 11, 31);
+let day = new Date(1900, 0, 31);
+const end = new Date(2100, 11, 31);
 let count = 0;
 while (day <= end) {
   const y = day.getFullYear();
