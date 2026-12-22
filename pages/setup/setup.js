@@ -179,6 +179,11 @@ Page({
           pendingInviteNames: pending,
           pendingInviteText: pending.join('、'),
         });
+        // 被身份守卫踢来、会话已静默恢复 → 无感回首页，不再显示登录按钮
+        if (typeof store.takeLoginGuard === 'function' && store.takeLoginGuard()) {
+          wx.reLaunch({ url: '/pages/index/index' });
+          return;
+        }
         self.maybeImportPending(ctx);
         return;
       }

@@ -139,6 +139,9 @@ function demoReject() {
 function getSession() {
   return isDemo() ? Promise.resolve(null) : cloudStore.getSession();
 }
+function takeLoginGuard() {
+  return isDemo() ? false : (typeof cloudStore.takeLoginGuard === 'function' ? cloudStore.takeLoginGuard() : false);
+}
 function getFamilyContext() {
   return isDemo() ? Object.assign({}, DEMO_CTX) : cloudStore.getFamilyContext();
 }
@@ -214,6 +217,7 @@ module.exports = {
   applyMigration,
   // 身份 / 家庭
   getSession,
+  takeLoginGuard,
   getFamilyContext,
   setFamilyContext,
   clearFamilyContext,

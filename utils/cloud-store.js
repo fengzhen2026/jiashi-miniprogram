@@ -41,9 +41,67 @@ function normalizeTitle(v) {
 }
 
 // ---------- 会话与家庭上下文 ----------
+// 静默重登兜底：wx.login 拿 code 换会话无需用户授权，会话失效时自动恢复。
+// 并发锁避免 14 处 requireIdentity 同时重登；冷却避免失败后无限重试。
+const LOGIN_GUARD_KEY = 'jiashi_login_guard_v1';
+const SILENT_RETRY_COOLDOWN = 10000;
+let _silentLoginPromise = null;
+let _lastSilentLoginAt = 0;
+
+function silentLogin() {
+  // 主动退出后不重登，尊重用户退出意图
+  try {
+    if (wx.getStorageSync(LOGIN_GUARD_KEY) === 'manual') return Promise.resolve(null);
+  } catch (e) {}
+  if (Date.now() - _lastSilentLoginAt < SILENT_RETRY_COOLDOWN) return Promise.resolve(null);
+  if (_silentLoginPromise) return _silentLoginPromise;
+
+  _lastSilentLoginAt = Date.now();
+  _silentLoginPromise = new Promise(function (resolve) {
+    try {
+      if (typeof wx === 'undefined' || typeof wx.login !== 'function') { resolve(null); return; }
+      wx.login({
+        success: function (res) {
+          if (!res || !res.code) { resolve(null); return; }
+          let appid = '';
+          try { appid = wx.getAccountInfoSync().miniProgram.appId; } catch (e) {}
+          if (!appid) { resolve(null); return; }
+          cloud.auth.signInWithWechat(res.code, appid).then(function (r) {
+            resolve(r && !r.error && r.data ? r.data : null);
+          }).catch(function () { resolve(null); });
+        },
+        fail: function () { resolve(null); },
+      });
+    } catch (e) {
+      resolve(null);
+    }
+  }).then(function (session) {
+    _silentLoginPromise = null;
+    return session;
+  });
+  return _silentLoginPromise;
+}
+
+// 被身份守卫踢到 setup 时消费此标记：已静默恢复则无感回首页
+function takeLoginGuard() {
+  try {
+    if (wx.getStorageSync(LOGIN_GUARD_KEY) === 'silent') {
+      wx.removeStorageSync(LOGIN_GUARD_KEY);
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
 function getSession() {
   return cloud.auth.getSession().then(function (r) {
-    return r && !r.error && r.data ? r.data : null;
+    const session = r && !r.error && r.data ? r.data : null;
+    if (session) {
+      // 会话有效（含静默重登刚恢复）→ 清除守卫标记
+      try { wx.removeStorageSync(LOGIN_GUARD_KEY); } catch (e) {}
+      return session;
+    }
+    return silentLogin();
   });
 }
 
@@ -807,6 +865,8 @@ function addMemory(kind, name, detail) {
 
 function signOut() {
   clearFamilyContext();
+  // 主动退出：标记后静默重登不再触发，避免退出态被立刻冲掉
+  try { wx.setStorageSync(LOGIN_GUARD_KEY, 'manual'); } catch (e) {}
   return cloud.auth.signOut();
 }
 
@@ -816,6 +876,8 @@ function guardError(err) {
   const code = err.code;
   if (code === 'NO_SESSION' || code === 'NO_FAMILY' ||
       code === 'UNAUTHENTICATED' || err.status === 401) {
+    // 标记「被守卫踢出」：setup 静默恢复成功后可无感回首页
+    try { wx.setStorageSync(LOGIN_GUARD_KEY, 'silent'); } catch (e) {}
     wx.reLaunch({ url: '/pages/setup/setup' });
     return true;
   }
@@ -835,6 +897,7 @@ module.exports = {
   uploadMyAvatar,
   clearMyAvatar,
   getSession,
+  takeLoginGuard,
   getFamilyContext,
   setFamilyContext,
   clearFamilyContext,
