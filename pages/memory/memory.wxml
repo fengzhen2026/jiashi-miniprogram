@@ -2,7 +2,7 @@
   <view class="hero">
     <text class="hero-eyebrow">长期记忆</text>
     <text class="hero-title">重要的人，记得住</text>
-    <text class="hero-sub">家序记住人物、地点与偏好，下次安排时自动引用。每条都可查看、修改、删除。</text>
+    <text class="hero-sub">家事回声记住人物、地点与偏好，下次安排时自动引用。每条都可查看、修改、删除。</text>
   </view>
 
   <view class="tabs">

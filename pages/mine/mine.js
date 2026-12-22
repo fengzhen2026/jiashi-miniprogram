@@ -143,7 +143,7 @@ Page({
         profileName: '演示模式',
         profileSub: '示例数据只存这台设备 · 退出即清空',
         resetLabel: '退出演示',
-        versionNote: '家序 · 演示模式 · 数据不上传',
+        versionNote: '家事回声 · 演示模式 · 数据不上传',
       });
       return;
     }
@@ -156,7 +156,7 @@ Page({
       profileName: name + ' · 家庭成员',
       profileSub: '云端同步 · 仅家庭成员可见',
       resetLabel: '退出登录',
-      versionNote: '家序 · 云端协作版 · 事务跨设备同步',
+      versionNote: '家事回声 · 云端协作版 · 事务跨设备同步',
     });
   },
 
@@ -226,7 +226,7 @@ Page({
     const demo = this.data.demoMode;
     taskStore.list().then(result => {
       const tasks = result.data || [];
-      let text = '家序数据导出（JSON 摘要）\n共 ' + tasks.length + ' 条事务\n';
+      let text = '家事回声数据导出（JSON 摘要）\n共 ' + tasks.length + ' 条事务\n';
       if (demo) text += '（演示数据：退出演示后会全部清空，不会保留）\n';
       text += '\n';
       tasks.forEach(function (t) {
@@ -320,7 +320,7 @@ Page({
 
   showPro() {
     wx.showModal({
-      title: '家序 · 订阅',
+      title: '家事回声 · 订阅',
       content: '免费版：30 事务 / 30 次 AI 每月\nPro 年付 ¥98/年\n家庭版 ¥168/年（5 人）\n\n演示版不接支付；正式版经 App 内购订阅。',
       showCancel: false,
       confirmText: '知道了',

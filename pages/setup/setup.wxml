@@ -1,6 +1,6 @@
 <view class="page">
   <view class="hero">
-    <text class="hero-eyebrow">家序</text>
+    <text class="hero-eyebrow">家事回声</text>
     <text class="hero-title">说过的事有人接</text>
     <text class="hero-sub">用微信身份进入家庭空间，让事务在家人之间真正流转。</text>
   </view>
@@ -47,7 +47,7 @@
       <view class="card-title">已就绪</view>
       <text class="muted">家庭：{{ctx.familyName}} · 邀请码：{{ctx.inviteCode}}</text>
       <text wx:if="{{pendingInviteText}}" class="muted">待邀请：{{pendingInviteText}} · 把邀请码发给他们，加入后就是正式成员</text>
-      <button class="primary-button" bindtap="enter">进入家序</button>
+      <button class="primary-button" bindtap="enter">进入家事回声</button>
     </view>
   </block>
 

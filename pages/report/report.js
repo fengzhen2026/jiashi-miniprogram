@@ -53,13 +53,13 @@ Page({
     }
     wx.showModal({
       title: '分享卡',
-      content: '家序 · 本周家庭周报\n完成 ' + this.data.doneCount + ' 件 · 待闭环 ' + this.data.unclosedCount +
+      content: '家事回声 · 本周家庭周报\n完成 ' + this.data.doneCount + ' 件 · 待闭环 ' + this.data.unclosedCount +
         ' 件 · 家人 ' + this.data.memberCount + ' 位\n说过的事有人接，重要的人记得住。',
       confirmText: '复制文案',
       success(res) {
         if (res.confirm) {
           wx.setClipboardData({
-            data: '家序 · 本周家庭周报｜完成 ' + self.data.doneCount + ' 件，待闭环 ' + self.data.unclosedCount + ' 件。说过的事有人接，重要的人记得住。',
+            data: '家事回声 · 本周家庭周报｜完成 ' + self.data.doneCount + ' 件，待闭环 ' + self.data.unclosedCount + ' 件。说过的事有人接，重要的人记得住。',
           });
         }
       },

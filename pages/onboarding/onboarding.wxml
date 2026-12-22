@@ -1,7 +1,7 @@
 <view class="page" wx:if="{{ready}}">
   <view class="hero">
     <image class="hero-art" src="/images/onboarding/hero.png" mode="aspectFit" aria-hidden="true" />
-    <text class="eyebrow">家序 · 家庭事务协作</text>
+    <text class="eyebrow">家事回声 · 家庭事务协作</text>
     <text class="title">{{slogan}}</text>
     <text class="desc">把家里的待办、交接与记忆，放在一个地方。</text>
   </view>
@@ -13,7 +13,7 @@
 
   <!-- 能力卡：现场试算，横向滑动。8 张能力卡 + 1 张末卡行动号召 -->
   <view class="ability-heading">
-    <text class="ability-heading-title">一句话，家序会怎么拆</text>
+    <text class="ability-heading-title">一句话，家事回声会怎么拆</text>
     <text class="ability-heading-sub">左右滑动看 {{abilities.length}} 个真实例子 →</text>
   </view>
   <scroll-view class="ability-scroll" scroll-x enable-flex="{{true}}">
@@ -32,8 +32,8 @@
     <!-- 末卡：滑到底的行动号召，点击走现有二选一主流程 -->
     <view class="ability-card ability-cta" bindtap="startLive">
       <text class="cta-title">这些事，说出来就行</text>
-      <text class="cta-desc">8 个例子只是开始，剩下的交给家序。</text>
-      <view class="cta-btn">进入家序，创建我的家庭<text class="cta-arrow">›</text></view>
+      <text class="cta-desc">8 个例子只是开始，剩下的交给家事回声。</text>
+      <view class="cta-btn">进入家事回声，创建我的家庭<text class="cta-arrow">›</text></view>
     </view>
   </scroll-view>
 

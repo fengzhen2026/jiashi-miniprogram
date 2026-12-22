@@ -17,7 +17,7 @@ try {
 
 App({
   globalData: {
-    appName: '家序',
+    appName: '家事回声',
     familyName: '我的家',
   },
 });

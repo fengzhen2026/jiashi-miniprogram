@@ -7,7 +7,7 @@
 
   <view class="hero">
     <view class="hero-top">
-      <text class="hero-eyebrow">家序 · 今日</text>
+      <text class="hero-eyebrow">家事回声 · 今日</text>
       <!-- 日期胶囊：轻点选择所在城市；关闭天气在「我的 › 首页显示」，避免与 picker 手势冲突 -->
       <picker mode="region" value="{{cityArr}}" bindchange="onCityChange">
         <view class="date-chip {{hasCity ? '' : 'date-chip-empty'}}">
@@ -106,7 +106,7 @@
     <view wx:if="{{showGuide && recent.length === 0}}" class="guide-card">
       <text class="guide-kicker">从这里开始</text>
       <text class="guide-title">用一句话，记下家里第一件待办</text>
-      <text class="guide-desc">不用填表：写一句「谁、什么时候、做什么」，家序会帮你拆好负责人、时间和可见范围。数据只对你和家人可见。</text>
+      <text class="guide-desc">不用填表：写一句「谁、什么时候、做什么」，家事回声会帮你拆好负责人、时间和可见范围。数据只对你和家人可见。</text>
       <view class="guide-primary" bindtap="goCollect">说一句，记下一件事 ›</view>
       <view class="starter-wrap">
         <text class="starter-label">不知道写什么？点一句试试（不会保存）</text>

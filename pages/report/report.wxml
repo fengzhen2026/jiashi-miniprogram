@@ -33,7 +33,7 @@
     </view>
 
     <view class="share-card">
-      <text class="share-brand">家序 · 本周家庭周报</text>
+      <text class="share-brand">家事回声 · 本周家庭周报</text>
       <text class="share-line">完成 {{doneCount}} 件 · 待闭环 {{unclosedCount}} 件 · 家人 {{memberCount}} 位</text>
       <text class="share-slogan">说过的事有人接，重要的人记得住。</text>
     </view>
