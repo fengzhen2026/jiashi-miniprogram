@@ -70,7 +70,7 @@ exports.main = async (event, context) => {
             time2: { value: formatTime(p.dueAt || p.pushAt) },
             phrase3: { value: '待处理' }
           },
-          miniprogramState: 'developer'  // 开发版测试；正式发布后改为 'formal'
+          miniprogramState: 'formal'  // 正式版推送；开发版联调时临时改回 'developer'
         });
 
         if (sendResult && (sendResult.errCode === 0 || sendResult.errcode === 0)) {
