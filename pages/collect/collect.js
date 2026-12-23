@@ -40,6 +40,7 @@ Page({
     draft: null,
     // 推荐话术：初始为中性兜底，onLoad 后按成员/历史聚合个性化替换。点了只带输入框、不落库。
     examples: recommend.NEUTRAL_POOL.slice(0, 4),
+    collectHint: recommend.NEUTRAL_POOL[0],
     demoMode: false,
     autoFocus: false,
     memberNames: [],
@@ -101,8 +102,21 @@ Page({
         tasks: tasks,
       };
       self.meName = me.name;
+      let cursor = 0;
+      try {
+        const famCtx = typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
+        const hintKey = 'jiashi_hint_cursor_' + (demoMode ? 'demo' : 'live') + '_' + (famCtx.familyId || 'none');
+        cursor = parseInt(wx.getStorageSync(hintKey), 10) || 0;
+      } catch (e) {}
       const examples = recommend.buildRecommendations({
-        members: list, tasks: tasks, isDemo: demoMode, count: 4,
+        members: list, tasks: tasks, isDemo: demoMode, count: 4, cursor: cursor,
+      });
+      // 首页收集卡「试试」与创建页 placeholder 共用同一游标，保证两页一致
+      const collectHint = recommend.pickHint({
+        members: list, tasks: tasks, isDemo: demoMode, cursor: cursor,
+        excludeTitles: (tasks || []).filter(function (t) {
+          return t && t.state !== 'done' && t.title;
+        }).slice(0, 20).map(function (t) { return t.title; }),
       });
       // 版本校验：异步返回期间用户已操作，则丢弃这次推荐回填。
       if ((self._inputVersion || 0) !== version) return;
@@ -110,6 +124,7 @@ Page({
         memberNames: list.map(function (m) { return m.name; }),
         memberIds: list.map(function (m) { return m.id; }),
         examples: examples,
+        collectHint: collectHint,
       });
     });
   },
@@ -597,11 +612,17 @@ Page({
       force: force,
     }).then(function (result) {
       self._saving = false;
-      if (result.data && result.data.conflict) {
+      if (result && result.data && result.data.conflict) {
         self._showDuplicatePrompt(self._decorate(result.data.existing));
         return;
       }
-      if (result.error) {
+      // 无 error 但也没有 data 时属「假成功」，不得弹「已创建事务」再跳详情。
+      const createdId = result && result.data && result.data.id != null
+        ? String(result.data.id) : '';
+      if ((result && result.error) || !createdId || createdId === 'undefined') {
+        if (result && result.error && typeof store.guardError === 'function') {
+          store.guardError(result.error);
+        }
         wx.showToast({ title: '保存失败', icon: 'none' });
         return;
       }
@@ -609,7 +630,7 @@ Page({
       // 保证退出演示后引导卡仍在。
       if (!demo) store.markGuideDone();
       // P1：订阅成功后同步提醒计划到云端（异步，不阻塞跳转；仅正式模式）。
-      if (!demo && result.data && result.data.id && self._authPromise) {
+      if (!demo && self._authPromise) {
         self._authPromise.then(function (agreed) {
           if (!agreed) return null;
           return push.syncTaskPlans(result.data, remind);
@@ -630,7 +651,7 @@ Page({
       self._jumpTimer = setTimeout(function () {
         self._jumpTimer = null;
         wx.redirectTo({
-          url: '/pages/detail/detail?id=' + result.data.id,
+          url: '/pages/detail/detail?id=' + encodeURIComponent(createdId),
           // 跳转失败时草稿已清空，停在创建页会让用户以为没保存成功，
           // 兜底直接回今日页（事务已入库，首页列表可见）。
           fail: function () { wx.switchTab({ url: '/pages/index/index' }); },

@@ -80,6 +80,8 @@ function hasReceiptMatch(task) {
 Page({
   data: {
     task: null, taskId: '',
+    // 加载态必须与「确实不存在」区分：初始 task:null 或读取失败都不能直接报「事务不存在」。
+    taskLoading: true, taskError: '',
     members: [], activeMemberId: '', activeMemberName: '',
     meId: '', meName: '',
     liveMode: false, canSwitch: false, isProxy: false, signerName: '', switching: false,
@@ -105,8 +107,11 @@ Page({
   onLoad(options) {
     const live = !store.isDemoMode();
     const ctx = store.getFamilyContext() || {};
+    let id = (options && options.id) || '';
+    // 与 collect.js 的 encodeURIComponent 配对；非法编码保持原值，不阻断加载。
+    try { id = decodeURIComponent(id); } catch (e) {}
     this.setData({
-      taskId: options.id || '',
+      taskId: id,
       liveMode: live,
       meId: live ? (ctx.meId || '') : '',
       meName: live ? (ctx.meName || '我') : '',
@@ -153,7 +158,10 @@ Page({
   // 只刷任务不刷成员会让头像一直是旧的（姓名首字）。首次 onShow 也会触发，无副作用。
   // 同时重算日期展示：页面跨天停留后「今天/明天/周几」需按新 now 刷新，避免陈旧。
   onShow() {
+    // 成员与事务并行加载：成员加载慢/失败不得阻塞事务展示，
+    // 否则初始 task:null 会长期被渲染成「事务不存在」。
     this.refreshMembers();
+    this.loadTask();
     this._applyDueDisplay();
   },
 
@@ -188,73 +196,97 @@ Page({
         activeMemberName: first.name,
       }, function () {
         self.refreshIdentity();
-        self.loadTask();
+        // 成员到位后只重算视图分组，不重复拉取事务。
+        if (self.data.task) self._recomputeView(self.data.task);
       });
+    }).catch(function () {
+      // 成员加载失败不阻断事务展示，loadTask 已在 onShow 中并行发起。
     });
   },
 
   loadTask() {
     const self = this;
+    const id = String(self.data.taskId || '');
+    if (!id || id === 'undefined') {
+      self.setData({ task: null, taskLoading: false, taskError: '',
+        tripWeather: '', tripHint: '', tripCandidates: [] });
+      return;
+    }
     taskStore.list().then(result => {
-      const tasks = result.data || [];
-      let found = null;
-      for (let i = 0; i < tasks.length; i++) {
-        if (tasks[i].id === self.data.taskId) { found = tasks[i]; break; }
-      }
-      if (!found) {
-        self.setData({ task: null, tripWeather: '', tripHint: '', tripCandidates: [] });
+      // 读取失败必须走独立错误态，不能吞成「事务不存在」。
+      if (result && result.error) {
+        if (typeof store.guardError === 'function' && store.guardError(result.error)) return;
+        self.setData({ taskLoading: false, taskError: '加载失败，请重试' });
         return;
       }
-      // 视图分组按当前选中身份重算：切视角后「待我处理 / 等对方」应同步变化。
-      const vm = VIEW_META[viewTypeFor(found, self.data.activeMemberId)] || VIEW_META.todo;
-      const logs = Array.isArray(found.logs) ? found.logs : [];
-      // 视图层兜底：相邻且文案相同、间隔 <60s 的日志折叠为一条（清理历史重复数据）
-      const deduped = [];
-      logs.forEach(function (l) {
-        const prev = deduped[deduped.length - 1];
-        if (prev && prev.text === l.text && (l.at - prev.at) < 60000) return;
-        deduped.push(l);
-      });
-      const byId = {};
-      (self.data.members || []).forEach(function (m) { byId[m.id] = m; });
-      const logViews = deduped.map(function (l) {
-        const m = l.actorId ? byId[l.actorId] : null;
-        return {
-          id: l.id || (String(l.at) + '_' + l.text),
-          text: l.text,
-          timeText: formatTime(l.at),
-          avatarUrl: m ? (m.avatarUrl || '') : '',
-          initial: m ? String(m.name || '').charAt(0) : '',
-          color: m ? (m.color || '#98a2b3') : '#98a2b3',
-        };
-      }).reverse();
-      // 已完成态：取最后一条完成日志时间，供顶部左标签使用，避免与右侧「已完成」重复。
-      let doneText = '';
-      if (found.state === 'done') {
-        let doneAt = found.updatedAt || 0;
-        for (let j = logs.length - 1; j >= 0; j--) {
-          if (logs[j].type === 'complete') { doneAt = logs[j].at; break; }
-        }
-        doneText = doneAt ? formatTime(doneAt) : '';
+      const tasks = (result && result.data) || [];
+      let found = null;
+      for (let i = 0; i < tasks.length; i++) {
+        // id 类型归一：云端数字 / 本地字符串 / 路由参数统一按字符串比对。
+        if (String(tasks[i].id) === id) { found = tasks[i]; break; }
       }
-      const taskView = Object.assign({}, found, { dueText: store.dueTextOf(found) });
-      self.setData({
-        task: taskView,
-        viewLabel: vm.label, viewClass: vm.cls,
-        stateLabel: STATE_LABEL[found.state] || found.state,
-        doneText: doneText,
-        visibilityLabel: VIS_LABEL[found.visibility] || '核心家人',
-        // 与列表红字口径一致：以当前时刻为准，当天已过时刻也算「已过」
-        isOverdue: !!(found.dueAt && found.dueAt < Date.now() && found.state !== 'done'),
-        logViews: logViews,
-        dueDate: due.toDateStr(found.dueAt),
-        dueDateLabel: due.toDateLabel(found.dueAt),
-        dueTime: due.toTimeStr(found.dueAt),
-        hasClock: due.probeHasClock(taskView.dueText),
-      });
+      if (!found) {
+        self.setData({ task: null, taskLoading: false, taskError: '',
+          tripWeather: '', tripHint: '', tripCandidates: [] });
+        return;
+      }
+      const taskView = Object.assign({}, found, { id: id, dueText: store.dueTextOf(found) });
+      self._recomputeView(found);
+      self.setData({ task: taskView, taskLoading: false, taskError: '' });
       // setData 后 this.data.task 已更新，据此重算展示串（单一出口，与 onShow 共用）。
       self._applyDueDisplay();
       self._loadTripWeather(taskView);
+    }).catch(function (err) {
+      if (err && typeof store.guardError === 'function' && store.guardError(err)) return;
+      self.setData({ taskLoading: false, taskError: '加载失败，请重试' });
+    });
+  },
+
+  // 按当前选中身份重算视图分组与日志展示：loadTask 加载后、refreshMembers 成员到位后共用。
+  _recomputeView(found) {
+    const vm = VIEW_META[viewTypeFor(found, this.data.activeMemberId)] || VIEW_META.todo;
+    const logs = Array.isArray(found.logs) ? found.logs : [];
+    // 视图层兜底：相邻且文案相同、间隔 <60s 的日志折叠为一条（清理历史重复数据）
+    const deduped = [];
+    logs.forEach(function (l) {
+      const prev = deduped[deduped.length - 1];
+      if (prev && prev.text === l.text && (l.at - prev.at) < 60000) return;
+      deduped.push(l);
+    });
+    const byId = {};
+    (this.data.members || []).forEach(function (m) { byId[m.id] = m; });
+    const logViews = deduped.map(function (l) {
+      const m = l.actorId ? byId[l.actorId] : null;
+      return {
+        id: l.id || (String(l.at) + '_' + l.text),
+        text: l.text,
+        timeText: formatTime(l.at),
+        avatarUrl: m ? (m.avatarUrl || '') : '',
+        initial: m ? String(m.name || '').charAt(0) : '',
+        color: m ? (m.color || '#98a2b3') : '#98a2b3',
+      };
+    }).reverse();
+    // 已完成态：取最后一条完成日志时间，供顶部左标签使用，避免与右侧「已完成」重复。
+    let doneText = '';
+    if (found.state === 'done') {
+      let doneAt = found.updatedAt || 0;
+      for (let j = logs.length - 1; j >= 0; j--) {
+        if (logs[j].type === 'complete') { doneAt = logs[j].at; break; }
+      }
+      doneText = doneAt ? formatTime(doneAt) : '';
+    }
+    this.setData({
+      viewLabel: vm.label, viewClass: vm.cls,
+      stateLabel: STATE_LABEL[found.state] || found.state,
+      doneText: doneText,
+      visibilityLabel: VIS_LABEL[found.visibility] || '核心家人',
+      // 与列表红字口径一致：以当前时刻为准，当天已过时刻也算「已过」
+      isOverdue: !!(found.dueAt && found.dueAt < Date.now() && found.state !== 'done'),
+      logViews: logViews,
+      dueDate: due.toDateStr(found.dueAt),
+      dueDateLabel: due.toDateLabel(found.dueAt),
+      dueTime: due.toTimeStr(found.dueAt),
+      hasClock: due.probeHasClock(store.dueTextOf(found)),
     });
   },
 

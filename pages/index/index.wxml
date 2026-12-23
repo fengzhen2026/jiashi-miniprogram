@@ -30,8 +30,10 @@
   <view class="collect-entry" bindtap="goCollect">
     <view class="collect-icon">＋</view>
     <view class="collect-text-wrap">
-      <text class="collect-title">收集 · 说一句，记下一件事</text>
-      <text class="collect-hint">试试：「明天下午3点从北京回广州的航班」</text>
+      <text class="collect-title">说一句，提醒自己或家人</text>
+      <view class="collect-hint-wrap" catchtap="useStarter" hover-class="collect-hint-hover" hover-stay-time="80" data-text="{{collectHint}}">
+        <text class="collect-hint">试试：「{{collectHint}}」</text>
+      </view>
     </view>
     <view class="collect-arrow">›</view>
   </view>
@@ -107,7 +109,7 @@
       <text class="guide-kicker">从这里开始</text>
       <text class="guide-title">用一句话，记下家里第一件待办</text>
       <text class="guide-desc">不用填表：写一句「谁、什么时候、做什么」，家事回声会帮你拆好负责人、时间和可见范围。数据只对你和家人可见。</text>
-      <view class="guide-primary" bindtap="goCollect">说一句，记下一件事 ›</view>
+      <view class="guide-primary" bindtap="goCollect">说一句，提醒自己或家人 ›</view>
       <view class="starter-wrap">
         <text class="starter-label">不知道写什么？点一句试试（不会保存）</text>
         <view class="starter-list">

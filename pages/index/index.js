@@ -7,6 +7,8 @@ const weather = require('../../utils/weather');
 const config = require('../../utils/config');
 const taskAvatar = require('../../utils/task-avatar');
 const recommend = require('../../utils/recommend');
+// 轮换游标按模式 + 家庭隔离，避免演示↔正式切换或换家庭时串味
+const HINT_KEY_PREFIX = 'jiashi_hint_cursor_';
 const homeStore = require('../../utils/home-store');
 const remind = require('../../utils/remind');
 const taskStore = store.createTaskStore();
@@ -55,6 +57,7 @@ Page({
     exitMineCount: 0,
     showGuide: false,
     starters: STARTERS,
+    collectHint: recommend.NEUTRAL_POOL[0],
     // ---- 日历模式（P1-a 月视图只读）----
     viewMode: 'today',        // today | calendar
     calWeekdays: CAL_WEEKDAYS,
@@ -258,10 +261,36 @@ Page({
         dueBanner = { overdue: dueSum.overdue, today: dueSum.today, text: parts.join(' · ') };
       }
       const meName = me ? me.name : '';
-      // 首页空态话术与创建页共用同一推荐逻辑，保持两页一致。
+      const isDemo = !!store.isDemoMode();
+      const famCtx = typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
+      const hintKey = HINT_KEY_PREFIX + (isDemo ? 'demo' : 'live') + '_' + (famCtx.familyId || 'none');
+      let cursor = 0;
+      let recentHints = [];
+      try {
+        cursor = parseInt(wx.getStorageSync(hintKey), 10) || 0;
+        const storedRecent = wx.getStorageSync(hintKey + '_recent');
+        if (Array.isArray(storedRecent)) recentHints = storedRecent;
+        // 冷启动 onLoad + onShow 会连调两次 loadAll：300ms 内合并为一次递增
+        const now = Date.now();
+        if (!self._lastHintTick || now - self._lastHintTick > 300) {
+          cursor += 1;
+          self._lastHintTick = now;
+          wx.setStorageSync(hintKey, cursor);
+        }
+      } catch (e) {}
+      // 首页空态话术、收集卡与创建页共用同一推荐引擎与游标，保持两页一致。
       const starters = recommend.buildRecommendations({
-        members: members, tasks: tasks, isDemo: !!store.isDemoMode(), count: 3,
+        members: members, tasks: tasks, isDemo: isDemo, count: 3, cursor: cursor,
       });
+      const excludeTitles = (tasks || []).filter(function (t) {
+        return t && t.state !== 'done' && t.title;
+      }).slice(0, 20).map(function (t) { return t.title; });
+      const collectHint = recommend.pickHint({
+        members: members, tasks: tasks, isDemo: isDemo, cursor: cursor,
+        prev: self.data.collectHint, recent: recentHints, excludeTitles: excludeTitles,
+      });
+      recentHints = [collectHint].concat(recentHints.filter(function (h) { return h !== collectHint; })).slice(0, 3);
+      try { wx.setStorageSync(hintKey + '_recent', recentHints); } catch (e) {}
       self.setData({
         viewState: 'ready', greeting: greeting,
         // 正式模式无任何成员时不回退到「妈妈」等演示人设；
@@ -270,6 +299,7 @@ Page({
         heroTitle: meName ? greeting + '，' + meName : greeting,
         recent: recent,
         starters: starters,
+        collectHint: collectHint,
         todoCount: todo, waitCount: wait, followCount: follow, doneCount: done,
         unclosedCount: unclosed, memberCount: members.length,
         // 首页「进行中」= todo + wait_other + follow_up，与清单页 scope=unclosed 同口径。

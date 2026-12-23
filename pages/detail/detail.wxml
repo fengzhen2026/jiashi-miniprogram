@@ -2,7 +2,19 @@
   <!-- 页面栈仅一层时系统导航栏无返回箭头，此入口是唯一出口 -->
   <view wx:if="{{needHomeEntry}}" class="home-entry" bindtap="goHome">‹ 回到今日</view>
 
-  <view wx:if="{{!task}}" class="state-card">
+  <view wx:if="{{taskLoading}}" class="state-card">
+    <text class="state-icon">◌</text>
+    <text class="state-title">正在加载事务…</text>
+  </view>
+
+  <view wx:elif="{{taskError}}" class="state-card">
+    <text class="state-icon">!</text>
+    <text class="state-title">{{taskError}}</text>
+    <text class="state-desc">网络或登录状态可能已变化，可重试</text>
+    <view class="state-retry" bindtap="loadTask">重试</view>
+  </view>
+
+  <view wx:elif="{{!task}}" class="state-card">
     <text class="state-icon">○</text>
     <text class="state-title">事务不存在</text>
     <text class="state-desc">可能已被删除。</text>

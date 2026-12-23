@@ -253,3 +253,5 @@
 /* 内联块 + 纵向 padding：把点击热区撑到接近 44px，不靠放大字号 */
 .delete-link { display: inline-block; font-size: var(--fs-caption); color: var(--label-3); padding: var(--sp-3); }
 .reopen-btn { margin-top: var(--sp-5); min-width: 220rpx; }
+/* 加载失败重试：与 .state-card 配套的显式恢复出口 */
+.state-retry { margin-top: var(--sp-5); padding: 16rpx 48rpx; border-radius: var(--r-control); background: var(--brand); color: #ffffff; font-size: var(--fs-callout); }

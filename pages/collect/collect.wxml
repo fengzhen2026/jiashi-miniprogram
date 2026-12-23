@@ -25,7 +25,7 @@
   <!-- 输入区 -->
   <view class="card">
     <view class="raw-input-wrap">
-      <textarea class="input" placeholder="例如：明天下午三点从北京回广州的航班" value="{{rawText}}" bindinput="onInput" maxlength="200" auto-height focus="{{autoFocus}}" />
+      <textarea class="input" placeholder="例如：{{collectHint}}" value="{{rawText}}" bindinput="onInput" maxlength="200" auto-height focus="{{autoFocus}}" />
       <text wx:if="{{rawText}}" class="raw-clear" bindtap="clearRawText">清空</text>
     </view>
     <view class="examples">
