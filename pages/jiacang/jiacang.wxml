@@ -108,7 +108,7 @@
 
   <view class="note-card">
     <text class="note-title">关于家记</text>
-    <text class="note-text">家记记录物品与信息放在哪里，不生成待办、不指派给谁。私密记录只你可见，共享记录家人可见；整理后旧位置仍可被搜到。</text>
+    <text class="note-text">家记记录物品与信息放在哪里，不生成待办、不指派给谁。共享记录仅同步名称与位置，内容与备注只存本机；整理后旧位置仍可被搜到。</text>
   </view>
 
   <!-- 录入 / 编辑弹层 -->
@@ -152,9 +152,8 @@
       <view wx:if="{{formMode === 'info'}}" class="field">
         <text class="field-label">内容值</text>
         <input class="field-input" value="{{form.value}}" bindinput="onValueInput" bindblur="onValueBlur" placeholder="{{valuePlaceholder}}" placeholder-class="ph" />
-        <view wx:if="{{isSensitiveCat}}" class="share-toggle" catchtap="toggleSecretShared">
-          <text class="share-box">{{secretShared ? '☑' : '☐'}}</text>
-          <text class="share-text">共享给家人（开启后内容值保存到云端，随记录可见性走）</text>
+        <view wx:if="{{isSensitiveCat}}" class="share-toggle">
+          <text class="share-text">内容值仅保存在本机，不会上传到云端</text>
         </view>
       </view>
       <view class="field">

@@ -93,11 +93,13 @@ store.create({ title: 'WiFi 密码', location: '', space: '书房', category: '�
   return store.create({ title: '车险保单', location: '书房抽屉', category: '票据', type: 'info', value: 'P2026-889', expireAt: '2027-03-15' });
 }).then(function (r2) {
   const row2 = tableData.home_items.find(function (x) { return x.title === '车险保单'; });
-  ok(row2 && row2.value === 'P2026-889', 'I13a 非敏感值上云', row2 && row2.value);
+  ok(row2 && row2.value === '', 'I13a 非敏感值不上云', row2 && row2.value);
+  ok(home.getSecretValue(r2.data.id) === 'P2026-889', 'I13a2 非敏感值存本地', home.getSecretValue(r2.data.id));
   return store.create({ title: '医保卡', location: '玄关抽屉', category: '证件', type: 'info', value: '110101...' });
 }).then(function (r3) {
   const row3 = tableData.home_items.find(function (x) { return x.title === '医保卡'; });
-  ok(row3 && row3.type === 'info' && row3.value === '110101...', 'I13b 证件值默认上云');
+  ok(row3 && row3.type === 'info' && row3.value === '', 'I13b 证件值不上云');
+  ok(home.getSecretValue(r3.data.id) === '110101...', 'I13b2 证件值存本地');
   // I5 红线
   return store.create({ title: '测试', location: 'x', type: 'info', value: '我的支付密码是123456' });
 }).then(function (r4) {

@@ -78,6 +78,16 @@ function setSecretValue(id, val) {
   try { wx.setStorageSync(SECRET_KEY, m); } catch (e) {}
   return v;
 }
+// B2-b：备注同为自由文本，走同一本地 secret 通道，键名加前缀避免与内容值冲突
+function getSecretNote(id) { return readSecrets()['note_' + String(id)] || ''; }
+function setSecretNote(id, val) {
+  const m = readSecrets();
+  const k = 'note_' + String(id);
+  const v = norm(val);
+  if (v) m[k] = v; else delete m[k];
+  try { wx.setStorageSync(SECRET_KEY, m); } catch (e) {}
+  return v;
+}
 // 有效期被动展示（原则：展示是信息，不推送不置顶）
 function expireLabel(expireAt, now) {
   if (!expireAt) return null;
@@ -662,7 +672,7 @@ function rowToItem(row, me) {
     location: row.location || '',
     space: row.space || '',
     category: row.category || '',
-    note: row.note || '',
+    note: getSecretNote(row.id) || row.note || '',
     photoKey: row.photo_key || '',
     visibility: row.visibility || 'only_me',
     verifiedAt: row.verified_at || null,
@@ -689,15 +699,14 @@ function itemToRow(payload, ctx) {
     location: norm(payload.location),
     space: norm(payload.space) || '其他',
     category: norm(payload.category),
-    note: norm(payload.note),
+    // B2-b：备注为自由文本，不写云端共享行，仅存本机 secret
+    note: '',
     visibility: visibility,
     updated_at: nowIso(),
     type: payload.type === 'info' ? 'info' : 'item',
   };
-  if (payload.type === 'info') {
-    // 敏感且未显式共享：云端 value 置空，值只写本地 secret（决策 3/9）
-    row.value = payload.secretLocal ? '' : (norm(payload.value) || '');
-  }
+  // B2-b：内容值恒不落云端共享行
+  row.value = '';
   if (payload.expireAt) row.expire_at = payload.expireAt;
   if (payload.photoKey) row.photo_key = payload.photoKey;
   if (shared) {
@@ -745,9 +754,12 @@ function createStore() {
           const created = Array.isArray(r.data) ? r.data[0] : null;
           if (!created) return { data: null, error: ERR.NOT_FOUND };
           const actor = ctx.session.user.name || '';
-          // 敏感+本地模式（决策 3/9）：值只存本机 secret，云端行 value 为空
-          if (payload.type === 'info' && payload.secretLocal && norm(payload.value)) {
+          // B2-b：内容值与备注只存本机 secret，云端行不落自由文本
+          if (payload.type === 'info' && norm(payload.value)) {
             setSecretValue(created.id, payload.value);
+          }
+          if (norm(payload.note)) {
+            setSecretNote(created.id, payload.note);
           }
           const hrow = historyRow(created, 'create', '创建了这条记录', actor, {});
           return safe(cloud.database.from('home_item_history').insert(hrow).then(function (hr) {
@@ -768,13 +780,13 @@ function createStore() {
         if (patch.location !== undefined) row.location = norm(patch.location);
         if (patch.space !== undefined) row.space = norm(patch.space) || '其他';
         if (patch.category !== undefined) row.category = norm(patch.category);
-        if (patch.note !== undefined) row.note = norm(patch.note);
+        if (patch.note !== undefined) row.note = '';
         if (patch.type !== undefined) row.type = patch.type === 'info' ? 'info' : 'item';
         if (patch.expireAt !== undefined) row.expire_at = patch.expireAt || null;
         if (patch.value !== undefined) {
           const red = checkValueRedline(patch.value);
           if (red) return { data: null, error: red };
-          row.value = patch.secretLocal ? '' : norm(patch.value);
+          row.value = '';
         }
         if (patch.photoKey !== undefined) row.photo_key = patch.photoKey || null;
         if (patch.visibility !== undefined) {
@@ -808,9 +820,12 @@ function createStore() {
 
               // 事件级日志先算：value 的 diff 依赖本地 secret 旧值，必须在 secret 同步之前取
               const summary = diffSummary(oldRow, saved, patch);
-              // 本地 secret 同步：本地模式写入新值；转上云（未开 secretLocal）时清除本机残留
+              // B2-b：内容值与备注恒存本机 secret
               if (patch.value !== undefined) {
-                setSecretValue(Number(id), patch.secretLocal ? norm(patch.value) : '');
+                setSecretValue(Number(id), norm(patch.value));
+              }
+              if (patch.note !== undefined) {
+                setSecretNote(Number(id), norm(patch.note));
               }
 
               // 可见性降级：把该条目全部历史同步降为 only_me（P0）
@@ -1150,7 +1165,7 @@ module.exports = {
   _seasonWords: SEASON_WORDS,
   _diffSummary: diffSummary, _visibilityLabel: visLabel,
   isInfoCategory, isSensitiveCategory, checkValueRedline, expireLabel, organizableItems,
-  getSecretValue, setSecretValue,
+  getSecretValue, setSecretValue, getSecretNote, setSecretNote,
   INFO_CATEGORIES, SENSITIVE_CATEGORIES,
   inferProfile, INFO_LEVEL_BASE, INFO_FAMILIES, INFO_PROFILE_HINTS,
   _rowToItem: rowToItem,

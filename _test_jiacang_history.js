@@ -126,7 +126,7 @@ function ok(name, cond, extra) {
   calls.length = 0;
   r = await store.update(1, { note: '新备注' });
   failTable = null;
-  ok('日志失败数据仍保留', !r.error && tableData.home_items[0].note === '新备注', r.error);
+  ok('日志失败数据仍保留', !r.error && tableData.home_items[0].note === '' && home.getSecretNote(1) === '新备注', r.error);
   ok('日志失败返回 warning', r.warning && r.warning.indexOf('历史') >= 0, r.warning);
 
   // 5 可见性降级：同步全部历史日志
