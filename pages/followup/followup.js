@@ -27,13 +27,17 @@ Page({
 
   load() {
     const self = this;
-    Promise.all([taskStore.list(), store.listMembers()]).then(pair => {
+    // 成员接口失败不阻塞主列表：与首页 / 创建页一致降级为空，头像走首字兜底。
+    const membersP = store.listMembers().catch(function () { return []; });
+    return Promise.all([taskStore.list(), membersP]).then(pair => {
       const result = pair[0];
       if (result.error) {
         if (!store.guardError(result.error)) self.setData({ viewState: 'error' });
         return;
       }
       const members = pair[1] || [];
+      // 供 applyFilter() 在切换 tab 时复用；与首页 self._members 范式一致。
+      self._members = members;
       const all = result.data || [];
       const counts = { todo: 0, wait_other: 0, follow_up: 0, done: 0 };
       all.forEach(function (t) { if (counts[t.viewType] !== undefined) counts[t.viewType]++; });
@@ -42,6 +46,8 @@ Page({
       });
       self.setData({ allTasks: all, tabs: tabs, viewState: 'ready' });
       self.applyFilter();
+    }).catch(function () {
+      self.setData({ viewState: 'error' });
     });
   },
 
@@ -51,6 +57,8 @@ Page({
   },
 
   applyFilter() {
+    const self = this;
+    const members = this._members || [];
     const key = this.data.activeTab;
     const nowTs = Date.now();
     const filtered = this.data.allTasks.filter(function (t) { return t.viewType === key; });
