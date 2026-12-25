@@ -234,6 +234,9 @@ const SEED_SIGNATURES = [
 function isSeedTask(t) {
   if (!t) return false;
   if (t.seed === true) return true;
+  // 显式用户标记：即使 title/rawText 与示例签名撞文，也不再走签名兜底。
+  if (t.seed === false) return false;
+  // seed 字段缺失 = 升级前的存量演示数据，只能靠签名识别（签名表存的是各历史版本示例文案）。
   return SEED_SIGNATURES.some(function (s) {
     return t.title === s.title && t.rawText === s.rawText;
   });
@@ -430,6 +433,9 @@ function createTaskStore() {
         const now = Date.now();
         const item = {
           id: uid(), title: title, note: payload.note || '',
+          // 显式标记「用户亲手创建」：退出演示的统计只看本标记。
+          // 没有它，与内置示例同文的内容会被签名兜底误判成示例，弹层永远显示 N=0。
+          seed: false,
           location: payload.location || '', assignee: payload.assignee || '',
           visibility: payload.visibility || 'core_family',
           viewType: payload.viewType || 'todo', state: payload.state || 'pending',
