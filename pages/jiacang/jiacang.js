@@ -407,7 +407,7 @@ Page({
       formMode: it.type === 'info' ? 'info' : 'item',
       isSensitiveCat: home.isSensitiveCategory(it.category),
       valuePlaceholder: valuePlaceholder(it.category, home.isSensitiveCategory(it.category)),
-      secretShared: false,
+      secretShared: !!(it.type === 'info' && it.value),
       revealedId: null,
       spaceIndex: si >= 0 ? si : 8,
       spaceSuggestion: '',
@@ -593,8 +593,7 @@ Page({
     const red = home.checkValueRedline(e.detail.value);
     if (red) wx.showToast({ title: red.message, icon: 'none' });
   },
-  // B2-b：内容值不再上云，共享开关已移除
-  toggleSecretShared() {},
+  toggleSecretShared() { this.setData({ secretShared: !this.data.secretShared }); },
   onExpireDate(e) { this.setData({ 'form.expireAt': e.detail.value }); },
   clearExpire() { this.setData({ 'form.expireAt': '' }); },
 
@@ -681,8 +680,8 @@ Page({
       type: isInfo ? 'info' : 'item',
       value: isInfo ? home._norm(f.value) : '',
       expireAt: f.expireAt || '',
-      // B2-b：内容值恒存本机，云端行 value 置空（不再依赖共享开关）
-      secretLocal: !!isInfo,
+      // 敏感分级（决策 3/9）：敏感分类且未开共享 → 值只存本地，云端行 value 置空
+      secretLocal: !!(isInfo && home.isSensitiveCategory(f.category) && !this.data.secretShared),
     });
     if (payload.category) home.addCustomVocab('category', payload.category);
     const store = home.createStore();
