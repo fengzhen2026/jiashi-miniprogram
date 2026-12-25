@@ -138,10 +138,11 @@ function overdueLadder(dueAt, now) {
   return hit ? [hit] : [];
 }
 
-// 订阅计划：只排尚未到点的阶梯触发时间，不补发历史级别。
+// 订阅计划：仅已逾期任务才排阶梯，且只排尚未到点的触发时间，不补发历史级别。
 function overduePlanTimes(dueAt, now) {
   if (!dueAt || dueAt <= 0) return [];
   const ts = now || Date.now();
+  if (dueAt > ts) return [];
   const out = [];
   for (let i = 0; i < OVERDUE_LADDER.length; i++) {
     const it = OVERDUE_LADDER[i];
