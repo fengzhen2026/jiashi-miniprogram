@@ -209,7 +209,10 @@
         <text class="field-label">谁可以看到</text>
         <view class="vis-options">
           <view wx:for="{{visibilityOptions}}" wx:key="key" class="vis-opt {{form.visibility === item.key ? 'active' : ''}}" data-key="{{item.key}}" catchtap="onVisibility">
-            <text class="vis-opt-label">{{item.label}}</text>
+            <view class="vis-opt-head">
+              <text class="vis-opt-icon">{{item.icon}}</text>
+              <text class="vis-opt-label">{{item.label}}</text>
+            </view>
             <text class="vis-opt-desc">{{item.desc}}</text>
           </view>
         </view>

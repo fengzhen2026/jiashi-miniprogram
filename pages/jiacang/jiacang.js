@@ -69,9 +69,9 @@ Page({
     editId: null,
     form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me' },
     visibilityOptions: [
-      { key: 'only_me', label: '仅自己', desc: '只有你能看到' },
-      { key: 'core_family', label: '核心家人', desc: '家庭成员可见' },
-      { key: 'family', label: '全家可见', desc: '家庭成员可见' },
+      { key: 'only_me', label: '仅自己', desc: '只有你能看到', icon: '🔒️' },
+      { key: 'core_family', label: '核心家人', desc: '家庭成员可见', icon: '👥️' },
+      { key: 'family', label: '全家可见', desc: '家庭成员可见', icon: '🏠️' },
     ],
     spaceIndex: 8,
     categoryOptions: home.CATEGORY_PRESETS,

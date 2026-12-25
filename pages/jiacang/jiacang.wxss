@@ -99,7 +99,9 @@
 .vis-options { display: flex; gap: var(--sp-2); }
 .vis-opt { flex: 1; border: 1rpx solid var(--hairline); border-radius: var(--r-block); padding: var(--sp-3); background: var(--bg); }
 .vis-opt.active { border-color: var(--brand); background: var(--brand-subtle); }
-.vis-opt-label { display: block; font-size: var(--fs-callout); font-weight: var(--fw-bold); }
+.vis-opt-head { display: flex; align-items: center; gap: 6rpx; }
+.vis-opt-icon { font-size: 28rpx; line-height: 1; flex: none; }
+.vis-opt-label { font-size: var(--fs-callout); font-weight: var(--fw-bold); }
 .vis-opt-desc { display: block; font-size: var(--fs-footnote); color: var(--label-3); margin-top: 4rpx; }
 .sheet-actions { display: flex; gap: var(--sp-3); margin-top: var(--sp-6); }
 .btn { flex: 1; height: 88rpx; line-height: 88rpx; text-align: center; border-radius: var(--r-control); font-size: var(--fs-title); font-weight: var(--fw-bold); }
