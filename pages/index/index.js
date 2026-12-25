@@ -260,17 +260,36 @@ Page({
       });
       // 到期提示条（P0 端内，按 dueAt 口径）：逾期未办 / 今日待办计数。
       // 独立于四卡统计字段，避免改动 goScoped/_test_scope_counts 的既有契约。
+      // countDueSummary 保留既有 now 口径；首页横幅改用自然日口径，与清单 groupByDue 严格对齐：
+      // 「今天已过时刻」归「今日」而非「逾期」，保证横幅数字 = 清单「已过期」+「今天」组数。
       const dueSum = remind.countDueSummary(tasks, nowTs);
-      // 口径分层：与首页列表、清单折叠同源（近 7 天展开，更早收起），避免横幅与列表数字对不上。
-      const dueSplit = overdueUtil.splitOverdue(tasks, nowTs);
+      const dayStart = new Date(nowTs);
+      dayStart.setHours(0, 0, 0, 0);
+      const startTs = dayStart.getTime();
+      const endTs = startTs + 86400000;
+      const overdueTasks = tasks.filter(function (t) {
+        return overdueUtil.isActive(t) && t.dueAt > 0 && t.dueAt < startTs;
+      });
+      const bannerOverdue = overdueTasks.length;
+      let bannerToday = 0;
+      tasks.forEach(function (t) {
+        if (!overdueUtil.isActive(t) || !t.dueAt || t.dueAt <= 0) return;
+        if (t.dueAt >= startTs && t.dueAt < endTs) bannerToday++;
+      });
+      // 口径分层：仅对自然日已过期项做近 7 天 / 更早收起，与清单「已过期」桶同源。
+      const dueSplit = overdueUtil.splitOverdue(overdueTasks, nowTs);
       let dueBanner = null;
-      if (dueSum.overdue > 0 || dueSum.today > 0) {
+      if (bannerOverdue > 0 || bannerToday > 0) {
         const parts = [];
-        if (dueSum.overdue > 0) {
-          parts.push('逾期 ' + dueSum.overdue + ' 项' + (dueSplit.olderCount > 0 ? '（近 7 天 ' + dueSplit.recent.length + ' · 更早 ' + dueSplit.olderCount + '）' : ''));
+        if (bannerOverdue > 0) {
+          parts.push('逾期 ' + bannerOverdue + ' 项' + (dueSplit.olderCount > 0 ? '（近 7 天 ' + dueSplit.recent.length + ' · 更早 ' + dueSplit.olderCount + '）' : ''));
         }
-        if (dueSum.today > 0) parts.push('今日 ' + dueSum.today + ' 项');
-        dueBanner = { overdue: dueSum.overdue, today: dueSum.today, recent: dueSplit.recent.length, older: dueSplit.olderCount, text: parts.join(' · ') };
+        if (bannerToday > 0) parts.push('今日 ' + bannerToday + ' 项');
+        dueBanner = {
+          overdue: bannerOverdue, today: bannerToday,
+          recent: dueSplit.recent.length, older: dueSplit.olderCount,
+          earliest: dueSum.earliest, text: parts.join(' · '),
+        };
       }
       const meName = me ? me.name : '';
       const isDemo = !!store.isDemoMode();
@@ -564,9 +583,9 @@ Page({
     });
   },
 
-  // 到期提示条 → 事务清单「进行中」（逾期/今日待办均在其中，倒计时按 dueAt 升序）。
+  // 到期提示条 / 空态「查看更早事务」→ 事务清单「进行中」并自动展开「更早未处理」。
   goDueBanner() {
-    wx.navigateTo({ url: '/pages/tasks/tasks?scope=unclosed&title=' + encodeURIComponent('进行中') });
+    wx.navigateTo({ url: '/pages/tasks/tasks?scope=unclosed&title=' + encodeURIComponent('进行中') + '&autoExpand=older' });
   },
 
   goCollect() { wx.navigateTo({ url: '/pages/collect/collect' }); },

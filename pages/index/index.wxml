@@ -127,11 +127,21 @@
       </view>
     </view>
 
-    <view wx:elif="{{recent.length === 0}}" class="state-card">
+    <view wx:elif="{{recent.length === 0 && olderOverdueCount > 0}}" class="state-card">
       <text class="state-icon">◷</text>
       <text class="state-title">近期没有待办</text>
       <text class="state-desc">还有 {{olderOverdueCount}} 项更早未处理，可在清单里展开后收口。</text>
       <button class="ghost-button" bindtap="goDueBanner">查看更早事务</button>
+    </view>
+
+    <!-- 只剩已完成/已婉拒等终态时，不给「0 项更早未处理」的假提示 -->
+    <view wx:elif="{{recent.length === 0}}" class="state-card">
+      <text class="state-icon">✓</text>
+      <text class="state-title">近期事务已处理完</text>
+      <text class="state-desc">点上方入口，用一句话记下新的一件事。</text>
+      <view class="starter-list">
+        <view wx:for="{{starters}}" wx:key="*this" class="starter-chip" hover-class="starter-chip-hover" hover-stay-time="80" bindtap="useStarter" data-text="{{item}}">{{item}}</view>
+      </view>
     </view>
 
     <view wx:for="{{recent}}" wx:key="id" class="task-card" bindtap="goDetail" data-id="{{item.id}}">

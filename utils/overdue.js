@@ -5,7 +5,8 @@
  * - 终态：done（已完成）、declined（已婉拒）、deletedAt>0（已软删）均不再算逾期、不进活跃清单。
  * - 逾期：非终态、有 dueAt、且 dueAt <= now。
  * - 逾期天数按自然日 0 点对齐求差（与 utils/due.js 一致）：今天已过时刻记 0 天，昨天记 1 天。
- * - 分档：recent = 逾期 0~7 天；old = 8~30 天；long = >30 天。
+ * - 分档：recent = 逾期 0~7 天；old = 8~30 天；long = >30 天。周期任务同口径分档，
+ *   久远逾期同样收进折叠组（展开后可完成并排下一次 / 改期，不中断周期链）。
  * - 首页聚合仅允许「标题 + 截止时间 + 可见范围 + 负责人 + 备注」全一致，防止隐私条目被合并。
  */
 const RECENT_OVERDUE_DAYS = 7;
@@ -60,7 +61,7 @@ function aggregateKey(t) {
 function aggregateRecent(tasks, now, limit) {
   const ts = now || Date.now();
   const max = limit || 5;
-  const seen = {};
+  const seen = Object.create(null);
   const out = [];
   const sorted = (tasks || []).slice().sort(function (a, b) {
     const ao = isOverdue(a, ts) ? 0 : 1;
@@ -77,8 +78,8 @@ function aggregateRecent(tasks, now, limit) {
     const t = sorted[i];
     if (!isActive(t)) continue;
     const bucket = overdueBucket(t, ts);
-    // 周期任务不折叠：逾期即本次未完成，保留在主屏由「完成并排下一次 / 改期」处理。
-    if ((bucket === 'old' || bucket === 'long') && !t.repeat) continue;
+    // >7 天旧账（含周期任务）一律收进清单折叠组，由「完成并排下一次 / 改期」收口，不占首页。
+    if (bucket === 'old' || bucket === 'long') continue;
     const key = aggregateKey(t);
     if (seen[key]) {
       seen[key].ids.push(t.id);
@@ -94,19 +95,19 @@ function aggregateRecent(tasks, now, limit) {
     };
     seen[key] = item;
     out.push(item);
-    if (out.length >= max) break;
   }
-  return out;
+  // 先全量聚合再截断：避免第 5 条占满窗口后，排在后面的同 key 重复项漏计 ×N。
+  return out.slice(0, max);
 }
 
-// 已过期待办分层：近 7 天展开，更早折叠，数据不丢。
+// 已过期待办分层：近 7 天展开，更早折叠，数据不丢（周期任务同口径）。
 function splitOverdue(tasks, now) {
   const ts = now || Date.now();
   const recent = [];
   const older = [];
   (tasks || []).forEach(function (t) {
     if (!isOverdue(t, ts)) return;
-    if (overdueBucket(t, ts) === 'recent' || t.repeat) recent.push(t);
+    if (overdueBucket(t, ts) === 'recent') recent.push(t);
     else older.push(t);
   });
   return { recent: recent, older: older, olderCount: older.length };
@@ -119,15 +120,15 @@ const OVERDUE_LADDER = [
   { index: 903, day: 7, label: '逾期第7天' },
 ];
 
-// 端内展示：只返回当前所处的那一级（取最后一个已到点的级别）；超过第 7 天返回空，
-// 旧账不再长期刷「提醒到点」。
+// 端内展示：只返回当前所处的那一级（取最后一个已到点的级别）；每档持续 24h，
+// 第 7 天档覆盖 [dueAt+7d, dueAt+8d)，满 8×24h 返回空，旧账不再刷「提醒到点」。
+// 与 overduePlanTimes 统一 24h 阶梯口径，避免「自然日 7 天上限 + 24h 级别时刻」
+// 混用把第 7 天档腰斩成 1 小时（甚至 1 毫秒）。
 function overdueLadder(dueAt, now) {
   if (!dueAt || dueAt <= 0) return [];
   const ts = now || Date.now();
   if (dueAt > ts) return [];
-  // 超过第 7 天窗口不再提示（与首页/清单的「近 7 天」折叠窗口一致），旧账不再刷「提醒到点」。
-  const days = dayIndex(new Date(ts)) - dayIndex(new Date(dueAt));
-  if (days > RECENT_OVERDUE_DAYS) return [];
+  if (ts - dueAt >= (RECENT_OVERDUE_DAYS + 1) * 86400000) return [];
   let hit = null;
   for (let i = 0; i < OVERDUE_LADDER.length; i++) {
     const it = OVERDUE_LADDER[i];

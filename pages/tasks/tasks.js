@@ -36,7 +36,12 @@ Page({
     }
     // 头像失败记录按页实例保存：onShow 重拉时仍保留，避免过期签名 URL 反复裂图。
     this._failedAvatars = {};
-    this.setData({ scope: scope, title: title, sub: SCOPES[scope].sub });
+    // 首页横幅 / 空态「查看更早事务」直达时自动展开「更早未处理」，少一次手动点击。
+    const autoExpandOlder = options && options.autoExpand === 'older';
+    this.setData({
+      scope: scope, title: title, sub: SCOPES[scope].sub,
+      expandedOlder: autoExpandOlder,
+    });
     // 加载统一交给 onShow：生命周期为 onLoad → onShow，避免双入口重复请求；
     // 且 guardError 跳转时不会因 viewState 停在 loading 而永远卡住骨架屏。
   },
