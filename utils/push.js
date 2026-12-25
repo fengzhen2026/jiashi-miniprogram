@@ -82,17 +82,26 @@ function syncPlans(plans) {
 }
 
 /**
- * 取消某任务的全部计划（完成/删除时调用）。
+ * 取消某任务的全部计划（完成/删除/改期时调用）。
+ * 返回 Promise：改期场景需要等取消完成后再重建，避免旧计划跳过或覆盖新计划。
  * @param {string} taskId
+ * @returns {Promise<boolean>}
  */
 function cancelTask(taskId) {
-  try {
-    if (typeof wx === 'undefined' || !wx.cloud || typeof wx.cloud.callFunction !== 'function') return;
-    wx.cloud.callFunction({
-      name: 'syncPlan',
-      data: { action: 'cancelTask', taskId: String(taskId || '') }
-    });
-  } catch (_) {}
+  return new Promise(function (resolve) {
+    try {
+      if (typeof wx === 'undefined' || !wx.cloud || typeof wx.cloud.callFunction !== 'function') {
+        resolve(false);
+        return;
+      }
+      wx.cloud.callFunction({
+        name: 'syncPlan',
+        data: { action: 'cancelTask', taskId: String(taskId || '') },
+        success: function () { resolve(true); },
+        fail: function () { resolve(false); }
+      });
+    } catch (_) { resolve(false); }
+  });
 }
 
 /**
@@ -106,7 +115,8 @@ function syncTaskPlans(task, remindModule) {
     if (!openid) return { ok: false, error: 'no openid' };
     var plans = sub.buildPlans(task, remindModule, {
       now: Date.now(),
-      openid: openid
+      openid: openid,
+      enableP2Routing: sub.P2_CHANNEL_ENABLED
     });
     return syncPlans(plans);
   });

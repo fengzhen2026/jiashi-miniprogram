@@ -59,7 +59,7 @@
   </view>
 
   <!-- 概览：空态隐藏，避免出现 0/0/0/0；四卡可点，「其中待接下」明确是「进行中」的子集 -->
-  <view wx:if="{{viewState === 'ready' && recent.length > 0}}" class="stat-row">
+  <view wx:if="{{viewState === 'ready' && hasAnyTask}}" class="stat-row">
     <view class="stat-box {{unclosedTaskCount > 0 ? '' : 'stat-disabled'}}" hover-class="{{unclosedTaskCount > 0 ? 'stat-hover' : 'none'}}" hover-stay-time="80" bindtap="goScoped" data-scope="unclosed" data-title="进行中">
       <text class="stat-num">{{unclosedTaskCount}}</text>
       <text class="stat-label">进行中</text>
@@ -79,7 +79,7 @@
   </view>
 
   <!-- 状态图例：解释四种标签与示例角标，避免用户看到分类却不知道含义 -->
-  <view wx:if="{{viewState === 'ready' && recent.length > 0}}" class="legend-row">
+  <view wx:if="{{viewState === 'ready' && hasAnyTask}}" class="legend-row">
     <text class="legend-label">状态</text>
     <view class="legend-item"><view class="legend-dot legend-blue"></view><text>待我处理</text></view>
     <view class="legend-item"><view class="legend-dot legend-amber"></view><text>等对方</text></view>
@@ -91,7 +91,7 @@
   <!-- 今日待办 -->
   <view class="section-head">
     <text class="section-title">最近事务</text>
-    <text wx:if="{{recent.length > 0}}" class="section-more" bindtap="goFollowup">查看全部 ›</text>
+    <text wx:if="{{hasAnyTask}}" class="section-more" bindtap="goFollowup">查看全部 ›</text>
   </view>
 
   <view wx:if="{{viewState === 'loading'}}" class="state-card">
@@ -105,7 +105,7 @@
   </view>
   <block wx:else>
     <!-- 引导卡：首启 / 退出演示后的空首页；第一条真实事务创建后自动收起 -->
-    <view wx:if="{{showGuide && recent.length === 0}}" class="guide-card">
+    <view wx:if="{{showGuide && !hasAnyTask}}" class="guide-card">
       <text class="guide-kicker">从这里开始</text>
       <text class="guide-title">用一句话，记下家里第一件待办</text>
       <text class="guide-desc">不用填表：写一句「谁、什么时候、做什么」，家事回声会帮你拆好负责人、时间和可见范围。数据只对你和家人可见。</text>
@@ -118,7 +118,7 @@
       </view>
     </view>
 
-    <view wx:elif="{{recent.length === 0}}" class="state-card">
+    <view wx:elif="{{!hasAnyTask}}" class="state-card">
       <text class="state-icon">○</text>
       <text class="state-title">还没有事务</text>
       <text class="state-desc">点上方入口，用一句话记下第一件事。</text>
@@ -127,10 +127,18 @@
       </view>
     </view>
 
+    <view wx:elif="{{recent.length === 0}}" class="state-card">
+      <text class="state-icon">◷</text>
+      <text class="state-title">近期没有待办</text>
+      <text class="state-desc">还有 {{olderOverdueCount}} 项更早未处理，可在清单里展开后收口。</text>
+      <button class="ghost-button" bindtap="goDueBanner">查看更早事务</button>
+    </view>
+
     <view wx:for="{{recent}}" wx:key="id" class="task-card" bindtap="goDetail" data-id="{{item.id}}">
       <view class="task-top">
         <text class="tag {{item.viewClass}}">{{item.viewLabel}}</text>
         <text wx:if="{{item.demo}}" class="demo-tag">示例</text>
+        <text wx:if="{{item.dupCount > 1}}" class="dup-badge" catchtap="openDupPicker" data-idx="{{index}}">×{{item.dupCount}}</text>
         <view class="task-assignee-wrap">
           <view class="assignee-avatar" style="background:{{item.avatarColor || '#98a2b3'}}">
             <image wx:if="{{item.avatarUrl}}" class="assignee-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" data-key="{{item.avatarKey}}" binderror="onAssigneeAvatarError"></image>
@@ -149,7 +157,7 @@
   </block>
 
   <!-- 周报入口：空态隐藏，避免生成「完成 0 件」的空白分享卡 -->
-  <view wx:if="{{viewState === 'ready' && recent.length > 0}}" class="report-banner" bindtap="goReport">
+  <view wx:if="{{viewState === 'ready' && hasAnyTask}}" class="report-banner" bindtap="goReport">
     <view>
       <text class="report-title">本周家庭周报</text>
       <text class="report-sub">已完成、未闭环、下周风险，一键生成分享卡</text>
@@ -256,6 +264,18 @@
           <view class="exit-btn exit-danger" hover-class="exit-btn-hover" catchtap="confirmExitClear">清空示例并退出</view>
         </view>
       </block>
+    </view>
+  </view>
+
+  <!-- 聚合卡片展开：同标题同日同负责人同可见范围的多条记录，逐条进入处理 -->
+  <view wx:if="{{dupPicker}}" class="dup-mask" catchtap="closeDupPicker">
+    <view class="dup-sheet" catchtap="noop">
+      <text class="dup-title">这 {{dupPicker.items.length}} 条内容相同，选一条处理</text>
+      <view wx:for="{{dupPicker.items}}" wx:key="id" class="dup-item" catchtap="pickDupItem" data-id="{{item.id}}">
+        <text class="dup-item-title">{{item.title}}</text>
+        <text class="dup-item-sub">{{item.assignee}} · {{item.visibilityLabel}}{{item.dueText ? ' · ' + item.dueText : ''}}</text>
+      </view>
+      <view class="dup-cancel" catchtap="closeDupPicker">取消</view>
     </view>
   </view>
 </view>

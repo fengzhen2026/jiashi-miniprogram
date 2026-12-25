@@ -20,6 +20,7 @@
  */
 
 'use strict';
+const overdueUtil = require('./overdue');
 
 // ============ 场景模板（A–E，方案 v2 已拍板口径） ============
 // channel: 'push+inbox' = 微信推送(P1)+端内；'inbox' = 仅端内
@@ -232,7 +233,7 @@ function markRemindDone(remind, index, how) {
  */
 function evaluateTask(task, now) {
   var now2 = now || Date.now();
-  var isDone = task.state === 'done';
+  var isDone = overdueUtil.isClosed(task);
   var remind = task.remind && task.remind.status === 'active' ? task.remind : null;
   var dueLevels = [];
   var nextTime = 0;
@@ -254,6 +255,12 @@ function evaluateTask(task, now) {
     var endToday = dayStart(now2) + DAY();
     overdue = task.dueAt < dayStart(now2) || (task.dueAt <= now2);
     dueToday = task.dueAt < endToday;
+  }
+  // 逾期阶梯：逾期第 1/3/7 天各提示一次，超过第 7 天不再刷「提醒到点」，避免旧账长期挂起。
+  if (!isDone && task.dueAt > 0 && task.dueAt <= now2) {
+    var ladder = overdueUtil.overdueLadder(task.dueAt, now2);
+    for (var k = 0; k < ladder.length; k++) dueLevels.push(ladder[k]);
+    if (ladder.length) dueLevels.sort(function (a, b) { return a.time - b.time; });
   }
   return {
     active: !!(remind && !isDone),
@@ -296,7 +303,7 @@ function countDueSummary(tasks, now) {
   var list = tasks || [];
   for (var i = 0; i < list.length; i++) {
     var t = list[i];
-    if (!t || t.state === 'done' || !t.dueAt || t.dueAt <= 0) continue;
+    if (!t || overdueUtil.isClosed(t) || !t.dueAt || t.dueAt <= 0) continue;
     if (t.dueAt <= now2) {
       overdue++;
       if (!earliest || t.dueAt < earliest) earliest = t.dueAt;

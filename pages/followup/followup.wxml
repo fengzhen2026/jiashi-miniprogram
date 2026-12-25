@@ -26,30 +26,36 @@
   </view>
   <view wx:else>
     <block wx:for="{{groups}}" wx:key="key" wx:for-item="group" wx:for-index="gi">
-      <view class="group-head">
+      <view class="group-head {{group.foldable ? 'group-head-fold' : ''}}" bindtap="toggleGroup" data-key="{{group.key}}">
         <text class="group-title">{{group.label}}</text>
         <text class="group-count">{{group.items.length}}</text>
+        <text wx:if="{{group.foldable}}" class="group-fold-arrow">{{group.collapsed ? '展开 ›' : '收起 ⌃'}}</text>
       </view>
-      <view wx:for="{{group.items}}" wx:key="id" wx:for-item="item" wx:for-index="ii" class="task-card" bindtap="goDetail" data-id="{{item.id}}">
-        <view class="task-top">
-          <text class="tag {{item.stateClass}}">{{item.stateLabel}}</text>
-          <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
-          <view class="task-assignee-wrap">
-            <view class="assignee-avatar" style="background:{{item.avatarColor || '#98a2b3'}}">
-              <image wx:if="{{item.avatarUrl}}" class="assignee-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-gi="{{gi}}" data-idx="{{ii}}" data-key="{{item.avatarKey}}" binderror="onAssigneeAvatarError"></image>
-              <text wx:else>{{item.avatarInitial}}</text>
+      <view wx:if="{{group.foldable && group.collapsed}}" class="group-fold-hint" bindtap="toggleGroup" data-key="{{group.key}}">
+        <text class="group-fold-text">{{group.foldHint}}</text>
+      </view>
+      <block wx:if="{{!group.foldable || !group.collapsed}}">
+        <view wx:for="{{group.items}}" wx:key="id" wx:for-item="item" wx:for-index="ii" class="task-card" bindtap="goDetail" data-id="{{item.id}}">
+          <view class="task-top">
+            <text class="tag {{item.stateClass}}">{{item.stateLabel}}</text>
+            <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
+            <view class="task-assignee-wrap">
+              <view class="assignee-avatar" style="background:{{item.avatarColor || '#98a2b3'}}">
+                <image wx:if="{{item.avatarUrl}}" class="assignee-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-gi="{{gi}}" data-idx="{{ii}}" data-key="{{item.avatarKey}}" binderror="onAssigneeAvatarError"></image>
+                <text wx:else>{{item.avatarInitial}}</text>
+              </view>
+              <text class="task-assignee">{{item.assignee}}</text>
             </view>
-            <text class="task-assignee">{{item.assignee}}</text>
+          </view>
+          <text class="task-title">{{item.title}}</text>
+          <view class="task-meta">
+            <text wx:if="{{item.relLabel}}" class="task-rel {{item.overdue ? 'task-rel-overdue' : ''}}">{{item.relLabel}}</text>
+            <text wx:if="{{item.dueText}}" class="task-due {{item.overdue ? 'task-overdue' : ''}}">{{item.dueText}}</text>
+            <text wx:if="{{item.location}}" class="task-loc">{{item.location}}</text>
+            <text wx:if="{{item.repeat}}" class="task-repeat">{{item.repeat}}</text>
           </view>
         </view>
-        <text class="task-title">{{item.title}}</text>
-        <view class="task-meta">
-          <text wx:if="{{item.relLabel}}" class="task-rel {{item.overdue ? 'task-rel-overdue' : ''}}">{{item.relLabel}}</text>
-          <text wx:if="{{item.dueText}}" class="task-due {{item.overdue ? 'task-overdue' : ''}}">{{item.dueText}}</text>
-          <text wx:if="{{item.location}}" class="task-loc">{{item.location}}</text>
-          <text wx:if="{{item.repeat}}" class="task-repeat">{{item.repeat}}</text>
-        </view>
-      </view>
+      </block>
     </block>
   </view>
 </view>

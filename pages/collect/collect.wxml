@@ -122,7 +122,7 @@
 <!-- 相似事务分流弹层 -->
 <view wx:if="{{dupExisting}}" class="dup-mask" bindtap="closeDup">
   <view class="dup-card" catchtap="noop">
-    <view class="dup-hd">你是不是想找这条？</view>
+    <view class="dup-hd">已有一条同标题、同日的相似事务</view>
     <view class="dup-item">
       <view class="dup-name">{{dupExisting.title}}</view>
       <view class="dup-meta">{{dupExisting.dueText}} · {{dupExisting.location || '未设地点'}}</view>

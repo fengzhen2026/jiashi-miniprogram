@@ -405,3 +405,40 @@
   padding: 1rpx 10rpx;
   border-radius: 999rpx;
 }
+
+/* 聚合角标：同标题同日同负责人同可见范围的多条记录，点击展开逐条处理 */
+.dup-badge {
+  font-size: 20rpx;
+  color: #3157d5;
+  background: #eaf0ff;
+  border: 1rpx solid #c7d6ff;
+  border-radius: 999rpx;
+  padding: 2rpx 12rpx;
+  margin-left: 12rpx;
+}
+.dup-mask {
+  position: fixed;
+  left: 0; top: 0; right: 0; bottom: 0;
+  background: rgba(16, 24, 40, 0.45);
+  display: flex;
+  align-items: flex-end;
+  z-index: 60;
+}
+.dup-sheet {
+  width: 100%;
+  background: #ffffff;
+  border-radius: 28rpx 28rpx 0 0;
+  padding: 36rpx 32rpx 48rpx;
+  box-sizing: border-box;
+}
+.dup-title { display: block; font-size: 30rpx; font-weight: 600; color: #1f2937; margin-bottom: 20rpx; }
+.dup-item {
+  padding: 22rpx 24rpx;
+  margin-bottom: 16rpx;
+  background: #f7f8fb;
+  border: 1rpx solid #e4e7ec;
+  border-radius: 16rpx;
+}
+.dup-item-title { display: block; font-size: 28rpx; color: #1f2937; font-weight: 500; }
+.dup-item-sub { display: block; font-size: 22rpx; color: #667085; margin-top: 6rpx; }
+.dup-cancel { text-align: center; font-size: 28rpx; color: #667085; padding: 18rpx 0 6rpx; }

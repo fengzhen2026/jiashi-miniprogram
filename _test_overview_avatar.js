@@ -106,7 +106,9 @@ function runScope(scope, title) {
 (async function () {
   await runScope('unclosed');
   ok(pageDef.data.count === 3, 'TS-01 unclosed = viewType 非 done（含 declined）');
-  ok(pageDef.data.groups[0].items.some(function (i) { return i.stateLabel === '已婉拒'; }), 'TS-02 declined 显式标注「已婉拒」');
+  ok(pageDef.data.groups.some(function (g) {
+    return g.key === 'declined' && g.items.some(function (i) { return i.stateLabel === '已婉拒'; });
+  }), 'TS-02 declined 归入「已婉拒」独立折叠组并显式标注');
 
   await runScope('done');
   ok(pageDef.data.count === 1, 'TS-03 done 仅含已完成');

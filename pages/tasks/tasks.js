@@ -2,6 +2,7 @@ const store = require('../../utils/store');
 const due = require('../../utils/due');
 const taskAvatar = require('../../utils/task-avatar');
 const remind = require('../../utils/remind');
+const overdueUtil = require('../../utils/overdue');
 const taskStore = store.createTaskStore();
 
 // 与跟进页一致的状态标签；declined 在此显式呈现，避免首页「进行中」里出现无标签的婉拒任务。
@@ -21,6 +22,9 @@ Page({
     viewState: 'loading', groups: [], count: 0,
     // 到期提醒横幅（P0 端内）：仅在「进行中」页展示到点未触达的提醒级别。
     remindBanner: null,
+    // 折叠态：更早未处理（逾期 >7 天）与已婉拒默认收起，避免旧账铺满主列表。
+    expandedOlder: false,
+    expandedDeclined: false,
   },
 
   onLoad(options) {
@@ -85,34 +89,61 @@ Page({
         preview: dueReminds.slice(0, 2).map(function (r) { return r.title + ' · ' + r.label; }).join('；') +
           (dueReminds.length > 2 ? ' 等' : ''),
       } : null;
-      const groups = store.groupByDue(filtered).map(function (g) {
+      const mapItem = function (t, bucketKey) {
+        const ev = remindMap[t.id] || { dueLevels: [] };
+        const dueText = store.dueTextOf(t);
+        const disp = due.toDueDisplay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText));
+        // 组头已是「今天」，桶内不再重复「今天」，但保留周几（如「周六」）。
+        const relLabel = (bucketKey === 'today' && disp.rel === '今天') ? disp.week : disp.combo;
+        const av = taskAvatar.of(members, t, self._failedAvatars);
         return {
-          key: g.key, label: g.label,
-          items: g.items.map(function (t) {
-            const ev = remindMap[t.id] || { dueLevels: [] };
-            const dueText = store.dueTextOf(t);
-            const disp = due.toDueDisplay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText));
-            // 组头已是「今天」，桶内不再重复「今天」，但保留周几（如「周六」）。
-            const relLabel = (g.key === 'today' && disp.rel === '今天') ? disp.week : disp.combo;
-            const av = taskAvatar.of(members, t, self._failedAvatars);
-            return {
-              id: t.id, title: t.title, demo: !!t.demo,
-              stateLabel: STATE_LABEL[t.state] || t.state,
-              stateClass: STATE_CLASS[t.state] || 'tag-gray',
-              assignee: t.assignee || '未指定',
-              avatarUrl: av ? av.avatarUrl : '',
-              avatarColor: av ? av.color : '',
-              avatarInitial: av ? av.initial : '',
-              avatarKey: av ? av.key : '',
-              dueText: dueText, location: t.location || '', repeat: t.repeat || '',
-              relLabel: relLabel,
-              overdue: !!(t.dueAt && t.dueAt < nowTs && t.state !== 'done'),
-              // 本条到点未触达的提醒级别（如「前30分钟」「提前1天」），无则空串。
-              remindLabel: ev.dueLevels.length ? ev.dueLevels[0].label : '',
-            };
-          }),
+          id: t.id, title: t.title, demo: !!t.demo,
+          stateLabel: STATE_LABEL[t.state] || t.state,
+          stateClass: STATE_CLASS[t.state] || 'tag-gray',
+          assignee: t.assignee || '未指定',
+          avatarUrl: av ? av.avatarUrl : '',
+          avatarColor: av ? av.color : '',
+          avatarInitial: av ? av.initial : '',
+          avatarKey: av ? av.key : '',
+          dueText: dueText, location: t.location || '', repeat: t.repeat || '',
+          relLabel: relLabel,
+          overdue: overdueUtil.isOverdue(t, nowTs),
+          // 本条到点未触达的提醒级别（如「前30分钟」「提前1天」），无则空串。
+          remindLabel: ev.dueLevels.length ? ev.dueLevels[0].label : '',
         };
+      };
+      // 已婉拒（终态）不参与逾期分桶：单独成组并默认折叠，避免永久占住「已过期」。
+      const declinedList = scope === 'done'
+        ? []
+        : filtered.filter(function (t) { return t.state === 'declined'; });
+      const live = scope === 'done'
+        ? filtered
+        : filtered.filter(function (t) { return t.state !== 'declined'; });
+      const groups = [];
+      store.groupByDue(live).forEach(function (g) {
+        if (g.key === 'overdue') {
+          const split = overdueUtil.splitOverdue(g.items, nowTs);
+          if (split.recent.length) {
+            groups.push({ key: 'overdue', label: '已过期', foldable: false, collapsed: false, foldHint: '', items: split.recent.map(function (t) { return mapItem(t, 'overdue'); }) });
+          }
+          if (split.older.length) {
+            groups.push({
+              key: 'overdue_older', label: '更早未处理', foldable: true, collapsed: !self.data.expandedOlder,
+              foldHint: '还有 ' + split.older.length + ' 项更早未处理，点开收口或改期',
+              items: split.older.map(function (t) { return mapItem(t, 'overdue'); }),
+            });
+          }
+          return;
+        }
+        groups.push({ key: g.key, label: g.label, foldable: false, collapsed: false, foldHint: '', items: g.items.map(function (t) { return mapItem(t, g.key); }) });
       });
+      if (declinedList.length) {
+        groups.push({
+          key: 'declined', label: '已婉拒', foldable: true, collapsed: !self.data.expandedDeclined,
+          foldHint: '已婉拒 ' + declinedList.length + ' 项，不计入逾期（点开查看）',
+          items: declinedList.map(function (t) { return mapItem(t, 'none'); }),
+        });
+      }
       self.setData({
         viewState: 'ready', groups: groups, count: filtered.length,
         remindBanner: remindBanner,
@@ -126,6 +157,19 @@ Page({
     if (ds.gi !== undefined && ds.idx !== undefined) {
       this.setData({ ['groups[' + ds.gi + '].items[' + ds.idx + '].avatarUrl']: '' });
     }
+  },
+
+  // 折叠组（更早未处理 / 已婉拒）：仅切渲染态，不重拉数据。
+  toggleGroup(e) {
+    const key = e.currentTarget.dataset.key;
+    if (key !== 'overdue_older' && key !== 'declined') return;
+    const flag = key === 'overdue_older' ? !this.data.expandedOlder : !this.data.expandedDeclined;
+    this.setData(key === 'overdue_older' ? { expandedOlder: flag } : { expandedDeclined: flag });
+    const groups = (this.data.groups || []).map(function (g) {
+      if (g.key !== key) return g;
+      return Object.assign({}, g, { collapsed: !g.collapsed });
+    });
+    this.setData({ groups: groups });
   },
 
   goDetail(e) {

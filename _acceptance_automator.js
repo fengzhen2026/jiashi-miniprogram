@@ -115,7 +115,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok(c.length > 0, '首页有最近事务');
     ok(c.some(t => /今天|明天|后天|天后|逾期|超时|昨天|前天|天前/.test(t.rel || '')), '至少一项带相对日期前缀');
     const over = c.filter(t => t.overdue);
-    ok(over.length === 0 || over.every(t => /逾期|超时/.test(t.rel || '')), '红色项均带逾期/超时前缀',
+    ok(over.length === 0 || over.every(t => /逾期|超时|长期未处理/.test(t.rel || '')), '红色项均带逾期/超时前缀',
       over.map(t => t.rel + ':' + t.title).slice(0, 3).join(', '));
     await mp.screenshot({ path: path.join(OUT, 'a3-list-prefix.png') });
 

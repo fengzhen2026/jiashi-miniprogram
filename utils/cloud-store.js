@@ -283,7 +283,7 @@ function applyTripPatch(row, patch) {
 }
 
 // ---------- 相似匹配（从当前家庭的事务里查） ----------
-function findSimilar(title, dueAt) {
+function findSimilar(title, dueAt, visibility) {
   const target = normalizeTitle(title);
   if (!target) return Promise.resolve([]);
   const ctx = getFamilyContext();
@@ -297,6 +297,8 @@ function findSimilar(title, dueAt) {
     .then(function (r) {
       if (r.error || !r.data) return [];
       return r.data.filter(function (row) {
+        // 只与同可见范围的事务比对：避免把他人私密条目当作重复提示暴露出来。
+        if (visibility && row.visibility && row.visibility !== visibility) return false;
         const t2 = normalizeTitle(row.title);
         const same = t2 === target;
         const contained = target.length >= 2 && t2.length >= 2 &&
@@ -388,7 +390,7 @@ function learnFromPayload(payload) {
 
 // ---------- 事务 store ----------
 function createTaskStore() {
-  return {
+  return require('./chat-sync').wrapStore({
     list() {
       return requireIdentity().then(function (ctx) {
         if (ctx.error) return { data: null, error: ctx.error };
@@ -413,7 +415,7 @@ function createTaskStore() {
         const title = normalizeTitle(payload.title);
         const check = function () {
           if (payload.force) return Promise.resolve(null);
-          return findSimilar(title, payload.dueAt || 0).then(function (matches) {
+          return findSimilar(title, payload.dueAt || 0, payload.visibility || '').then(function (matches) {
             return matches.length ? { conflict: true, existing: matches[0] } : null;
           });
         };
@@ -631,7 +633,7 @@ function createTaskStore() {
           }));
       });
     },
-  };
+  }, 'task');
 }
 
 // 修改我在本家庭的称呼。RLS 的 members_update 策略限定 owner_id = auth.uid()，

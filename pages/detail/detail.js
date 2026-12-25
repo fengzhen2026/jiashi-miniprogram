@@ -4,6 +4,7 @@ const due = require('../../utils/due');
 const weather = require('../../utils/weather');
 const push = require('../../utils/push');
 const remind = require('../../utils/remind');
+const overdueUtil = require('../../utils/overdue');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -102,6 +103,8 @@ Page({
     // 页面栈仅一层时（扫码/分享直达），系统导航栏没有返回箭头，
     // 必须先渲染一个显式出口，否则用户无法离开详情页。
     needHomeEntry: false,
+    // 删除/「不再需要」权限：仅创建者、负责人或无人负责时开放；演示模式不限制。
+    canRemove: false,
   },
 
   onLoad(options) {
@@ -110,6 +113,10 @@ Page({
     let id = (options && options.id) || '';
     // 与 collect.js 的 encodeURIComponent 配对；非法编码保持原值，不阻断加载。
     try { id = decodeURIComponent(id); } catch (e) {}
+    // P2 会话内「完成 / 改期」文字链动作参数，由小程序在登录态下执行。
+    this._p2Action = (options && options.action) || '';
+    this._p2Due = Number((options && options.due) || 0) || 0;
+    this._p2ActionApplied = false;
     this.setData({
       taskId: id,
       liveMode: live,
@@ -236,10 +243,26 @@ Page({
       // setData 后 this.data.task 已更新，据此重算展示串（单一出口，与 onShow 共用）。
       self._applyDueDisplay();
       self._loadTripWeather(taskView);
+      self._applyP2Action();
     }).catch(function (err) {
       if (err && typeof store.guardError === 'function' && store.guardError(err)) return;
       self.setData({ taskLoading: false, taskError: '加载失败，请重试' });
     });
+  },
+
+  // P2 会话内完成/改期闭环：详情页加载成功后执行一次，走小程序登录态保证 RLS 合规。
+  _applyP2Action() {
+    const action = this._p2Action;
+    if (!action || this._p2ActionApplied) return;
+    if (action !== 'complete' && action !== 'reschedule') return;
+    this._p2ActionApplied = true;
+    if (action === 'complete') {
+      this._completeWithRepeat('已完成（微信对话确认）');
+    } else if (this._p2Due) {
+      this._setDue(this._p2Due, true);
+    } else {
+      wx.showToast({ title: '请在详情页选择新时间', icon: 'none' });
+    }
   },
 
   // 按当前选中身份重算视图分组与日志展示：loadTask 加载后、refreshMembers 成员到位后共用。
@@ -280,8 +303,9 @@ Page({
       stateLabel: STATE_LABEL[found.state] || found.state,
       doneText: doneText,
       visibilityLabel: VIS_LABEL[found.visibility] || '核心家人',
-      // 与列表红字口径一致：以当前时刻为准，当天已过时刻也算「已过」
-      isOverdue: !!(found.dueAt && found.dueAt < Date.now() && found.state !== 'done'),
+      // 与列表红字口径一致：统一逾期判定，已完成/已婉拒/已软删均不算逾期
+      isOverdue: overdueUtil.isOverdue(found, Date.now()),
+      canRemove: canRemoveTask(found, self.data.meId, store.isDemoMode()),
       logViews: logViews,
       dueDate: due.toDateStr(found.dueAt),
       dueDateLabel: due.toDateLabel(found.dueAt),
@@ -451,11 +475,20 @@ Page({
         return taskStore.addLog(self.data.taskId, logText, 'due', actorId);
       })
       .then(function () {
-        // P1：改期后重算提醒计划（不重复弹授权窗；openid 有缓存则用，无则跳过）。
+        // P0：改期后重建提醒计划。syncPlan 幂等键为 taskId#levelIndex，已 sent 的级别会 skip，
+        // 不先取消旧计划则改期后的新 pushAt 不生效；先等取消完成再 upsert（cancelled 会更新回 pending）。
         var latest = Object.assign({}, self.data.task, { dueAt: ts });
         if (ts) {
-          push.getOpenid().then(function (oid) {
-            if (!oid) return null;
+          Promise.resolve(push.cancelTask(self.data.taskId)).then(function () {
+            return push.getOpenid();
+          }).then(function (oid) {
+            if (!oid) {
+              // 无 openid 缓存时无法建计划：非阻断提示，不静默丢提醒。
+              setTimeout(function () {
+                wx.showToast({ title: '时间已更新，提醒待登录后恢复', icon: 'none' });
+              }, 400);
+              return null;
+            }
             return push.syncPlans(require('../../utils/subscribe').buildPlans(latest, remind, {
               now: Date.now(), openid: oid
             }));
@@ -486,10 +519,11 @@ Page({
   accept() {
     if (this._busy) return;
     const task = this.data.task;
-    // 幂等前置校验：只有 pending 才能接下；重复点击直接丢弃，避免轨迹重复写入。
-    if (!task || task.state !== 'pending') return;
+    // 幂等前置校验：只有 pending（待接下）或 declined（已婉拒恢复）能接下；重复点击直接丢弃。
+    if (!task || (task.state !== 'pending' && task.state !== 'declined')) return;
     const self = this;
     const who = this.actingAs();
+    const fromDeclined = task.state === 'declined';
     this._busy = true;
     // P1：接下任务时请求订阅授权（tap 同步栈），同意后同步该任务的提醒计划。
     push.requestAuth().then(function (agreed) {
@@ -499,9 +533,12 @@ Page({
     // 乐观更新：立即隐藏「接下」按钮，消除「已写完但视图未刷新」的二次点击窗口。
     this.setData({ 'task.state': 'active' });
     // 负责人绑定到当前视角成员 uid；若为代操作，轨迹署名自动带「（代 X）」。
+    const patch = { state: 'active', assignee: who.name, assigneeId: who.id };
+    // 婉拒恢复：演示模式按存库 viewType 分组，补回 todo 才回到进行中（follow_up 人工标记保留）。
+    if (fromDeclined && task.viewType !== 'follow_up') patch.viewType = 'todo';
     this.updateWithLog(
-      { state: 'active', assignee: who.name, assigneeId: who.id },
-      this.signerName() + ' 接下了这件事',
+      patch,
+      this.signerName() + (fromDeclined ? ' 重新接下' : ' 接下了这件事'),
       'accept'
     ).then(function () {
       self._busy = false;
@@ -701,10 +738,31 @@ Page({
     this.setData({ ['logViews[' + idx + '].avatarUrl']: '' });
   },
 
+  // 删除权限：仅创建者、负责人或尚无人负责（待接下）可删除；其余成员改为「婉拒」留痕，避免单方清掉对方欠账。
   removeTask() {
     const self = this;
+    const task = this.data.task;
+    // 即时计算而非读缓存：页面可能从列表/通知直达，或测试直接注入 task 未走 loadTask。
+    if (task && !canRemoveTask(task, this.data.meId, store.isDemoMode())) {
+      wx.showModal({
+        title: '由负责人或创建者处理',
+        content: '这条事务不是由你负责。你可以「婉拒」并留痕，是否删除由负责人或创建者决定。',
+        confirmText: '婉拒并留痕', cancelText: '先不动',
+        confirmColor: '#3157d5',
+        success(res) {
+          if (res.confirm) {
+            self.updateWithLog({ state: 'declined' }, self.signerName() + ' 婉拒了', 'decline');
+          }
+        },
+      });
+      return;
+    }
+    const isRepeat = !!(task && task.repeat);
     wx.showModal({
-      title: '删除事务', content: '删除后可在「我的 → 回收站」找回，30 天内可恢复。确认删除？',
+      title: isRepeat ? '删除周期事务' : '删除事务',
+      content: isRepeat
+        ? '这是周期事务（' + task.repeat + '）。删除后不再自动排下一次，可在「我的 → 回收站」30 天内找回。确认删除？'
+        : '删除后可在「我的 → 回收站」找回，30 天内可恢复。确认删除？',
       confirmColor: '#b42318',
       success(res) {
         if (!res.confirm) return;
@@ -757,6 +815,18 @@ function canGoBack() {
   } catch (e) {
     return true;
   }
+}
+
+// 删除权限：创建者、负责人、或尚无人负责（待接下）可删除；演示模式与缺登录上下文时不限制。
+function canRemoveTask(task, meId, demo) {
+  if (!task) return false;
+  if (demo) return true;
+  if (!meId) return true;
+  if (task.isCreator) return true;
+  if (task.ownerId && task.ownerId === meId) return true;
+  if (task.assigneeId && task.assigneeId === meId) return true;
+  if (!task.assigneeId) return true;
+  return false;
 }
 
 // 按「当前选中身份」重算视图分组：与云端 viewerViewType 同规则，

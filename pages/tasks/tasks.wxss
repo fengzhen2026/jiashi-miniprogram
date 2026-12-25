@@ -22,3 +22,15 @@
   font-size: 22rpx; color: #b26a00;
   background: #fff3dc; border-radius: 8rpx; padding: 2rpx 10rpx;
 }
+
+/* 折叠组（更早未处理 / 已婉拒）：默认收起，点组头或提示展开 */
+.group-head-fold { display: flex; align-items: center; }
+.group-fold-arrow { margin-left: auto; font-size: 22rpx; color: #3157d5; }
+.group-fold-hint {
+  padding: 20rpx 24rpx;
+  margin-bottom: 16rpx;
+  background: #f7f8fb;
+  border: 1rpx dashed #cdd5e0;
+  border-radius: 16rpx;
+}
+.group-fold-text { font-size: 24rpx; color: #667085; }

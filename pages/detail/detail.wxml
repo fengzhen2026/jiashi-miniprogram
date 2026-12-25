@@ -111,6 +111,16 @@
       <button class="act act-accept reopen-btn" bindtap="reopen">重新打开</button>
     </view>
 
+    <!-- 已婉拒：终态不计逾期，但仍可恢复或收口，避免误婉拒后一直挂着 -->
+    <view class="card" wx:if="{{task.state === 'declined'}}">
+      <text class="card-title">已婉拒</text>
+      <text class="card-sub">这件事已婉拒，不再计入逾期。需要时你可以重新接下{{canRemove ? '；确认不需要可删除事务。' : '；是否删除由负责人或创建者决定。'}}</text>
+      <view class="action-grid">
+        <button class="act act-accept" bindtap="accept">重新接下</button>
+        <button wx:if="{{canRemove}}" class="act act-decline" bindtap="removeTask">不再需要</button>
+      </view>
+    </view>
+
     <!-- 原话 -->
     <view class="card raw-card">
       <text class="card-title">原始记录</text>

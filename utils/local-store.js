@@ -349,7 +349,7 @@ function applyMigration(selected) {
 
 // 相似事务匹配：标题全等或一方包含另一方（短的一边≥2字），排除已完成，
 // 且若两边都有时间则限制在 ±2 天窗口内。返回精简摘要供页面层提示与展示。
-function findSimilar(title, dueAt) {
+function findSimilar(title, dueAt, visibility) {
   const target = normalizeTitle(title);
   if (!target) return [];
   if (isDemoMode()) seedDemo();
@@ -358,6 +358,8 @@ function findSimilar(title, dueAt) {
   const matches = items.filter(function (t) {
     if (t.deletedAt) return false;
     if (t.state === 'done') return false;
+    // 只与同可见范围的事务比对：避免把私密条目当作重复提示暴露给共享录入。
+    if (visibility && t.visibility && t.visibility !== visibility) return false;
     const t2 = normalizeTitle(t.title);
     if (!t2) return false;
     const same = t2 === target;
@@ -416,7 +418,7 @@ function createTaskStore() {
         // 默认拦截「相似」的未完成事务；payload.force=true 表示用户已确认仍要创建。
         // 返回 conflict 而不是 error：这不是保存失败，而是需要页面层先征求用户确认。
         if (!payload.force) {
-          const matches = findSimilar(title, payload.dueAt);
+          const matches = findSimilar(title, payload.dueAt, payload.visibility || '');
           if (matches.length) {
             return {
               data: { conflict: true, existing: matches[0], matches: matches },

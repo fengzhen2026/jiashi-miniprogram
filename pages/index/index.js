@@ -11,6 +11,7 @@ const recommend = require('../../utils/recommend');
 const HINT_KEY_PREFIX = 'jiashi_hint_cursor_';
 const homeStore = require('../../utils/home-store');
 const remind = require('../../utils/remind');
+const overdueUtil = require('../../utils/overdue');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -50,6 +51,9 @@ Page({
     weatherText: '',
     viewState: 'loading',
     recent: [],
+    hasAnyTask: false,
+    olderOverdueCount: 0,
+    dupPicker: null,
     todoCount: 0, waitCount: 0, followCount: 0, doneCount: 0,
     unclosedCount: 0, unclosedTaskCount: 0, memberCount: 0,
     demoMode: false,
@@ -224,12 +228,17 @@ Page({
       self._members = members;
       let todo = 0, wait = 0, follow = 0, done = 0, unclosed = 0;
       const nowTs = Date.now();
-      const recent = store.sortByDue(tasks).slice(0, 5).map(function (t) {
+      // 逾期收口：近 7 天欠账 + 今天及以后进入首页；更早旧账折叠到清单页，不占主屏。
+      const olderOverdueCount = overdueUtil.splitOverdue(tasks, nowTs).olderCount;
+      const recentGroups = overdueUtil.aggregateRecent(tasks, nowTs, 5);
+      const recent = recentGroups.map(function (g) {
+        const t = g.task;
         const meta = VIEW_META[t.viewType] || VIEW_META.todo;
         const dueText = store.dueTextOf(t);
         const av = taskAvatar.of(members, t, self._failedAvatars);
         return {
-          id: t.id, title: t.title, assignee: t.assignee || '未指定',
+          id: t.id, ids: g.ids, dupCount: g.dupCount,
+          title: t.title, assignee: t.assignee || '未指定',
           demo: !!t.demo,
           avatarUrl: av ? av.avatarUrl : '',
           avatarColor: av ? av.color : '',
@@ -238,9 +247,8 @@ Page({
           viewLabel: meta.label, viewClass: meta.cls,
           dueText: dueText, location: t.location || '',
           // 相对词 + 周几组合（如「明天 · 周三」），与右侧绝对日期 dueText 配合展示。
-          // 周几按 [-7,+14] 窗口衰减；首页平铺无分组去重，直接用 combo。
           relLabel: due.toDueDisplay(t.dueAt, nowTs, t.state, due.probeHasClock(dueText)).combo,
-          overdue: !!(t.dueAt && t.dueAt < nowTs && t.state !== 'done'),
+          overdue: g.overdue,
         };
       });
       tasks.forEach(function (t) {
@@ -253,12 +261,16 @@ Page({
       // 到期提示条（P0 端内，按 dueAt 口径）：逾期未办 / 今日待办计数。
       // 独立于四卡统计字段，避免改动 goScoped/_test_scope_counts 的既有契约。
       const dueSum = remind.countDueSummary(tasks, nowTs);
+      // 口径分层：与首页列表、清单折叠同源（近 7 天展开，更早收起），避免横幅与列表数字对不上。
+      const dueSplit = overdueUtil.splitOverdue(tasks, nowTs);
       let dueBanner = null;
       if (dueSum.overdue > 0 || dueSum.today > 0) {
         const parts = [];
-        if (dueSum.overdue > 0) parts.push('逾期 ' + dueSum.overdue + ' 项');
+        if (dueSum.overdue > 0) {
+          parts.push('逾期 ' + dueSum.overdue + ' 项' + (dueSplit.olderCount > 0 ? '（近 7 天 ' + dueSplit.recent.length + ' · 更早 ' + dueSplit.olderCount + '）' : ''));
+        }
         if (dueSum.today > 0) parts.push('今日 ' + dueSum.today + ' 项');
-        dueBanner = { overdue: dueSum.overdue, today: dueSum.today, text: parts.join(' · ') };
+        dueBanner = { overdue: dueSum.overdue, today: dueSum.today, recent: dueSplit.recent.length, older: dueSplit.olderCount, text: parts.join(' · ') };
       }
       const meName = me ? me.name : '';
       const isDemo = !!store.isDemoMode();
@@ -298,6 +310,8 @@ Page({
         meName: meName || '我',
         heroTitle: meName ? greeting + '，' + meName : greeting,
         recent: recent,
+        hasAnyTask: tasks.length > 0,
+        olderOverdueCount: olderOverdueCount,
         starters: starters,
         collectHint: collectHint,
         todoCount: todo, waitCount: wait, followCount: follow, doneCount: done,
@@ -575,6 +589,32 @@ Page({
   goDetail(e) {
     const id = e.currentTarget.dataset.id;
     wx.navigateTo({ url: '/pages/detail/detail?id=' + id });
+  },
+
+  // 聚合卡片（同标题同日同负责人同可见范围）：点 ×N 展开逐条选择，避免两条记录被真的合并。
+  openDupPicker(e) {
+    const idx = Number(e.currentTarget.dataset.idx) || 0;
+    const entry = (this.data.recent || [])[idx];
+    const ids = (entry && entry.ids) || [];
+    const all = this._allTasks || [];
+    const items = ids.map(function (id) {
+      const t = all.filter(function (x) { return x.id === id; })[0];
+      if (!t) return null;
+      return {
+        id: t.id, title: t.title,
+        assignee: t.assignee || '未指定',
+        visibilityLabel: t.visibility === 'only_me' ? '仅自己可见' : '家人可见',
+        dueText: store.dueTextOf(t) || '',
+      };
+    }).filter(Boolean);
+    if (!items.length) return;
+    this.setData({ dupPicker: { items: items } });
+  },
+  closeDupPicker() { this.setData({ dupPicker: null }); },
+  pickDupItem(e) {
+    const id = e.currentTarget.dataset.id;
+    this.setData({ dupPicker: null });
+    if (id) wx.navigateTo({ url: '/pages/detail/detail?id=' + id });
   },
 
   // 概览卡 → 事务清单。计数为 0 时置灰并给提示，避免进入空白列表像没反应。

@@ -95,7 +95,8 @@ function toRelativeDay(dueAt, now, state, hasClock) {
   if (diff === 0) return '今天';
   if (diff < 0) {
     const n = -diff;
-    if (n > 30) return '';
+    // 超过 30 天不再逐日累加「逾期N天」（数字失真），统一说「长期未处理」，与绝对日期配合展示。
+    if (n > 30) return '长期未处理';
     return '逾期' + n + '天';
   }
   if (diff === 1) return '明天';

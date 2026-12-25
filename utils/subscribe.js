@@ -139,11 +139,16 @@ function criticalLevels(task, remindModule, opts) {
     };
   });
 
+  // B1 源头通道路由：分配给 P2 的低频级别不生成 P1 计划，物理隔离防双发。
+  // 默认关闭，待服务号认证 + 模板实测通过后由 P2_CHANNEL_ENABLED 打开。
+  var router = o.channelRouter || (o.enableP2Routing ? routeChannel : null);
+
   // 只保留 push 通道 且 未触达 的级别
   var pushable = list.filter(function (r) {
     var ch = r.rule.channel || '';
     var status = r.rule.status || 'pending';
     var cancelled = remindObj.status === 'cancelled';
+    if (router && router(task, r, remindModule) === 'P2') return false;
     return ch.indexOf('push') !== -1 && status === 'pending' && !cancelled;
   });
   // 按触发时间升序（最近优先）
@@ -165,7 +170,7 @@ function buildPlans(task, remindModule, opts) {
   var levels = criticalLevels(task, remindModule, o);
   if (!levels.length) return [];
   var self = o;
-  return levels.map(function (lv) {
+  var plans = levels.map(function (lv) {
     var pushAt = lv.pushAt;
     // 免打扰迁移：P0 已实现 migratePushTime，云函数与前端均可复用
     if (typeof o.migrate === 'function') {
@@ -184,6 +189,27 @@ function buildPlans(task, remindModule, opts) {
       failCount: 0
     };
   });
+  // 逾期阶梯：逾期第 1/3/7 天各提醒一次，之后停止重复（索引 901-903 与常规规则不冲突）。
+  // 仅排尚未到点的级别（不补发历史），且终态（已完成/已婉拒）不再排期。
+  var overdueUtil = require('./overdue');
+  var terminal = task && (task.state === 'done' || task.state === 'declined');
+  if (terminal) return plans;
+  var ladder = overdueUtil.overduePlanTimes(task && task.dueAt, o.now || Date.now());
+  var overduePlans = ladder.map(function (it) {
+    return {
+      taskId: String(task.id || ''),
+      levelIndex: it.index,
+      openid: o.openid || '',
+      thing: pushThingText(task.title || ''),
+      dueAt: task.dueAt || 0,
+      pushAt: it.time,
+      status: 'pending',
+      createdAt: o.now || Date.now(),
+      sentAt: 0,
+      failCount: 0
+    };
+  });
+  return plans.concat(overduePlans);
 }
 
 /**
@@ -191,6 +217,51 @@ function buildPlans(task, remindModule, opts) {
  */
 function planKey(plan) {
   return String(plan.taskId) + '#' + plan.levelIndex;
+}
+
+/**
+ * P1 / P2 源头通道路由（B1 修正）。
+ * P2 仅承接低频行动型节点（证件/保单到期前 30 天），其余全部归 P1。
+ * 路由发生在计划生成阶段，P2 级别根本不写 remind_plans，避免跨库互斥失效。
+ */
+var P2_CHANNEL_ENABLED = false; // 服务号认证与模板实测通过后置 true（可运行时设置）
+var P2_SCENES = ['证件', '保单'];
+
+function p2Enabled() {
+  return !!(module.exports && module.exports.P2_CHANNEL_ENABLED);
+}
+
+function ruleOffsetMinutes(task, level, remindModule) {
+  if (level && level.rule && level.rule.offsetMinutes !== undefined) {
+    return Math.abs(Number(level.rule.offsetMinutes || 0));
+  }
+  var remindObj = task && task.remind;
+  if (!remindObj || !Array.isArray(remindObj.rules)) return 0;
+  var rm = remindModule || {};
+  var idx = level && typeof level.levelIndex === 'number' ? level.levelIndex : 0;
+  var resolved = typeof rm.resolveRules === 'function'
+    ? rm.resolveRules(remindObj, task.dueAt || 0)
+    : remindObj.rules;
+  var item = resolved[idx] || remindObj.rules[idx] || {};
+  return Math.abs(Number((item.rule || item).offsetMinutes || 0));
+}
+
+function routeChannel(task, level, remindModule) {
+  var label = sceneLabel((task && task.title) || '');
+  // 提前量 ≥ 7 天（≥10080 分钟）视为低频关键节点
+  var early = ruleOffsetMinutes(task, level, remindModule) >= 10080;
+  if (p2Enabled() && early && P2_SCENES.indexOf(label) !== -1) return 'P2';
+  return 'P1';
+}
+
+function routeChannels(task, remindModule, opts) {
+  var o = opts || {};
+  var levels = criticalLevels(task, remindModule, o);
+  var groups = { P1: [], P2: [] };
+  levels.forEach(function (lv) {
+    groups[routeChannel(task, lv, remindModule)].push(lv);
+  });
+  return groups;
 }
 
 module.exports = {
@@ -201,5 +272,9 @@ module.exports = {
   pushThingText: pushThingText,
   criticalLevels: criticalLevels,
   buildPlans: buildPlans,
-  planKey: planKey
+  planKey: planKey,
+  P2_CHANNEL_ENABLED: P2_CHANNEL_ENABLED,
+  P2_SCENES: P2_SCENES,
+  routeChannel: routeChannel,
+  routeChannels: routeChannels
 };

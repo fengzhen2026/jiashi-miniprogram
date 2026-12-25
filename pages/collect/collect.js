@@ -5,6 +5,7 @@ const llmEngine = require('../../utils/llm-engine');
 const recommend = require('../../utils/recommend');
 const push = require('../../utils/push');
 const remind = require('../../utils/remind');
+const p2Client = require('../../utils/p2-client');
 const lunar = require('../../utils/lunar');
 const taskStore = store.createTaskStore();
 
@@ -62,12 +63,21 @@ Page({
   onLoad(options) {
     const self = this;
     // 首页空态话术只带入输入框，不写任何数据。
-    const prefill = options && options.text ? decodeURIComponent(options.text) : '';
+    let prefill = '';
+    if (options && options.text) {
+      try { prefill = decodeURIComponent(options.text); } catch (e) { prefill = options.text; }
+    }
+    let draftId = '';
+    if (options && options.draft) {
+      try { draftId = decodeURIComponent(options.draft); } catch (e) { draftId = options.draft; }
+    }
     this._inputVersion = 1;
+    this._p2DraftId = draftId;
+    this._p2UnionId = '';
     this.setData({
       demoMode: store.isDemoMode(),
       rawText: prefill,
-      autoFocus: !!prefill,
+      autoFocus: !!prefill || !!draftId,
     });
     // 聚合成员 + 历史两个异步源，一次写入；期间保留中性兜底，不闪空白。
     // 版本捕获：若用户此刻清空/输入/卸载，旧结果不得覆盖。
@@ -126,7 +136,34 @@ Page({
         examples: examples,
         collectHint: collectHint,
       });
+      // P2 档位 B：成员上下文到位后再拉草稿，避免负责人索引错位。
+      if (draftId) self._loadP2Draft(draftId);
     });
+  },
+
+  // P2 档位 B：从服务端按 union_id + draft_id 双重校验拉取解析草稿。
+  _loadP2Draft(draftId) {
+    const self = this;
+    const sessionP = typeof store.getSession === 'function'
+      ? Promise.resolve(store.getSession()).catch(function () { return null; })
+      : Promise.resolve(null);
+    sessionP.then(function (s) {
+      const unionId = (s && (s.unionId || (s.user && s.user.unionId))) || '';
+      self._p2UnionId = unionId;
+      if (!unionId) { wx.showToast({ title: '请先完成家庭绑定', icon: 'none' }); return null; }
+      return p2Client.getDraft(draftId, unionId);
+    }).then(function (res) {
+      if (!res || !res.draft_id || !res.parsed_json) {
+        wx.showToast({ title: '草稿已失效，请重新输入', icon: 'none' });
+        return;
+      }
+      self._p2DraftId = res.draft_id;
+      const ver = self._inputVersion;
+      self.setData({ rawText: res.raw_text || '' }, function () {
+        if (ver !== self._inputVersion) return;
+        self._applyDraft(Object.assign({}, res.parsed_json, { rawText: res.raw_text || '' }));
+      });
+    }).catch(function () { wx.showToast({ title: '草稿加载失败', icon: 'none' }); });
   },
 
   onInput(e) {
@@ -282,7 +319,7 @@ Page({
       const list = Array.isArray(matches) ? matches : [];
       self.setData({ similarHint: list.length ? self._decorate(list[0]) : null });
     };
-    const result = store.findSimilar(d.title.trim(), d.dueAt || 0);
+    const result = store.findSimilar(d.title.trim(), d.dueAt || 0, d.visibility || '');
     if (result && typeof result.then === 'function') {
       result.then(apply).catch(function () { apply([]); });
     } else {
@@ -637,6 +674,11 @@ Page({
         }).catch(function () {});
       }
       self._authPromise = null;
+      // P2 B2：确认入库后回写 chat_drafts.status='confirmed'，bot 不补发客服消息。
+      if (self._p2DraftId && self._p2UnionId) {
+        Promise.resolve(p2Client.confirmDraft(self._p2DraftId, self._p2UnionId)).catch(function () {});
+        self._p2DraftId = '';
+      }
       // 草稿已落库：清空表单，避免从详情页删除后返回时残留「幽灵草稿」，
       // 也让连续记账从空白开始，避免新内容被误追加到旧句尾。
       self.setData({ draft: null, similarHint: null, dupExisting: null, rawText: '' });

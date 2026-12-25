@@ -52,7 +52,7 @@ console.log('[3] 过去：逾期项说「逾期N天」');
 eq(due.toRelativeDay(at(2026, 12, 7, 10, 0), now, 'todo'), '逾期1天', '昨天 → 逾期1天');
 eq(due.toRelativeDay(at(2026, 12, 5, 9, 0), now, 'wait_other'), '逾期3天', '12-05 → 逾期3天');
 eq(due.toRelativeDay(at(2026, 11, 8, 9, 0), now, 'follow_up'), '逾期30天', '第 30 天仍给前缀');
-eq(due.toRelativeDay(at(2026, 11, 7, 9, 0), now, 'todo'), '', '第 31 天回到绝对日期');
+eq(due.toRelativeDay(at(2026, 11, 7, 9, 0), now, 'todo'), '长期未处理', '第 31 天改说长期未处理');
 eq(due.toRelativeDay(at(2026, 12, 7, 10, 0), now), '逾期1天', '缺省 state 视为未完成');
 eq(due.toRelativeDay(at(2026, 12, 7, 10, 0), now, 'done'), '昨天', '已完成的昨天不说「逾期」');
 
