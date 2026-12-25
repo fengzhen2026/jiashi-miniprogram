@@ -26,11 +26,14 @@
   </view>
 
   <block wx:if="{{viewMode === 'today'}}">
-  <!-- 一句话收集入口 -->
+  <!-- 一句话收集入口：代办任务，明确给自己 / 给家人两种归属 -->
   <view class="collect-entry" bindtap="goCollect">
-    <view class="collect-icon">＋</view>
+    <view class="collect-icon"></view>
     <view class="collect-text-wrap">
-      <text class="collect-title">说一句，提醒自己或家人</text>
+      <view class="collect-head">
+        <text class="collect-title">代办 · 给自己 / 给家人</text>
+        <text wx:if="{{unclosedTaskCount > 0}}" class="collect-count">{{unclosedTaskCount}} 条待办</text>
+      </view>
       <view class="collect-hint-wrap" catchtap="useStarter" hover-class="collect-hint-hover" hover-stay-time="80" data-text="{{collectHint}}">
         <text class="collect-hint">试试：「{{collectHint}}」</text>
       </view>
@@ -38,22 +41,38 @@
     <view class="collect-arrow">›</view>
   </view>
 
-  <!-- 家记快捷入口：常驻，纯检索不产任务，与收集入口区分 -->
+  <!-- 家记快捷入口：常驻，可记物品/信息且可检索，与收集入口区分 -->
   <view class="jiacang-entry" hover-class="jiacang-entry-hover" hover-stay-time="80" bindtap="goJiacang">
-    <view class="jiacang-icon">▤</view>
+    <view class="jiacang-icon">
+      <view class="search-glyph"><view class="search-lens"></view><view class="search-handle"></view></view>
+    </view>
     <view class="jiacang-text-wrap">
-      <text class="jiacang-title">家记 · 物品与信息</text>
-      <text class="jiacang-sub">搜「手套」「证件」，找得到放哪了{{homeCount > 0 ? ' · 共 ' + homeCount + ' 条' : ''}}</text>
+      <view class="jiacang-head">
+        <text class="jiacang-title">家记 · 物品与信息</text>
+        <text wx:if="{{homeCount > 0}}" class="jiacang-count">{{homeCount}} 条家记</text>
+      </view>
+      <text class="jiacang-sub">记物品与信息，随时搜得到</text>
     </view>
     <view class="jiacang-arrow">›</view>
   </view>
 
   <!-- 到期提示条（P0 端内）：逾期未办 / 今日待办，按 dueAt 口径；无到期项不显示 -->
   <view wx:if="{{viewState === 'ready' && dueBanner}}" class="due-banner" hover-class="due-banner-hover" hover-stay-time="80" bindtap="goDueBanner">
-    <text class="due-banner-icon">⏰</text>
+    <view class="due-banner-icon">
+      <view class="alarm-glyph">
+        <view class="alarm-bell left"></view>
+        <view class="alarm-bell right"></view>
+        <view class="alarm-face"><view class="alarm-hand hour"></view><view class="alarm-hand minute"></view></view>
+        <view class="alarm-foot left"></view>
+        <view class="alarm-foot right"></view>
+      </view>
+    </view>
     <view class="due-banner-body">
-      <text class="due-banner-title">{{dueBanner.text}}</text>
-      <text class="due-banner-sub">点击查看待处理事务</text>
+      <view class="due-banner-head">
+        <text class="due-banner-title">{{dueBanner.title}}</text>
+        <text class="due-banner-count">{{dueBanner.count}}</text>
+      </view>
+      <text class="due-banner-sub">{{dueBanner.sub}}</text>
     </view>
     <text class="due-banner-arrow">›</text>
   </view>
@@ -109,7 +128,7 @@
       <text class="guide-kicker">从这里开始</text>
       <text class="guide-title">用一句话，记下家里第一件待办</text>
       <text class="guide-desc">不用填表：写一句「谁、什么时候、做什么」，家事回声会帮你拆好负责人、时间和可见范围。数据只对你和家人可见。</text>
-      <view class="guide-primary" bindtap="goCollect">说一句，提醒自己或家人 ›</view>
+      <view class="guide-primary" bindtap="goCollect">说一句，记一条代办 ›</view>
       <view class="starter-wrap">
         <text class="starter-label">不知道写什么？点一句试试（不会保存）</text>
         <view class="starter-list">

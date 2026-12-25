@@ -135,7 +135,12 @@ function runLoadAll(tasks) {
   console.log('--- [3] wxml + wxss 契约 ---');
   const wxml = fs.readFileSync(path.join(__dirname, 'pages/index/index.wxml'), 'utf8');
   ok(wxml.indexOf('bindtap="goDueBanner"') !== -1, 'IDX-11 wxml 绑定 goDueBanner');
-  ok(wxml.indexOf('dueBanner.text') !== -1, 'IDX-12 wxml 渲染 dueBanner.text');
+  ok(['dueBanner.title', 'dueBanner.count', 'dueBanner.sub'].every(function (k) { return wxml.indexOf(k) !== -1; }), 'IDX-12 wxml 渲染 dueBanner.title/count/sub');
+  ok(p1.data.dueBanner.text.indexOf('逾期 1 项') !== -1, 'IDX-12b dueBanner.text 兼容字段保留');
+  ok(/^\d+ 条$/.test(p1.data.dueBanner.count), 'IDX-12c count 为「N 条」格式');
+  ok(p1.data.dueBanner.sub.indexOf('今日 1 条') !== -1, 'IDX-12d sub 含今日分层');
+  eq(p3.data.dueBanner.title, '今日提醒', 'IDX-12e 仅今日时标题为今日提醒');
+  eq(p3.data.dueBanner.count, '1 条', 'IDX-12f 仅今日时 count=1 条');
   ok(wxml.indexOf('class="due-banner"') !== -1, 'IDX-13 wxml 使用独立 due-banner 类名');
   const wxss = fs.readFileSync(path.join(__dirname, 'pages/index/index.wxss'), 'utf8');
   ok(wxss.indexOf('.due-banner {') !== -1, 'IDX-14 wxss 定义 due-banner 样式');

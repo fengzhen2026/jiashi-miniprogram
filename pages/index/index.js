@@ -285,10 +285,23 @@ Page({
           parts.push('逾期 ' + bannerOverdue + ' 项' + (dueSplit.olderCount > 0 ? '（近 7 天 ' + dueSplit.recent.length + ' · 更早 ' + dueSplit.olderCount + '）' : ''));
         }
         if (bannerToday > 0) parts.push('今日 ' + bannerToday + ' 项');
+        // 两行结构化字段供 WXML 渲染：与两张入口卡同构（标题 + 计数胶囊 + 范围说明）；text 保留原口径兼容既有测试。
+        const subParts = [];
+        if (bannerOverdue > 0) {
+          if (dueSplit.olderCount > 0) {
+            subParts.push('近 7 天 ' + dueSplit.recent.length + ' 条 · 更早 ' + dueSplit.olderCount + ' 条');
+          } else {
+            subParts.push('近 7 天内到期，点此处理');
+          }
+        }
+        if (bannerToday > 0) subParts.push('今日 ' + bannerToday + ' 条');
         dueBanner = {
           overdue: bannerOverdue, today: bannerToday,
           recent: dueSplit.recent.length, older: dueSplit.olderCount,
           earliest: dueSum.earliest, text: parts.join(' · '),
+          title: bannerOverdue > 0 ? '逾期提醒' : '今日提醒',
+          count: (bannerOverdue > 0 ? bannerOverdue : bannerToday) + ' 条',
+          sub: subParts.join(' · '),
         };
       }
       const meName = me ? me.name : '';
