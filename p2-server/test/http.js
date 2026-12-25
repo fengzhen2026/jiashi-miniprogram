@@ -87,6 +87,24 @@ server.listen(0, '127.0.0.1', function () {
       eq(r.status, 200, 'HTTP-07 内部 API HMAC 头鉴权通过');
       const parsed = JSON.parse(r.body);
       eq(parsed.draft_id, store.table('chat_drafts').all()[0].draft_id, 'HTTP-08 草稿内容正确');
+      const did = store.table('chat_drafts').all()[0].draft_id;
+      const badBody = JSON.stringify({ draft_id: did, union_id: 'uH' });
+      return request(port, 'POST', '/api/draft/get', badBody, {
+        'Content-Type': 'application/json', 'X-P2-Timestamp': ts, 'X-P2-Sign': '0'.repeat(64)
+      });
+    })
+    .then(function (r) {
+      eq(r.status, 401, 'HTTP-09 内部 API 坏签名返回 401');
+      eq(JSON.parse(r.body).error, 'invalid signature', 'HTTP-09b 401 含错误体');
+      const unboundBody = JSON.stringify({ union_id: 'not-bound' });
+      const unboundSig = signRequest('http-secret', 'POST', '/api/mirror/sync', unboundBody, ts);
+      return request(port, 'POST', '/api/mirror/sync', unboundBody, {
+        'Content-Type': 'application/json', 'X-P2-Timestamp': ts, 'X-P2-Sign': unboundSig
+      });
+    })
+    .then(function (r) {
+      eq(r.status, 403, 'HTTP-10 未绑定镜像同步返回 403');
+      eq(JSON.parse(r.body).error, 'unbound', 'HTTP-10b 403 含错误体');
       server.close(function () {
         console.log('HTTP RESULT: ' + pass + ' passed, ' + fail + ' failed');
         if (fail) process.exit(1);

@@ -62,8 +62,17 @@ exports.main = async function (event) {
       'X-P2-Timestamp': ts,
       'X-P2-Sign': sign
     });
-    // 统一注入 ok 字段供小程序端判定
-    return Object.assign({}, res, { ok: true, status: res && res.status });
+    // 按服务端 HTTP 状态注入 ok，避免 401/403/404 被小程序端误判为成功
+    const status = Number(res && res.status) || 0;
+    if (!status) {
+      return Object.assign({}, res, { ok: false, error: (res && res.error) || 'invalid response' });
+    }
+    const ok = status >= 200 && status < 300;
+    return Object.assign({}, res, {
+      ok: ok,
+      status: status,
+      error: ok ? undefined : ((res && res.body && res.body.error) || 'api error')
+    });
   } catch (e) {
     return { ok: false, error: String(e.message || e) };
   }
