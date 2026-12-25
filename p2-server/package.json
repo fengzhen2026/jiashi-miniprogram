@@ -1,0 +1,14 @@
+{
+  "name": "jiashi-p2-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "家序 P2 服务号 chatbot 服务端（零第三方依赖）",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test/all.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -31,6 +31,10 @@
         "type": "folder"
       },
       {
+        "value": "p2-server",
+        "type": "folder"
+      },
+      {
         "value": "README.md",
         "type": "file"
       }

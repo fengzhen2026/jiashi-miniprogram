@@ -712,7 +712,7 @@ function itemToRow(payload, ctx) {
 }
 
 function createStore() {
-  return {
+  return require('./chat-sync').wrapStore({
     // 全量可见条目：不带 family_id 过滤，由 RLS 返回「自己的 + 家庭共享的」
     list() {
       return requireSession().then(function (ctx) {
@@ -1131,7 +1131,7 @@ function createStore() {
         });
       });
     },
-  };
+  }, 'homeItem');
 }
 
 module.exports = {
