@@ -213,6 +213,35 @@
     </view>
   </view>
 
+  <!-- 任务转交：带头像成员抽屉，自己/当前负责人灰显标注，点选即转交 -->
+  <view wx:if="{{transferVisible}}" class="trip-mask" bindtap="closeTransfer" catchtouchmove="noop">
+    <view class="trip-sheet" catchtap="noop">
+      <text class="trip-sheet-title">转交给谁</text>
+      <text class="trip-sheet-sub">点选成员即完成转交，操作记在「{{signerName}}」名下</text>
+      <view class="tr-list">
+        <view
+          wx:for="{{transferCandidates}}"
+          wx:key="id"
+          class="tr-item {{item.disabled ? 'disabled' : ''}}"
+          data-id="{{item.id}}"
+          bindtap="onTransferPick"
+        >
+          <view class="tr-avatar" style="background:{{item.color}}">
+            <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" binderror="onTransferAvatarError"></image>
+            <text wx:else>{{item.name.charAt(0)}}</text>
+          </view>
+          <view class="tr-meta">
+            <text class="tr-name">{{item.name}}</text>
+            <text class="tr-role">{{item.role}}</text>
+          </view>
+          <text wx:if="{{item.tag}}" class="tr-tag">{{item.tag}}</text>
+          <text wx:else class="tr-arrow">›</text>
+        </view>
+      </view>
+      <view class="trip-sheet-cancel" bindtap="closeTransfer">取消</view>
+    </view>
+  </view>
+
   <!-- 删除成功回执：告知回收站入口，可一键跳转 -->
   <view wx:if="{{deleteDoneVisible}}" class="rc-mask" catchtouchmove="noop">
     <view class="rc-dialog" catchtouchmove="noop">

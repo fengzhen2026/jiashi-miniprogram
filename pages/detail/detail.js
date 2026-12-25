@@ -98,6 +98,8 @@ Page({
     completeVisible: false, receiptText: '', receiptSuggestions: [], receiptSuggestLabel: '推荐', keyboardHeight: 0,
     // 删除成功回执：自绘弹层，给出回收站入口；删除后不再立即返回。
     deleteDoneVisible: false,
+    // 任务转交：自绘带头像成员抽屉，替代 wx.showActionSheet（纯文本/含自己/最多 6 项）。
+    transferVisible: false, transferCandidates: [],
     // 回执提示文案：命中词表时提示「已按这件事预填」，用户一编辑就切回通用提示。
     receiptHint: '写一句回执让家人知道结果，不填记为「已完成」',
     // 页面栈仅一层时（扫码/分享直达），系统导航栏没有返回箭头，
@@ -557,25 +559,50 @@ Page({
       },
     });
   },
+  // 打开自绘成员抽屉：当前负责人与自己灰显不可点，其余成员均可直接点选转交。
+  // 不用 wx.showActionSheet：纯文本无头像、无法排除自己，且 itemList 最多 6 项。
   transfer() {
-    const self = this;
-    const names = this.data.members.map(function (m) { return m.name; });
-    wx.showActionSheet({
-      itemList: names,
-      success(res) {
-        const name = names[res.tapIndex];
-        const signer = self.signerName();
-        // 转交同样要绑定目标成员 uid，否则新负责人只是字符串。
-        store.findMemberByName(name).then(function (uid) {
-          self.updateWithLog(
-            { assignee: name, assigneeId: uid || '', state: 'pending' },
-            signer + ' 转交给 ' + name,
-            'transfer'
-          );
-        });
-      },
-      fail() {},
+    const task = this.data.task || {};
+    const activeId = this.data.activeMemberId || '';
+    const ownerId = task.assigneeId || '';
+    const ownerName = task.assignee || '';
+    const candidates = (this.data.members || []).map(function (m) {
+      const isOwner = ownerId ? m.id === ownerId : (!!ownerName && m.name === ownerName);
+      const isSelf = !!activeId && m.id === activeId;
+      return {
+        id: m.id, name: m.name, role: m.role || '', color: m.color || '', avatarUrl: m.avatarUrl || '',
+        disabled: isOwner || isSelf,
+        tag: isOwner ? '当前负责' : (isSelf ? '自己' : ''),
+      };
     });
+    let available = 0;
+    for (let i = 0; i < candidates.length; i++) if (!candidates[i].disabled) available++;
+    if (!available) {
+      wx.showToast({ title: '暂无其他家人可转交', icon: 'none' });
+      return;
+    }
+    this.setData({ transferCandidates: candidates, transferVisible: true });
+  },
+  closeTransfer() { this.setData({ transferVisible: false }); },
+  onTransferAvatarError(e) {
+    const idx = e.currentTarget.dataset.idx;
+    if (idx === undefined || idx === null) return;
+    this.setData({ ['transferCandidates[' + idx + '].avatarUrl']: '' });
+  },
+  onTransferPick(e) {
+    if (this._busy) return;
+    const id = e.currentTarget.dataset.id;
+    const list = this.data.transferCandidates || [];
+    let target = null;
+    for (let i = 0; i < list.length; i++) if (list[i].id === id) { target = list[i]; break; }
+    if (!target || target.disabled) return;
+    this.setData({ transferVisible: false });
+    // 直接绑定目标成员 uid，避免按姓名反查在重名/改名时失配。
+    this.updateWithLog(
+      { assignee: target.name, assigneeId: target.id, state: 'pending' },
+      this.signerName() + ' 转交给 ' + target.name,
+      'transfer'
+    );
   },
   // 打开完成回执弹层：每次都重置输入与选中态，避免上次回执残留串到本次。
   complete() {
