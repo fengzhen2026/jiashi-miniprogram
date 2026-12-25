@@ -73,8 +73,12 @@ ok(sub.criticalLevels(tOld, remind, {}).length >= 0, 'CL-09 无 remind 任务经
 
 // ---------- 计划生成 ----------
 var NOW = 1700000000000;
+var overdue = require('./utils/overdue');
+var ladderCnt = overdue.overduePlanTimes(t1.dueAt, NOW).length;
 var plans = sub.buildPlans(t1, remind, { now: NOW, openid: 'oABC123' });
-eq(plans.length, 1, 'BP-01 计划数量=关键级数');
+eq(plans.length, 1 + ladderCnt, 'BP-01 计划数量=关键级数+未到点逾期阶梯数');
+eq(plans[0].levelIndex, 0, 'BP-01b 首条为 P1 关键级');
+ok(plans.slice(1).every(function (p) { return p.levelIndex >= 900; }), 'BP-01c 其余为逾期阶梯 901-903');
 eq(plans[0].openid, 'oABC123', 'BP-02 openid 写入');
 eq(plans[0].taskId, 't1', 'BP-03 taskId 写入');
 eq(plans[0].status, 'pending', 'BP-04 初始状态 pending');
