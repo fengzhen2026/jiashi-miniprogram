@@ -14,17 +14,18 @@ const taskStore = store.createTaskStore();
 const BIRTHDAY_RELATIONS = [
   { key: 'self', label: '自己', advance: 0, visibility: 'only_me' },
   { key: 'spouse', label: '配偶', advance: 7, visibility: 'core_family' },
-  { key: 'child', label: '孩子', advance: 7, visibility: 'family' },
+  { key: 'child', label: '孩子', advance: 7, visibility: 'core_family' },
   { key: 'parent', label: '父母', advance: 7, visibility: 'core_family' },
   { key: 'friend', label: '朋友/闺蜜', advance: 3, visibility: 'only_me' },
   { key: 'colleague', label: '同事/领导', advance: 0, visibility: 'only_me' },
   { key: 'other', label: '其他', advance: 0, visibility: 'only_me' },
 ];
 
+// 可见范围全站统一两档（与家记录入一致）：仅自己 / 家人可见。
+// 历史数据里的 family 档在载入与提交时归一为 core_family，避免出现第三档。
 const VISIBILITY = [
   { key: 'only_me', label: '仅自己' },
-  { key: 'core_family', label: '核心家人' },
-  { key: 'family', label: '全家可见' },
+  { key: 'core_family', label: '家人可见' },
 ];
 const VIEWS = [
   { key: 'todo', label: '待我处理' },
@@ -92,7 +93,7 @@ Page({
     memberNames: [],
     memberIds: [],
     assigneeIndex: 0,
-    visibilityLabels: ['仅自己', '核心家人', '全家可见'],
+    visibilityLabels: ['仅自己', '家人可见'],
     visibilityIndex: 1,
     viewLabels: ['待我处理', '等对方', '需跟进'],
     viewIndex: 0,
@@ -379,6 +380,8 @@ Page({
       d.needsConfirm = (d.needsConfirm || []).filter(function (x) { return x !== '负责人'; });
     }
     const visIdx = VISIBILITY.findIndex(function (v) { return v.key === d.visibility; });
+    // 历史草稿里的第三档 family 归一为 core_family，与全站「仅自己 / 家人可见」两档口径一致。
+    if (visIdx < 0) d.visibility = VISIBILITY[1].key;
     const names = self.data.memberNames || [];
     let assigneeIdx = 0;
     const idx = names.indexOf(d.assignee);
@@ -534,7 +537,7 @@ Page({
     };
     if (isSchool && this.data.draft.visibility === 'family') {
       patch['draft.visibility'] = 'core_family';
-      patch['draft.visibilityLabel'] = '核心家人';
+      patch['draft.visibilityLabel'] = '家人可见';
       patch['visibilityIndex'] = 1;
     }
     const self = this;
@@ -635,15 +638,15 @@ Page({
     if (!isSelf && allowVisibilityPrompt && d.visibility === 'only_me') {
       wx.showModal({
         title: '这条事务目前仅自己可见',
-        content: '指派给家人后，对方需要看到这条事务。是否改为「核心家人可见」？选择「保持仅自己」则不改变可见范围。',
-        confirmText: '改为核心家人可见',
+        content: '指派给家人后，对方需要看到这条事务。是否改为「家人可见」？选择「保持仅自己」则不改变可见范围。',
+        confirmText: '改为家人可见',
         cancelText: '保持仅自己',
         success: function (r) {
           if (r.confirm) {
             self.setData({
               visibilityIndex: 1,
               'draft.visibility': 'core_family',
-              'draft.visibilityLabel': '核心家人',
+              'draft.visibilityLabel': '家人可见',
             });
           }
           apply();
@@ -773,9 +776,9 @@ Page({
     const vi = VISIBILITY.findIndex(function (v) { return v.key === rel.visibility; });
     const hints = {
       self: '自己的生日默认仅自己可见，用于提醒自己准备。',
-      spouse: '配偶生日提前 7 天提醒，核心家人可见。',
-      child: '孩子生日提前 7 天提醒，全家可见、孩子有期待感。',
-      parent: '父母生日提前 7 天提醒，核心家人可见。',
+      spouse: '配偶生日提前 7 天提醒，家人可见。',
+      child: '孩子生日提前 7 天提醒，家人可见、孩子有期待感。',
+      parent: '父母生日提前 7 天提醒，家人可见。',
       friend: '隐私红线：朋友/闺蜜生日默认仅自己可见，不进家庭共享。',
       colleague: '同事/领导生日当天提醒，仅自己可见。',
       other: '其他关系默认仅自己可见。',
@@ -921,7 +924,7 @@ Page({
       location: d.location || '',
       assignee: owner,
       assigneeId: assigneeId,
-      visibility: d.visibility,
+      visibility: d.visibility === 'family' ? 'core_family' : d.visibility,
       viewType: vt,
       // 自己给自己建的事直接进入「进行中」，跳过「接下」这一步。
       state: isSelf ? 'active' : 'pending',

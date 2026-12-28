@@ -70,7 +70,11 @@ function createIdentity(store, opts) {
       return (!!owner && !!member && owner === member) || (!!mpOpenid && mpOpenid === binding.mp_openid);
     }
     if (vis === 'core_family') {
-      return isCoreRole(binding.role) || String(record.owner_id || '') === String(binding.member_id || '');
+      // 「家人可见」口径：同家庭内成年成员（创建者 / 管理员 / 配偶 / 父母 / 普通成员）均可见，
+      // 仅孩子角色不可见（学校等儿童信息保护）；记录创建者本人始终可见自己的记录。
+      const role = normalizeRole(binding.role);
+      const isChild = role === 'child' || role === '孩子';
+      return !isChild || String(record.owner_id || '') === String(binding.member_id || '');
     }
     return true;
   }

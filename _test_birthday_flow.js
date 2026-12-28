@@ -52,7 +52,7 @@ ok(p.data.birthdayOpen && p.data.birthdayForm && p.data.birthdayForm.relationInd
 
 // BF3-BF5 关系→隐私映射
 const relMap = [
-  { idx: 0, want: 'only_me' }, { idx: 1, want: 'core_family' }, { idx: 2, want: 'family' },
+  { idx: 0, want: 'only_me' }, { idx: 1, want: 'core_family' }, { idx: 2, want: 'core_family' },
   { idx: 3, want: 'core_family' }, { idx: 4, want: 'only_me' }, { idx: 5, want: 'only_me' },
 ];
 relMap.forEach(function (r, i) {
