@@ -274,3 +274,56 @@
 .birthday-preview { font-size: var(--fs-footnote); color: var(--brand); padding: 12rpx 0; }
 .birthday-privacy { font-size: var(--fs-footnote); color: var(--label-2); line-height: 1.5; padding: 8rpx 0 16rpx; }
 .birthday-save { margin-top: 16rpx; }
+
+/* ---------- 能力轮换位：轻量虚线卡，草稿出现时隐藏 ---------- */
+.feature-entry {
+  display: flex; flex-direction: column; gap: 8rpx;
+  background: var(--brand-subtle); border: 1rpx dashed var(--brand-light);
+  border-radius: 20rpx; padding: 20rpx 24rpx; margin-bottom: 24rpx;
+}
+.feature-entry-hover { opacity: .72; }
+.feature-head { display: flex; align-items: center; justify-content: space-between; }
+.feature-eyebrow { font-size: var(--fs-caption); color: var(--brand); }
+.feature-swap {
+  font-size: var(--fs-caption); color: var(--brand);
+  border: 1rpx solid var(--brand-line); border-radius: 10rpx;
+  padding: 4rpx 14rpx; background: #fff;
+}
+.feature-title-row { display: flex; align-items: center; justify-content: space-between; }
+.feature-title { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
+.feature-try { font-size: var(--fs-caption); color: var(--brand); }
+.feature-sample { font-size: var(--fs-footnote); color: var(--label-2); line-height: 1.5; }
+.feature-result {
+  align-self: flex-start; font-size: var(--fs-caption); color: var(--success);
+  background: var(--success-subtle); border-radius: 8rpx; padding: 4rpx 12rpx;
+}
+
+/* ---------- 归属条：草稿首屏前置，先说清谁来做 ---------- */
+.owner-bar {
+  background: var(--brand-subtle); border: 1rpx solid var(--brand-line);
+  border-radius: 16rpx; padding: 18rpx 20rpx; margin-bottom: 16rpx;
+}
+.owner-bar.other { background: var(--warning-subtle); border-color: #f0dca8; }
+.owner-label { display: block; font-size: var(--fs-caption); color: var(--label-3); margin-bottom: 12rpx; }
+.owner-opts { display: flex; gap: var(--sp-3); }
+.owner-opt {
+  flex: 1; text-align: center; font-size: var(--fs-footnote);
+  color: var(--label-2); background: #fff;
+  border: 1rpx solid var(--brand-line); border-radius: 12rpx; padding: 12rpx 8rpx;
+}
+.owner-opt.sel { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: var(--fw-bold); }
+.owner-bar.other .owner-opt.sel { background: var(--warning); border-color: var(--warning); }
+.owner-member { margin-top: 14rpx; }
+.owner-member .field-value-wrap { min-height: 40rpx; }
+.owner-result { font-size: var(--fs-caption); color: var(--brand); margin-top: 12rpx; line-height: 1.5; }
+.owner-bar.other .owner-result { color: var(--warning); }
+.owner-unknown {
+  font-size: var(--fs-caption); color: var(--warning);
+  background: var(--warning-subtle); border-radius: 8rpx;
+  padding: 8rpx 12rpx; margin-top: 10rpx;
+}
+.hit-tags { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 4rpx 0 12rpx; }
+.hit-tag {
+  font-size: var(--fs-caption); color: var(--success);
+  background: var(--success-subtle); border-radius: 8rpx; padding: 4rpx 12rpx;
+}

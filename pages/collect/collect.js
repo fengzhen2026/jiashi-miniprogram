@@ -32,6 +32,49 @@ const VIEWS = [
   { key: 'follow_up', label: '需跟进' },
 ];
 
+// 能力轮换位候选：sample 只是输入，result 一律按当前成员上下文用真实 ai.parseText 现场试算。
+// need(d) 是门禁：解析不出承诺能力位的卡不入池，避免「卡名标榜的能力实际没露出」。
+// demoSafe=false 的含人名样本在演示模式禁用；正式模式同样受 need(d) 约束（无对应成员即自动剔除）。
+const FEATURE_CANDIDATES = [
+  { title: '出行一句话拆好', sample: '后天早上七点半从北京飞广州的航班', demoSafe: true,
+    need: function (d) { return d.isTrip && !!d.dueText; } },
+  { title: '隐私自动分级', sample: '下周三去医院拿我的体检报告', demoSafe: true,
+    need: function (d) { return d.visibility === 'only_me' && !!d.dueText; } },
+  { title: '周期安排自动排', sample: '每周六上午十点全家大扫除', demoSafe: true,
+    need: function (d) { return !!d.repeat && !!d.dueText; } },
+  { title: '取件顺手记', sample: '周六下午去菜鸟驿站取快递', demoSafe: true,
+    need: function (d) { return !!d.dueText && !!d.location; } },
+  { title: '买菜买东西，说一句', sample: '明天去盒马买点菜', demoSafe: true,
+    need: function (d) { return !!d.dueText && !!d.location; } },
+  { title: '接娃不忘，还能交办', sample: '每周四下午4点半去实验小学接朵朵，让爸爸接', demoSafe: false,
+    need: function (d) { return !!d.assignee && d.viewType === 'wait_other' && !!d.repeat; } },
+  { title: '要问要催，单独成桶', sample: '让爸爸下周问一下钢琴老师的情况', demoSafe: false,
+    need: function (d) { return !!d.assignee && d.viewType === 'follow_up'; } },
+  { title: '缴费也能交办', sample: '让爸爸下周去学校交朵朵的学费', demoSafe: false,
+    need: function (d) { return !!d.assignee && d.viewType === 'wait_other'; } },
+  { title: '带娃看病，记得准', sample: '下周三带朵朵去医院看牙', demoSafe: false,
+    need: function (d) { return !!d.dueText && !!d.location; } },
+];
+
+// 与 onboarding 能力卡同一口径：语义型能力位排在 location 之前，最多取 3 位。
+function featureBits(d) {
+  const bits = [];
+  if (!d) return bits;
+  if (d.isTrip) bits.push('识别为行程');
+  if (d.dueText) bits.push(d.dueText);
+  if (d.visibility === 'only_me') bits.push('仅自己可见');
+  if (d.altTimes && d.altTimes.length) bits.push('识别到 ' + (d.altTimes.length + 1) + ' 个时间');
+  if (d.negated) bits.push('提示核对' + (d.negationWord || ''));
+  if (d.location) bits.push(d.location);
+  if (d.assignee) bits.push('负责人 ' + d.assignee);
+  if (d.repeat) bits.push(d.repeat);
+  if (d.viewType && d.viewType !== 'todo') {
+    const v = VIEWS.filter(function (x) { return x.key === d.viewType; })[0];
+    if (v) bits.push(v.label);
+  }
+  return bits.slice(0, 3);
+}
+
 Page({
   data: {
     rawText: '',
@@ -51,6 +94,12 @@ Page({
     visibilityIndex: 1,
     viewLabels: ['待我处理', '等对方', '需跟进'],
     viewIndex: 0,
+    // 能力轮换位（按当前成员上下文现场门禁，草稿出现时隐藏）
+    featureCard: null,
+    // 归属条：草稿首屏前置，先说清「我来做」还是「派给家人」
+    ownerMode: 'self',
+    ownerResultText: '记在我名下，确认后直接进入「进行中」',
+    saveButtonText: '',
     similarHint: null,
     dupExisting: null,
     // 生日录入弹层（独立入口，不碰 NLP draft 流程）
@@ -138,7 +187,71 @@ Page({
       });
       // P2 档位 B：成员上下文到位后再拉草稿，避免负责人索引错位。
       if (draftId) self._loadP2Draft(draftId);
+      // 成员上下文就绪后再做现场门禁，避免空上下文把所有能力卡误剔除。
+      self._refreshFeature();
     });
+  },
+
+  onShow() {
+    // 游标只在 onShow 推进（onLoad 不递增），避免首次进入连跳两张。
+    this._advanceFeatureCursor();
+    this._refreshFeature();
+  },
+
+  _featureKey() {
+    let familyId = 'none';
+    try {
+      const famCtx = typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
+      familyId = famCtx.familyId || 'none';
+    } catch (e) {}
+    return 'jiashi_feature_cursor_' + (this.data.demoMode ? 'demo' : 'live') + '_' + familyId;
+  },
+
+  _advanceFeatureCursor() {
+    try {
+      const key = this._featureKey();
+      const cursor = (parseInt(wx.getStorageSync(key), 10) || 0) + 1;
+      wx.setStorageSync(key, cursor);
+    } catch (e) {}
+  },
+
+  _refreshFeature() {
+    const ctx = this.aiCtx || { members: [], me: { name: this.meName || '我' } };
+    const demo = !!this.data.demoMode;
+    const pool = FEATURE_CANDIDATES.filter(function (c) {
+      if (demo && !c.demoSafe) return false;
+      let d = null;
+      try { d = ai.parseText(c.sample, ctx); } catch (e) { return false; }
+      return !!d && c.need(d);
+    });
+    if (!pool.length) { this.setData({ featureCard: null }); return; }
+    let cursor = 0;
+    try { cursor = parseInt(wx.getStorageSync(this._featureKey()), 10) || 0; } catch (e) {}
+    const item = pool[Math.abs(cursor) % pool.length];
+    let parsed = null;
+    try { parsed = ai.parseText(item.sample, ctx); } catch (e) {}
+    const bits = featureBits(parsed);
+    this.setData({
+      featureCard: {
+        title: item.title,
+        sample: item.sample,
+        result: bits.length ? bits.join(' · ') : '已拆成结构化草稿',
+      },
+    });
+  },
+
+  swapFeature() {
+    this._advanceFeatureCursor();
+    this._refreshFeature();
+  },
+
+  applyFeature() {
+    const card = this.data.featureCard;
+    if (!card) return;
+    this._featureDraftTrigger = true;
+    this.setData({ rawText: card.sample });
+    wx.showToast({ title: '已填入，点「帮我整理」即可', icon: 'none', duration: 1500 });
+    this.parse();
   },
 
   // P2 档位 B：从服务端按 union_id + draft_id 双重校验拉取解析草稿。
@@ -168,6 +281,7 @@ Page({
 
   onInput(e) {
     this._inputVersion = (this._inputVersion || 0) + 1;
+    this._featureDraftTrigger = false;
     this.setData({ rawText: e.detail.value });
   },
 
@@ -187,6 +301,7 @@ Page({
       clearTimeout(this._parseTimer);
       this._parseTimer = null;
     }
+    this._featureDraftTrigger = false;
     this.setData({
       rawText: '',
       draft: null,
@@ -195,6 +310,9 @@ Page({
       engineLabel: '',
       parsing: false,
       aiBusy: false,
+      ownerMode: 'self',
+      ownerResultText: '记在我名下，确认后直接进入「进行中」',
+      saveButtonText: '',
     });
   },
 
@@ -232,21 +350,38 @@ Page({
     if (typeof ai.inferLocation === 'function') d = ai.inferLocation(d, self.aiCtx || {});
     // 新草稿落地后，旧 AI 请求不再拥有 loading 状态。
     self._aiRequestVersion = null;
+    const me = self.meName || '我';
     if (!d.assignee) {
-      d.assignee = self.meName || '我';
+      d.assignee = me;
       d.needsConfirm = (d.needsConfirm || []).filter(function (x) { return x !== '负责人'; });
     }
     const visIdx = VISIBILITY.findIndex(function (v) { return v.key === d.visibility; });
-    const viewIdx = VIEWS.findIndex(function (v) { return v.key === d.viewType; });
     const names = self.data.memberNames || [];
     let assigneeIdx = 0;
-    if (d.assignee) {
-      const idx = names.indexOf(d.assignee);
-      if (idx !== -1) assigneeIdx = idx;
+    const idx = names.indexOf(d.assignee);
+    if (idx !== -1) assigneeIdx = idx;
+    // 云端草稿的负责人可能不在当前家庭中：不得静默回退到「我」并伪装一致。
+    d.assigneeUnknown = idx === -1;
+    const ownerMode = (!d.assigneeUnknown && d.assignee === me) ? 'self' : 'other';
+    // viewType 与 state 双轨口径：指派他人时同步「等对方」，保留「需跟进」人工标记。
+    if (d.viewType === 'follow_up') {
+      // 保持 follow_up
+    } else {
+      d.viewType = ownerMode === 'other' ? 'wait_other' : 'todo';
     }
+    const viewIdx = VIEWS.findIndex(function (v) { return v.key === d.viewType; });
     d.visibilityLabel = VISIBILITY[visIdx < 0 ? 1 : visIdx].label;
     d.viewLabel = VIEWS[viewIdx < 0 ? 0 : viewIdx].label;
-    d.needsConfirmText = (d.needsConfirm || []).join('、');
+    // needsConfirm 去重；归属条已明示时移除「负责人」，但负责人未知时保留提示。
+    d.needsConfirm = (d.needsConfirm || []).filter(function (x, i, arr) { return arr.indexOf(x) === i; });
+    if (!d.assigneeUnknown) {
+      d.needsConfirm = d.needsConfirm.filter(function (x) { return x !== '负责人'; });
+    }
+    d.needsConfirmText = d.needsConfirm.join('、');
+    // L2 命中回显：仅对通过能力轮换位触发的解析展示本轮能力位。
+    d.featureHit = !!self._featureDraftTrigger;
+    d.hitBits = d.featureHit ? featureBits(d) : [];
+    self._featureDraftTrigger = false;
     // dueText 是唯一展示真值；时间戳变化后同步回填 picker 与 hasClock。
     d.dueDate = due.toDateStr(d.dueAt);
     d.dueDateLabel = due.toDateLabel(d.dueAt);
@@ -264,11 +399,15 @@ Page({
     d.degradeTip = failReason
       ? 'AI 整理未成功（' + failReason + '），已用本地结果。核对无误可直接创建，或点「让 AI 再优化」重试。'
       : '';
+    const ownerText = self._ownerText(d, ownerMode);
     self.setData({
       parsing: false, aiBusy: false, engineLabel: label, draft: d,
       visibilityIndex: visIdx < 0 ? 1 : visIdx,
       viewIndex: viewIdx < 0 ? 0 : viewIdx,
       assigneeIndex: assigneeIdx,
+      ownerMode: ownerMode,
+      ownerResultText: ownerText.result,
+      saveButtonText: ownerText.button,
     }, function () { self._refreshSimilar(); });
   },
 
@@ -422,12 +561,99 @@ Page({
     }, () => this._refreshSimilar());
   },
 
+  _ownerText(d, mode) {
+    const negated = !!(d && d.negated);
+    if (mode === 'self' && !(d && d.assigneeUnknown)) {
+      return {
+        result: '记在我名下，确认后直接进入「进行中」',
+        button: negated ? '仍要创建' : '确认创建（我来做）',
+      };
+    }
+    const who = (d && d.assigneeUnknown) ? '未指定家人' : ((d && d.assignee) || '家人');
+    return {
+      result: '指派给 ' + who + '，确认后进入对方「待接下」，需对方接下',
+      button: negated ? '仍要创建' : ('确认创建（派给 ' + who + '）'),
+    };
+  },
+
+  _syncOwnerDisplay() {
+    const d = this.data.draft;
+    if (!d) return;
+    const text = this._ownerText(d, this.data.ownerMode);
+    this.setData({ ownerResultText: text.result, saveButtonText: text.button });
+  },
+
+  // 归属变更统一入口：同步 assigneeId / viewType / 归属条回显，隐私红线不静默改可见范围。
+  _assignMember(idx, allowVisibilityPrompt) {
+    const self = this;
+    const names = this.data.memberNames || [];
+    const ids = this.data.memberIds || [];
+    const name = names[idx];
+    const d = this.data.draft;
+    if (!name || !d) return;
+    const me = this.meName || '我';
+    const isSelf = name === me;
+    const apply = function () {
+      const cur = self.data.draft;
+      const keepFollow = cur && cur.viewType === 'follow_up';
+      const vt = keepFollow ? 'follow_up' : (isSelf ? 'todo' : 'wait_other');
+      const vi = VIEWS.findIndex(function (v) { return v.key === vt; });
+      self.setData({
+        assigneeIndex: idx,
+        ownerMode: isSelf ? 'self' : 'other',
+        'draft.assignee': name,
+        'draft.assigneeId': ids[idx] || '',
+        'draft.assigneeUnknown': false,
+        'draft.viewType': vt,
+        viewIndex: vi < 0 ? 0 : vi,
+        'draft.viewLabel': VIEWS[vi < 0 ? 0 : vi].label,
+      }, function () { self._syncOwnerDisplay(); });
+    };
+    if (!isSelf && allowVisibilityPrompt && d.visibility === 'only_me') {
+      wx.showModal({
+        title: '这条事务目前仅自己可见',
+        content: '指派给家人后，对方需要看到这条事务。是否改为「核心家人可见」？选择「保持仅自己」则不改变可见范围。',
+        confirmText: '改为核心家人可见',
+        cancelText: '保持仅自己',
+        success: function (r) {
+          if (r.confirm) {
+            self.setData({
+              visibilityIndex: 1,
+              'draft.visibility': 'core_family',
+              'draft.visibilityLabel': '核心家人',
+            });
+          }
+          apply();
+        },
+      });
+      return;
+    }
+    apply();
+  },
+
   onAssigneeChange(e) {
     const idx = parseInt(e.detail.value, 10);
-    this.setData({
-      assigneeIndex: idx,
-      'draft.assignee': this.data.memberNames[idx],
-    });
+    this._assignMember(idx, true);
+  },
+
+  onOwnerModeChange(e) {
+    const mode = e.currentTarget.dataset.mode;
+    const d = this.data.draft;
+    if (!d || (mode !== 'self' && mode !== 'other')) return;
+    const me = this.meName || '我';
+    const names = this.data.memberNames || [];
+    if (mode === 'self') {
+      const idx = names.indexOf(me);
+      this._assignMember(idx >= 0 ? idx : 0, false);
+      return;
+    }
+    let idxOther = -1;
+    for (let i = 0; i < names.length; i++) { if (names[i] !== me) { idxOther = i; break; } }
+    if (idxOther === -1) {
+      wx.showToast({ title: '还没有家人成员，请先邀请家人', icon: 'none' });
+      return;
+    }
+    this._assignMember(idxOther, true);
   },
 
   onVisibilityChange(e) {
@@ -613,7 +839,13 @@ Page({
     });
   },
 
-  cancelDraft() { this.setData({ draft: null, similarHint: null, dupExisting: null }); },
+  cancelDraft() {
+    this._featureDraftTrigger = false;
+    this.setData({
+      draft: null, similarHint: null, dupExisting: null,
+      ownerMode: 'self', ownerResultText: '记在我名下，确认后直接进入「进行中」', saveButtonText: '',
+    });
+  },
 
   confirmSave() {
     // P1：订阅授权必须在用户 tap 同步栈内触发，结果缓存到实例供保存成功后消费。
@@ -628,20 +860,48 @@ Page({
       wx.showToast({ title: '事项不能为空', icon: 'none' });
       return;
     }
+    const names = this.data.memberNames || [];
+    const ids = this.data.memberIds || [];
+    const isSelf = this.data.ownerMode === 'self' && !d.assigneeUnknown;
+    const owner = isSelf ? (this.meName || '我') : (d.assignee || this.meName || '我');
+    const ownerIdx = names.indexOf(owner);
+    // P2 草稿负责人不在当前家庭成员中：禁止兜底绑成「我」或落无主任务而让 viewType/state 打架，
+    // 必须显式改派给家庭成员或改为「我来做」。同时防御 assigneeUnknown 标记缺失的绕过路径。
+    if (d.assigneeUnknown || (!isSelf && ownerIdx === -1)) {
+      const self = this;
+      wx.showModal({
+        title: '负责人不在家庭成员中',
+        content: '「' + (d.assignee || '未指定') + '」不是当前家庭角色，请改派给家庭成员，或改为「我来做」。',
+        confirmText: '改为我来做',
+        cancelText: '返回修改',
+        success: function (r) {
+          if (r.confirm) self.onOwnerModeChange({ currentTarget: { dataset: { mode: 'self' } } });
+        },
+      });
+      return;
+    }
     if (this._saving) return;
     this._saving = true;
     const self = this;
-    const owner = d.assignee || this.meName || '我';
+    const selfIdx = names.indexOf(this.meName || '我');
+    const assigneeId = isSelf
+      ? (ids[selfIdx >= 0 ? selfIdx : 0] || '')
+      : (d.assigneeId || (ownerIdx >= 0 ? ids[ownerIdx] : ''));
+    // viewType 与 state 双轨一致：follow_up 人工标记保留，其余按归属归一化。
+    const vt = d.viewType === 'follow_up'
+      ? 'follow_up'
+      : (isSelf ? 'todo' : 'wait_other');
     const demo = store.isDemoMode();
     taskStore.create({
       title: d.title.trim(),
       note: d.note || '',
       location: d.location || '',
       assignee: owner,
+      assigneeId: assigneeId,
       visibility: d.visibility,
-      viewType: d.viewType,
+      viewType: vt,
       // 自己给自己建的事直接进入「进行中」，跳过「接下」这一步。
-      state: owner === this.meName ? 'active' : 'pending',
+      state: isSelf ? 'active' : 'pending',
       dueAt: d.dueAt || 0,
       dueText: d.dueText || '',
       repeat: d.repeat || '',
@@ -681,7 +941,11 @@ Page({
       }
       // 草稿已落库：清空表单，避免从详情页删除后返回时残留「幽灵草稿」，
       // 也让连续记账从空白开始，避免新内容被误追加到旧句尾。
-      self.setData({ draft: null, similarHint: null, dupExisting: null, rawText: '' });
+      self._featureDraftTrigger = false;
+      self.setData({
+        draft: null, similarHint: null, dupExisting: null, rawText: '',
+        ownerMode: 'self', ownerResultText: '记在我名下，确认后直接进入「进行中」', saveButtonText: '',
+      });
       wx.showToast({
         title: demo ? '已创建（演示数据不保留）' : '已创建事务',
         icon: 'success',

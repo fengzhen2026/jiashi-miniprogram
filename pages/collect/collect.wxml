@@ -22,6 +22,20 @@
     <text class="birthday-entry-arrow">›</text>
   </view>
 
+  <!-- 能力轮换位：每次进页换一张，点击填入并现场试算；草稿出现时隐藏，生日卡原样不动 -->
+  <view wx:if="{{!draft && featureCard}}" class="feature-entry" hover-class="feature-entry-hover" bindtap="applyFeature">
+    <view class="feature-head">
+      <text class="feature-eyebrow">今日能力 · 每次进来换一张</text>
+      <text class="feature-swap" catchtap="swapFeature">换一个</text>
+    </view>
+    <view class="feature-title-row">
+      <text class="feature-title">{{featureCard.title}}</text>
+      <text class="feature-try">点一下填入试试 ›</text>
+    </view>
+    <text class="feature-sample">「{{featureCard.sample}}」</text>
+    <text class="feature-result">{{featureCard.result}}</text>
+  </view>
+
   <!-- 输入区 -->
   <view class="card">
     <view class="raw-input-wrap">
@@ -48,6 +62,23 @@
     </view>
 
     <view wx:if="{{draft.degradeTip}}" class="degrade-tip">{{draft.degradeTip}}</view>
+
+    <!-- 归属条：草稿首屏前置，先说清「我来做」还是「派给家人」 -->
+    <view class="owner-bar {{ownerMode === 'other' ? 'other' : ''}}">
+      <text class="owner-label">这件事谁来做？</text>
+      <view class="owner-opts">
+        <view class="owner-opt {{ownerMode === 'self' ? 'sel' : ''}}" data-mode="self" bindtap="onOwnerModeChange">我来做（默认）</view>
+        <view class="owner-opt {{ownerMode === 'other' ? 'sel' : ''}}" data-mode="other" bindtap="onOwnerModeChange">派给家人 ›</view>
+      </view>
+      <picker wx:if="{{ownerMode === 'other'}}" class="owner-member" mode="selector" range="{{memberNames}}" value="{{assigneeIndex}}" bindchange="onAssigneeChange">
+        <view class="field-value-wrap"><view class="field-value">{{draft.assignee || '选择家人'}} ›</view></view>
+      </picker>
+      <view wx:if="{{draft.assigneeUnknown}}" class="owner-unknown">负责人「{{draft.assignee}}」不在当前家庭成员中，请在上方选择具体家人</view>
+      <view class="owner-result">{{ownerResultText}}</view>
+    </view>
+    <view wx:if="{{draft.featureHit && draft.hitBits.length > 0}}" class="hit-tags">
+      <text class="hit-tag" wx:for="{{draft.hitBits}}" wx:key="*this">{{item}}</text>
+    </view>
 
     <view wx:if="{{similarHint}}" class="similar-strip" bindtap="viewSimilar">
       <view class="similar-icon" aria-hidden="true"></view>
@@ -85,22 +116,14 @@
       <view wx:for="{{draft.locationCandidates}}" wx:key="name" class="loc-chip" data-name="{{item.name}}" bindtap="onLocationCandidate">{{item.name}}</view>
     </view>
     <view class="field">
-      <text class="field-label">负责人</text>
-      <picker mode="selector" range="{{memberNames}}" value="{{assigneeIndex}}" bindchange="onAssigneeChange">
-        <view class="field-value">{{draft.assignee || '未指定'}} ›</view>
-      </picker>
-    </view>
-    <view class="field">
-      <text class="field-label">可见范围</text>
+      <text class="field-label">谁看得到</text>
       <picker mode="selector" range="{{visibilityLabels}}" value="{{visibilityIndex}}" bindchange="onVisibilityChange">
         <view class="field-value">{{draft.visibilityLabel}} ›</view>
       </picker>
     </view>
     <view class="field">
       <text class="field-label">分类</text>
-      <picker mode="selector" range="{{viewLabels}}" value="{{viewIndex}}" bindchange="onViewChange">
-        <view class="field-value">{{draft.viewLabel}} ›</view>
-      </picker>
+      <view class="field-value">{{draft.viewLabel}}</view>
     </view>
 
     <view wx:if="{{draft.needsConfirm.length > 0}}" class="confirm-tip">
@@ -115,7 +138,7 @@
 <view wx:if="{{draft}}" class="dock-bar">
   <view class="dock-inner">
     <button class="ghost-button dock-btn" bindtap="cancelDraft">取消</button>
-    <button class="primary-button dock-btn" bindtap="confirmSave">{{draft.negated ? '仍要创建' : '确认创建'}}</button>
+    <button class="primary-button dock-btn" bindtap="confirmSave">{{saveButtonText || (draft.negated ? '仍要创建' : '确认创建')}}</button>
   </view>
 </view>
 

@@ -597,9 +597,11 @@ Page({
     for (let i = 0; i < list.length; i++) if (list[i].id === id) { target = list[i]; break; }
     if (!target || target.disabled) return;
     this.setData({ transferVisible: false });
-    // 直接绑定目标成员 uid，避免按姓名反查在重名/改名时失配。
+    // 直接绑定目标成员 uid，避免按姓名反查在重名/改名时失配；
+    // 同步写 viewType，保证本地模式（不按 assigneeId 重算）与云端 viewerViewType 同口径。
+    const vt = this.data.task && this.data.task.viewType === 'follow_up' ? 'follow_up' : 'wait_other';
     this.updateWithLog(
-      { assignee: target.name, assigneeId: target.id, state: 'pending' },
+      { assignee: target.name, assigneeId: target.id, state: 'pending', viewType: vt },
       this.signerName() + ' 转交给 ' + target.name,
       'transfer'
     );

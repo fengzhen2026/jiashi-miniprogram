@@ -436,7 +436,7 @@ function createTaskStore() {
           // 显式标记「用户亲手创建」：退出演示的统计只看本标记。
           // 没有它，与内置示例同文的内容会被签名兜底误判成示例，弹层永远显示 N=0。
           seed: false,
-          location: payload.location || '', assignee: payload.assignee || '',
+          location: payload.location || '', assignee: payload.assignee || '', assigneeId: payload.assigneeId || '',
           visibility: payload.visibility || 'core_family',
           viewType: payload.viewType || 'todo', state: payload.state || 'pending',
           dueAt: payload.dueAt || 0, dueText: payload.dueText || '',
