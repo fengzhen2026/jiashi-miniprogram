@@ -256,7 +256,11 @@
 .birthday-entry-icon { font-size: 44rpx; line-height: 1; }
 .birthday-entry-text { flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
 .birthday-entry-title { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
-.birthday-entry-sub { font-size: var(--fs-footnote); color: var(--label-3); }
+.birthday-entry-sub { font-size: var(--fs-footnote); color: var(--label-3); line-height: 1.5; }
+.birthday-entry-result {
+  align-self: flex-start; font-size: var(--fs-caption); color: var(--success);
+  background: var(--success-subtle); border-radius: 8rpx; padding: 4rpx 12rpx; margin-top: 4rpx;
+}
 .birthday-entry-arrow { font-size: 40rpx; color: var(--label-3); }
 
 /* 生日录入弹层 */
@@ -276,28 +280,6 @@
 .birthday-save { margin-top: 16rpx; }
 
 /* ---------- 能力轮换位：轻量虚线卡，草稿出现时隐藏 ---------- */
-.feature-entry {
-  display: flex; flex-direction: column; gap: 8rpx;
-  background: var(--brand-subtle); border: 1rpx dashed var(--brand-light);
-  border-radius: 20rpx; padding: 20rpx 24rpx; margin-bottom: 24rpx;
-}
-.feature-entry-hover { opacity: .72; }
-.feature-head { display: flex; align-items: center; justify-content: space-between; }
-.feature-eyebrow { font-size: var(--fs-caption); color: var(--brand); }
-.feature-swap {
-  font-size: var(--fs-caption); color: var(--brand);
-  border: 1rpx solid var(--brand-line); border-radius: 10rpx;
-  padding: 4rpx 14rpx; background: #fff;
-}
-.feature-title-row { display: flex; align-items: center; justify-content: space-between; }
-.feature-title { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
-.feature-try { font-size: var(--fs-caption); color: var(--brand); }
-.feature-sample { font-size: var(--fs-footnote); color: var(--label-2); line-height: 1.5; }
-.feature-result {
-  align-self: flex-start; font-size: var(--fs-caption); color: var(--success);
-  background: var(--success-subtle); border-radius: 8rpx; padding: 4rpx 12rpx;
-}
-
 /* ---------- 归属条：草稿首屏前置，先说清谁来做 ---------- */
 .owner-bar {
   background: var(--brand-subtle); border: 1rpx solid var(--brand-line);

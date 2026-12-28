@@ -91,10 +91,51 @@ Page({
     // 从其他 tab 返回或跨天回到前台：日期、节气、逾期判定基准全部失效，必须整页重算。
     // 原生 tabBar 无法被遮罩覆盖，用户可能切走再回来：确认层状态必须复位，避免残留。
     if (this.data.exitConfirm) this.setData({ exitConfirm: false });
+    // 每次进入/返回首页必换一句推荐；游标在 onShow 入口直接递增，不受 loadAll 成败与防抖影响。
+    this._advanceHintCursor();
+    if (this.data.viewState === 'ready') this._refreshCollectHint();
     this.refreshChrome();
     if (this.data.viewState !== 'loading') this.loadAll();
     this.loadWeather();
     this.loadHomeCount();
+  },
+
+  _hintKey() {
+    const isDemo = !!store.isDemoMode();
+    const famCtx = typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
+    return HINT_KEY_PREFIX + (isDemo ? 'demo' : 'live') + '_' + (famCtx.familyId || 'none');
+  },
+
+  _advanceHintCursor() {
+    try {
+      const key = this._hintKey();
+      const cursor = (parseInt(wx.getStorageSync(key), 10) || 0) + 1;
+      wx.setStorageSync(key, cursor);
+      return cursor;
+    } catch (e) { return 1; }
+  },
+
+  // 用最近一次成功加载的成员/任务缓存即时刷新「试试」话术，loadAll 失败时也不回退旧句。
+  _refreshCollectHint() {
+    const ctx = this._hintCtx || { members: [], tasks: [], isDemo: !!store.isDemoMode() };
+    const key = this._hintKey();
+    let cursor = 0;
+    let recentHints = [];
+    try {
+      cursor = parseInt(wx.getStorageSync(key), 10) || 0;
+      const storedRecent = wx.getStorageSync(key + '_recent');
+      if (Array.isArray(storedRecent)) recentHints = storedRecent;
+    } catch (e) {}
+    const excludeTitles = (ctx.tasks || []).filter(function (t) {
+      return t && t.state !== 'done' && t.title;
+    }).slice(0, 20).map(function (t) { return t.title; });
+    const hint = recommend.pickHint({
+      members: ctx.members, tasks: ctx.tasks, isDemo: ctx.isDemo, cursor: cursor,
+      prev: this.data.collectHint, recent: recentHints, excludeTitles: excludeTitles,
+    });
+    recentHints = [hint].concat(recentHints.filter(function (h) { return h !== hint; })).slice(0, 3);
+    try { wx.setStorageSync(key + '_recent', recentHints); } catch (e) {}
+    this.setData({ collectHint: hint });
   },
 
   // 头部文案：日期行 + 农历节日 / 节气 / 农历初一十五（全部本地计算，无网络依赖）
@@ -310,17 +351,12 @@ Page({
       const hintKey = HINT_KEY_PREFIX + (isDemo ? 'demo' : 'live') + '_' + (famCtx.familyId || 'none');
       let cursor = 0;
       let recentHints = [];
+      // 游标已在 onShow 入口递增，此处只读，避免冷启动连调或快速返回时漏换。
+      self._hintCtx = { members: members, tasks: tasks, isDemo: isDemo };
       try {
         cursor = parseInt(wx.getStorageSync(hintKey), 10) || 0;
         const storedRecent = wx.getStorageSync(hintKey + '_recent');
         if (Array.isArray(storedRecent)) recentHints = storedRecent;
-        // 冷启动 onLoad + onShow 会连调两次 loadAll：300ms 内合并为一次递增
-        const now = Date.now();
-        if (!self._lastHintTick || now - self._lastHintTick > 300) {
-          cursor += 1;
-          self._lastHintTick = now;
-          wx.setStorageSync(hintKey, cursor);
-        }
       } catch (e) {}
       // 首页空态话术、收集卡与创建页共用同一推荐引擎与游标，保持两页一致。
       const starters = recommend.buildRecommendations({

@@ -36,25 +36,27 @@ const VIEWS = [
 // need(d) 是门禁：解析不出承诺能力位的卡不入池，避免「卡名标榜的能力实际没露出」。
 // demoSafe=false 的含人名样本在演示模式禁用；正式模式同样受 need(d) 约束（无对应成员即自动剔除）。
 const FEATURE_CANDIDATES = [
-  { title: '出行一句话拆好', sample: '后天早上七点半从北京飞广州的航班', demoSafe: true,
+  { title: '出行一句话拆好', icon: '✈️', sample: '后天早上七点半从北京飞广州的航班', demoSafe: true,
     need: function (d) { return d.isTrip && !!d.dueText; } },
-  { title: '隐私自动分级', sample: '下周三去医院拿我的体检报告', demoSafe: true,
+  { title: '隐私自动分级', icon: '🔒', sample: '下周三去医院拿我的体检报告', demoSafe: true,
     need: function (d) { return d.visibility === 'only_me' && !!d.dueText; } },
-  { title: '周期安排自动排', sample: '每周六上午十点全家大扫除', demoSafe: true,
+  { title: '周期安排自动排', icon: '🔁', sample: '每周六上午十点全家大扫除', demoSafe: true,
     need: function (d) { return !!d.repeat && !!d.dueText; } },
-  { title: '取件顺手记', sample: '周六下午去菜鸟驿站取快递', demoSafe: true,
+  { title: '取件顺手记', icon: '📦', sample: '周六下午去菜鸟驿站取快递', demoSafe: true,
     need: function (d) { return !!d.dueText && !!d.location; } },
-  { title: '买菜买东西，说一句', sample: '明天去盒马买点菜', demoSafe: true,
+  { title: '买菜买东西，说一句', icon: '🛒', sample: '明天去盒马买点菜', demoSafe: true,
     need: function (d) { return !!d.dueText && !!d.location; } },
-  { title: '接娃不忘，还能交办', sample: '每周四下午4点半去实验小学接朵朵，让爸爸接', demoSafe: false,
+  { title: '接娃不忘，还能交办', icon: '🎒', sample: '每周四下午4点半去实验小学接朵朵，让爸爸接', demoSafe: false,
     need: function (d) { return !!d.assignee && d.viewType === 'wait_other' && !!d.repeat; } },
-  { title: '要问要催，单独成桶', sample: '让爸爸下周问一下钢琴老师的情况', demoSafe: false,
+  { title: '要问要催，单独成桶', icon: '📮', sample: '让爸爸下周问一下钢琴老师的情况', demoSafe: false,
     need: function (d) { return !!d.assignee && d.viewType === 'follow_up'; } },
-  { title: '缴费也能交办', sample: '让爸爸下周去学校交朵朵的学费', demoSafe: false,
+  { title: '缴费也能交办', icon: '🧾', sample: '让爸爸下周去学校交朵朵的学费', demoSafe: false,
     need: function (d) { return !!d.assignee && d.viewType === 'wait_other'; } },
-  { title: '带娃看病，记得准', sample: '下周三带朵朵去医院看牙', demoSafe: false,
+  { title: '带娃看病，记得准', icon: '🏥', sample: '下周三带朵朵去医院看牙', demoSafe: false,
     need: function (d) { return !!d.dueText && !!d.location; } },
 ];
+// 原位轮询周期：每 6 次进页出现 1 次「记一个生日」，其余 5 次为能力卡。
+const PROMO_CYCLE = 6;
 
 // 与 onboarding 能力卡同一口径：语义型能力位排在 location 之前，最多取 3 位。
 function featureBits(d) {
@@ -94,7 +96,7 @@ Page({
     visibilityIndex: 1,
     viewLabels: ['待我处理', '等对方', '需跟进'],
     viewIndex: 0,
-    // 能力轮换位（按当前成员上下文现场门禁，草稿出现时隐藏）
+    // 原生日卡位原位轮询（生日每 6 次 1 次，其余为现场门禁后的能力卡；草稿出现时隐藏）
     featureCard: null,
     // 归属条：草稿首屏前置，先说清「我来做」还是「派给家人」
     ownerMode: 'self',
@@ -224,15 +226,25 @@ Page({
       try { d = ai.parseText(c.sample, ctx); } catch (e) { return false; }
       return !!d && c.need(d);
     });
-    if (!pool.length) { this.setData({ featureCard: null }); return; }
     let cursor = 0;
     try { cursor = parseInt(wx.getStorageSync(this._featureKey()), 10) || 0; } catch (e) {}
-    const item = pool[Math.abs(cursor) % pool.length];
+    cursor = Math.max(1, cursor);
+    // 原位轮询：每 6 次进页第 1 张为「记一个生日」，其余 5 次按序号轮转能力卡。
+    // 能力卡池随成员上下文动态变化，但生日出现周期恒定；所有卡均过现场门禁。
+    const k = Math.floor((cursor - 1) / PROMO_CYCLE);
+    const r = (cursor - 1) % PROMO_CYCLE;
+    if (r === 0 || !pool.length) {
+      this.setData({ featureCard: { kind: 'birth', title: '记一个生日', icon: '🎂', sample: '', result: '' } });
+      return;
+    }
+    const item = pool[(k * (PROMO_CYCLE - 1) + (r - 1)) % pool.length];
     let parsed = null;
     try { parsed = ai.parseText(item.sample, ctx); } catch (e) {}
     const bits = featureBits(parsed);
     this.setData({
       featureCard: {
+        kind: 'cap',
+        icon: item.icon,
         title: item.title,
         sample: item.sample,
         result: bits.length ? bits.join(' · ') : '已拆成结构化草稿',
@@ -245,9 +257,16 @@ Page({
     this._refreshFeature();
   },
 
+  // 原位主卡统一入口：生日态打开生日弹层，能力态填入话术并现场解析。
+  onPromoTap() {
+    const card = this.data.featureCard;
+    if (card && card.kind === 'cap') this.applyFeature();
+    else this.openBirthday();
+  },
+
   applyFeature() {
     const card = this.data.featureCard;
-    if (!card) return;
+    if (!card || card.kind !== 'cap') return;
     this._featureDraftTrigger = true;
     this.setData({ rawText: card.sample });
     wx.showToast({ title: '已填入，点「帮我整理」即可', icon: 'none', duration: 1500 });

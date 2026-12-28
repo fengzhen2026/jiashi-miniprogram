@@ -12,28 +12,25 @@
 
   <view wx:if="{{demoMode}}" style="background:#fff7e6;border:1rpx solid #f5d99a;border-radius:16rpx;padding:20rpx 24rpx;margin-bottom:24rpx;font-size:23rpx;color:#8a5a00;line-height:1.6;">演示模式下创建的记录只用于体验，退出演示后不会保留。</view>
 
-  <!-- 生日入口：周期提醒，独立于一句话事务录入 -->
-  <view class="birthday-entry" hover-class="birthday-entry-hover" bindtap="openBirthday">
-    <text class="birthday-entry-icon">🎂</text>
-    <view class="birthday-entry-text">
-      <text class="birthday-entry-title">记一个生日</text>
-      <text class="birthday-entry-sub">每年自动提醒 · 支持农历 · 按关系设隐私</text>
-    </view>
-    <text class="birthday-entry-arrow">›</text>
-  </view>
-
-  <!-- 能力轮换位：每次进页换一张，点击填入并现场试算；草稿出现时隐藏，生日卡原样不动 -->
-  <view wx:if="{{!draft && featureCard}}" class="feature-entry" hover-class="feature-entry-hover" bindtap="applyFeature">
-    <view class="feature-head">
-      <text class="feature-eyebrow">今日能力 · 每次进来换一张</text>
-      <text class="feature-swap" catchtap="swapFeature">换一个</text>
-    </view>
-    <view class="feature-title-row">
-      <text class="feature-title">{{featureCard.title}}</text>
-      <text class="feature-try">点一下填入试试 ›</text>
-    </view>
-    <text class="feature-sample">「{{featureCard.sample}}」</text>
-    <text class="feature-result">{{featureCard.result}}</text>
+  <!-- 原位轮询：原「记一个生日」卡位每次进页换一张（生日每 6 次出现 1 次，其余为能力卡）；草稿出现时隐藏 -->
+  <view wx:if="{{!draft}}" class="birthday-entry" hover-class="birthday-entry-hover" bindtap="onPromoTap">
+    <block wx:if="{{featureCard && featureCard.kind === 'cap'}}">
+      <text class="birthday-entry-icon">{{featureCard.icon}}</text>
+      <view class="birthday-entry-text">
+        <text class="birthday-entry-title">{{featureCard.title}}</text>
+        <text class="birthday-entry-sub">「{{featureCard.sample}}」</text>
+        <text class="birthday-entry-result">{{featureCard.result}}</text>
+      </view>
+      <text class="birthday-entry-arrow">›</text>
+    </block>
+    <block wx:else>
+      <text class="birthday-entry-icon">🎂</text>
+      <view class="birthday-entry-text">
+        <text class="birthday-entry-title">记一个生日</text>
+        <text class="birthday-entry-sub">每年自动提醒 · 支持农历 · 按关系设隐私</text>
+      </view>
+      <text class="birthday-entry-arrow">›</text>
+    </block>
   </view>
 
   <!-- 输入区 -->
