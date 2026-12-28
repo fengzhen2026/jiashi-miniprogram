@@ -1113,9 +1113,13 @@ Page({
   removeItem(e) {
     const self = this;
     const id = Number(e.currentTarget.dataset.id);
+    // 有本机保存的密文时，把「删记录 = 同时销毁本机口令」说清楚，避免用户误以为只是删了云端记录
+    const hasLocalSecret = !!home.getSecretValue(id);
     wx.showModal({
       title: '删除这条记录？',
-      content: '删除后无法恢复。',
+      content: hasLocalSecret
+        ? '删除后，这条记录在云端的名称、分类、位置会被清除；保存在本机的密码值也会同步销毁，无法找回。'
+        : '删除后无法恢复。',
       success: function (r) {
         if (!r.confirm) return;
         home.createStore().remove(id).then(function (res) {

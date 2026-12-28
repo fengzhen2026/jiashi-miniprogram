@@ -131,5 +131,17 @@ p3.copyValue({ currentTarget: { dataset: { id: 101 } } });
 ok(lastModal && lastModal.title === '查看本机保存的密码？' && clipboard === 'wifi-pass-888',
   'T15 复制明文同样需先确认，确认后写入剪贴板', clipboard);
 
+// ---------- T16-T17 删除确认文案随「是否有本机密文」变化 ----------
+modalConfirm = false; lastModal = null;
+p3.removeItem({ currentTarget: { dataset: { id: 999 } } });
+ok(lastModal && lastModal.title === '删除这条记录？' && lastModal.content === '删除后无法恢复。',
+  'T16 无本机密文的记录：删除确认文案保持原样', lastModal && lastModal.content);
+
+home.setSecretValue(888, 'door-pass-666');
+lastModal = null;
+p3.removeItem({ currentTarget: { dataset: { id: 888 } } });
+ok(lastModal && lastModal.content.indexOf('本机的密码值也会同步销毁') >= 0 && lastModal.content.indexOf('无法找回') >= 0,
+  'T17 有本机密文的记录：删除确认写明云端清记录 + 本机同步销毁密码值', lastModal && lastModal.content);
+
 console.log('\nRESULT pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);
