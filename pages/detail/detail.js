@@ -366,7 +366,7 @@ Page({
       visibilityLabel: VIS_LABEL[found.visibility] || '仅自己',
       // 与列表红字口径一致：统一逾期判定，已完成/已婉拒/已软删均不算逾期
       isOverdue: overdueUtil.isOverdue(found, Date.now()),
-      canRemove: canRemoveTask(found, self.data.meId, store.isDemoMode()),
+      canRemove: canRemoveTask(found, this.data.meId, store.isDemoMode()),
       logViews: logViews,
       dueDate: due.toDateStr(found.dueAt),
       dueDateLabel: due.toDateLabel(found.dueAt),

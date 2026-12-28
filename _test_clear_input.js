@@ -418,6 +418,23 @@ require(path.join(appDir, 'pages', 'detail', 'detail.js'));
   detail.data.receiptSuggestLabel + '/' + detail.data.receiptText);
   detail.cancelComplete();
 
+  // 防回归：detail._recomputeView 内部不得引用未定义变量 self（12-25 canRemove 行笔误曾导致详情页必现「加载失败，请重试」）
+  if (!storeStub.dueTextOf) storeStub.dueTextOf = function (t) { return (t && t.dueText) || ''; };
+  const dPage = makePage(detailDef);
+  dPage.data.meId = 'me-100';
+  dPage.data.activeMemberId = 'me-100';
+  dPage.data.members = [{ id: 'me-100', name: '我' }, { id: 'other-1', name: '妈妈' }];
+  let recomputeErr = '';
+  try {
+    dPage._recomputeView({ id: 't-rec', title: '测详情视图', state: 'active', viewType: 'wait_other', visibility: 'core_family', assigneeId: 'other-1', logs: [], dueAt: 0 });
+  } catch (e) { recomputeErr = String(e && e.message || e); }
+  ok(recomputeErr === '' && dPage.data.canRemove === false && dPage.data.viewLabel,
+    'CLR-DETAIL-01 _recomputeView 无未定义 self 引用且 canRemove 按当前 meId 计算', recomputeErr);
+
+  dPage.data.meId = 'other-1';
+  dPage._recomputeView({ id: 't-rec', title: '测详情视图', state: 'active', viewType: 'wait_other', visibility: 'core_family', assigneeId: 'other-1', logs: [], dueAt: 0 });
+  ok(dPage.data.canRemove === true, 'CLR-DETAIL-02 meId 与 assigneeId 一致时 canRemove=true（确认未读错上下文）');
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(function (err) {
