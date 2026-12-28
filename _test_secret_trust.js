@@ -8,9 +8,13 @@ global.wx = {
   getStorageSync: (k) => (mem[k] === undefined ? '' : mem[k]),
   setStorageSync: (k, v) => { mem[k] = v; },
   removeStorageSync: (k) => { delete mem[k]; },
-  showModal: () => {},
+  showModal: (o) => { lastModal = o; if (o && typeof o.success === 'function') o.success({ confirm: modalConfirm, cancel: !modalConfirm }); },
+  setClipboardData: (o) => { clipboard = (o && o.data) || ''; if (o && typeof o.success === 'function') o.success(); },
   showToast: (o) => { lastToast = (o && o.title) || ''; },
 };
+let lastModal = null;
+let modalConfirm = false;
+let clipboard = '';
 
 let pageDef = null;
 global.Page = (def) => { pageDef = def; };
@@ -29,8 +33,8 @@ function newPage() {
   p.setData = function (patch) {
     Object.keys(patch).forEach((k) => {
       const v = patch[k];
-      if (k.indexOf('.') < 0) { p.data[k] = v; return; }
-      const seg = k.split('.'); let cur = p.data;
+      const seg = k.replace(/\[(\d+)\]/g, '.$1').split('.');
+      let cur = p.data;
       for (let i = 0; i < seg.length - 1; i++) { cur = cur[seg[i]] = cur[seg[i]] || {}; }
       cur[seg[seg.length - 1]] = v;
     });
@@ -85,6 +89,47 @@ ok(lastToast === '已记下，已共享给家人', 'T8 显式共享的回执文�
 lastToast = '';
 p2._afterSave({ data: null, error: null }, { type: 'item', title: '剪刀', category: '工具', value: '', visibility: 'only_me' });
 ok(lastToast === '已记下（仅自己可见）', 'T8b 普通物品回执文案不被改写', lastToast);
+
+// ---------- T9-T14 查看前二次确认 / 15 秒提示 / 换机解释弹层 / 复制同样确认 ----------
+const p3 = newPage();
+p3.data.items = [{ id: 101, isInfo: true, valueShown: false, displayValue: '••••••' }];
+p3.data.all = [{ id: 101, type: 'info', value: '' }];
+function ev(id, idx) { return { currentTarget: { dataset: { id: id, index: idx } } }; }
+
+lastModal = null; modalConfirm = false;
+p3.toggleValueReveal(ev(101, 0));
+ok(lastModal && lastModal.title === '查看本机保存的密码？' && lastModal.content.indexOf('15 秒后自动隐藏') >= 0,
+  'T9 首次点显示先弹二次确认（写明会显示明文与自动隐藏）', lastModal && lastModal.title);
+ok(p3.data.items[0].valueShown === false && wx.getStorageSync('jiashi_jiacang_reveal_ack_v1') !== 1,
+  'T9b 取消确认不展开明文、不写已确认标记');
+
+modalConfirm = true;
+lastModal = null;
+p3.toggleValueReveal(ev(101, 0));
+ok(p3.data.items[0].valueShown === true && p3.data.items[0].displayValue === 'wifi-pass-888',
+  'T10 确认后展开明文', p3.data.items[0].displayValue);
+ok(wx.getStorageSync('jiashi_jiacang_reveal_ack_v1') === 1, 'T10b 确认后本机记住，不再反复打扰');
+
+p3.toggleValueReveal(ev(101, 0)); // 收起
+ok(p3.data.items[0].valueShown === false && p3.data.items[0].displayValue === '••••••', 'T11 再点即收起');
+lastModal = null;
+p3.toggleValueReveal(ev(101, 0)); // 已确认过 → 直接展开
+ok(lastModal === null && p3.data.items[0].valueShown === true, 'T12 已确认后直接展开不再弹窗');
+
+ok(wxml.indexOf('15 秒后自动隐藏') >= 0 && wxml.indexOf('showValueMissingHint') >= 0 && wxml.indexOf('为什么？') >= 0,
+  'T13 明文态倒计时提示与无值态「为什么？」入口已接线');
+
+lastModal = null;
+p3.showValueMissingHint();
+ok(lastModal && lastModal.title === '这个密码为什么看不到？' && lastModal.showCancel === false
+  && lastModal.content.indexOf('云端不保留副本') >= 0 && lastModal.content.indexOf('换机前请先自行备份') >= 0,
+  'T14 换机无值弹出解释（原因+后果+办法）', lastModal && lastModal.title);
+
+wx.removeStorageSync('jiashi_jiacang_reveal_ack_v1');
+clipboard = ''; lastModal = null; modalConfirm = true;
+p3.copyValue({ currentTarget: { dataset: { id: 101 } } });
+ok(lastModal && lastModal.title === '查看本机保存的密码？' && clipboard === 'wifi-pass-888',
+  'T15 复制明文同样需先确认，确认后写入剪贴板', clipboard);
 
 console.log('\nRESULT pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);

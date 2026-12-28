@@ -192,6 +192,7 @@
 .value-where { flex-shrink: 0; font-size: 20rpx; border-radius: 8rpx; padding: 2rpx 10rpx; white-space: nowrap; }
 .value-where-local { color: var(--brand, #0e9488); background: var(--brand-bg, #e6f7f5); }
 .value-where-cloud { color: #c2410c; background: #fff4ed; }
+.value-timer { flex-shrink: 0; font-size: 20rpx; color: var(--label-3, #8a93a0); white-space: nowrap; }
 .value-op { font-size: var(--fs-footnote, 24rpx); color: var(--brand, #0e9488); padding: 4rpx 8rpx; }
 .value-hit { font-size: 20rpx; color: var(--brand, #0e9488); background: var(--brand-bg, #e6f7f5); border-radius: 8rpx; padding: 2rpx 10rpx; }
 .expire-tag { display: inline-block; font-size: 22rpx; border-radius: 8rpx; padding: 2rpx 12rpx; margin-top: 10rpx; background: var(--fill-1, #f2f4f7); color: var(--label-2, #5b6472); }

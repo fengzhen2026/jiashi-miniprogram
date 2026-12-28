@@ -75,12 +75,14 @@
       </view>
       <view wx:if="{{item.isInfo}}" class="value-row">
         <text class="value-text {{item.valueShown ? 'value-open' : ''}}">{{item.displayValue}}</text>
+        <text wx:if="{{item.valueShown}}" class="value-timer">15 秒后自动隐藏</text>
         <text wx:if="{{item.secretLocalOnly}}" class="value-where value-where-local">🔒 仅本机</text>
         <text wx:elif="{{item.secretSharedCloud}}" class="value-where value-where-cloud">☁️ 已共享</text>
         <block wx:if="{{!item.valueMissing}}">
           <text class="value-op" catchtap="toggleValueReveal" data-id="{{item.id}}" data-index="{{index}}">{{item.valueShown ? '隐藏' : '显示'}}</text>
           <text class="value-op" catchtap="copyValue" data-id="{{item.id}}">复制</text>
         </block>
+        <text wx:else class="value-op" catchtap="showValueMissingHint">为什么？</text>
         <text wx:if="{{item.matchedValueText}}" class="value-hit">{{item.matchedValueText}}</text>
       </view>
       <text wx:if="{{item.expire}}" class="expire-tag lv-{{item.expire.level}}">{{item.expire.label}}</text>

@@ -3,6 +3,8 @@
 const home = require('../../utils/home-store');
 
 const VIS_LABEL = { only_me: '仅自己', core_family: '家人可见', family: '家人可见' };
+// 明文查看/复制二次确认的「已确认」标记（本机一次确认后不再打扰）
+const REVEAL_ACK_KEY = 'jiashi_jiacang_reveal_ack_v1';
 
 // 归属标注（不参与权限）：空/记录人本人 → 无冗余徽标；'family' → 全家共用；成员 ID → 显示名快照
 function isSelfBelong(id, meId) { return !id || id === 'self' || (!!meId && id === meId); }
@@ -900,7 +902,25 @@ Page({
   onExpireDate(e) { this.setData({ 'form.expireAt': e.detail.value }); },
   clearExpire() { this.setData({ 'form.expireAt': '' }); },
 
-  // 卡片脱敏：点按显示，15 秒自动回隐（防旁人瞟屏残留）
+  // 明文查看/复制的一次性二次确认：首次弹窗确认后本机记住，取消不记忆；确认只针对「查看/复制」动作
+  _confirmReveal(onOk) {
+    let acked = false;
+    try { acked = wx.getStorageSync(REVEAL_ACK_KEY) === 1; } catch (e) {}
+    if (acked) { onOk(); return; }
+    wx.showModal({
+      title: '查看本机保存的密码？',
+      content: '将显示保存在这台手机上的明文内容，15 秒后自动隐藏。请确认周围无人再看。',
+      confirmText: '查看',
+      cancelText: '取消',
+      success: function (r) {
+        if (!r || !r.confirm) return;
+        try { wx.setStorageSync(REVEAL_ACK_KEY, 1); } catch (e) {}
+        onOk();
+      },
+    });
+  },
+
+  // 卡片脱敏：点按显示，15 秒自动回隐（防旁人瞟屏残留）；首次查看先确认
   toggleValueReveal(e) {
     const id = Number(e.currentTarget.dataset.id);
     const idx = Number(e.currentTarget.dataset.index);
@@ -911,11 +931,23 @@ Page({
       this.setData({ revealedId: null, ['items[' + idx + '].valueShown']: false, ['items[' + idx + '].displayValue']: '••••••' });
       return;
     }
-    this.setData({ revealedId: id, ['items[' + idx + '].valueShown']: true, ['items[' + idx + '].displayValue']: it.value || home.getSecretValue(id) });
     const self = this;
-    this._revealTimer = setTimeout(function () {
-      self.setData({ revealedId: null, ['items[' + idx + '].valueShown']: false, ['items[' + idx + '].displayValue']: '••••••' });
-    }, 15000);
+    this._confirmReveal(function () {
+      self.setData({ revealedId: id, ['items[' + idx + '].valueShown']: true, ['items[' + idx + '].displayValue']: it.value || home.getSecretValue(id) });
+      self._revealTimer = setTimeout(function () {
+        self.setData({ revealedId: null, ['items[' + idx + '].valueShown']: false, ['items[' + idx + '].displayValue']: '••••••' });
+      }, 15000);
+    });
+  },
+
+  // 换机/清缓存后值不在本机：解释原因与后果（替代干巴巴一句「值仅存于原设备」）
+  showValueMissingHint() {
+    wx.showModal({
+      title: '这个密码为什么看不到？',
+      content: '为保证安全，这类内容值默认只保存在录入时的那台手机，云端不保留副本。更换手机或清除小程序缓存后无法恢复，换机前请先自行备份。',
+      showCancel: false,
+      confirmText: '知道了',
+    });
   },
 
   copyValue(e) {
@@ -924,9 +956,11 @@ Page({
     if (!it) return;
     const val = it.value || home.getSecretValue(id);
     if (!val) { wx.showToast({ title: '这条没有可复制的内容', icon: 'none' }); return; }
-    wx.setClipboardData({
-      data: val,
-      success: function () { wx.showToast({ title: '已复制，注意粘贴安全', icon: 'none' }); },
+    this._confirmReveal(function () {
+      wx.setClipboardData({
+        data: val,
+        success: function () { wx.showToast({ title: '已复制，注意粘贴安全', icon: 'none' }); },
+      });
     });
   },
 
