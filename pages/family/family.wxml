@@ -46,8 +46,7 @@
   <view class="card">
     <text class="card-title">可见范围说明</text>
     <view class="vis-row"><text class="tag tag-gray">仅自己</text><text class="vis-desc">只有创建者可见，适合私密健康信息</text></view>
-    <view class="vis-row"><text class="tag tag-blue">核心家人</text><text class="vis-desc">伴侣与孩子可见，家庭默认范围</text></view>
-    <view class="vis-row"><text class="tag tag-green">全家可见</text><text class="vis-desc">所有家庭成员可见</text></view>
+    <view class="vis-row"><text class="tag tag-blue">家人可见</text><text class="vis-desc">所有已加入家庭的成员可见（伴侣、孩子、长辈等）</text></view>
   </view>
 
   <view wx:if="{{canSwitch && members.length > 0}}" class="view-banner">

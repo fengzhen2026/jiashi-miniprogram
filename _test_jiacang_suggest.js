@@ -16,6 +16,7 @@ const tableData = {
     { id: 3, owner_id: 'u2', title: '证件照', location: '书房抽屉', space: '书房', category: '证件', note: '', visibility: 'core_family', family_id: 42, verified_at: null, created_at: '', updated_at: '' },
   ],
   home_item_history: [],
+  home_item_old_locations: [],
 };
 let failTable = null;
 

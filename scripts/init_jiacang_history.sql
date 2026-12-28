@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS home_item_history (
 );
 COMMENT ON TABLE home_item_history IS '家藏通用变更日志：create/edit/visibility/delete；批量位置变更仍写 home_item_moves';
 COMMENT ON COLUMN home_item_history.action IS 'create | edit | visibility | delete';
-COMMENT ON COLUMN home_item_history.field IS 'title | location | space | category | note | visibility';
+COMMENT ON COLUMN home_item_history.field IS 'title | location | space | category | note | visibility | belong_to';
 
 -- 3. RLS + 权限
 ALTER TABLE home_item_history ENABLE ROW LEVEL SECURITY;

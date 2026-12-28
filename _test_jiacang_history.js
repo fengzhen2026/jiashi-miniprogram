@@ -179,6 +179,28 @@ function ok(name, cond, extra) {
   const mapped = home._rowToItem({ id: 9, title: 'x', owner_name: '妈妈', updated_by_name: '', updated_at: now }, 'u1');
   ok('更新人回退创建人', mapped.updatedByName === '妈妈', mapped.updatedByName);
 
+  // 11 单条编辑改位置补写旧位置索引（batch_id 留空、可见性不提升）
+  tableData.home_items.push({ id: 1, owner_id: 'u1', owner_name: '爸爸', title: '学历证书', location: '玄关第二层', space: '玄关', category: '证件', note: '不要忘了', visibility: 'core_family', family_id: 42, verified_at: null, view_count: 0, created_at: now, updated_at: now, updated_by: 'u1', updated_by_name: '爸爸' });
+  tableData.home_item_old_locations.length = 0;
+  calls.length = 0;
+  const r11 = await store.update(1, { location: '客厅书架', space: '客厅', visibility: 'only_me' });
+  const oldRows11 = tableData.home_item_old_locations.filter(x => x.item_id === 1);
+  ok('单条改位置写旧位置索引', !r11.error && oldRows11.length === 1 && oldRows11[0].old_location === '玄关第二层' && oldRows11[0].old_space === '玄关', oldRows11);
+  ok('旧位置索引 batch_id 留空', oldRows11.length === 1 && !oldRows11[0].batch_id, oldRows11);
+  ok('旧位置索引不提升可见性', oldRows11.length === 1 && oldRows11[0].visibility === 'only_me', oldRows11);
+
+  calls.length = 0;
+  const r12 = await store.update(1, { note: '只改备注' });
+  ok('未改位置不写旧位置索引', !r12.error && calls.indexOf('home_item_old_locations.insert') < 0, calls);
+
+  // 12 updateLocked 可改归属，但绝不覆盖可见性（防同名更新静默降权）
+  let row1 = tableData.home_items.find(x => x.id === 1);
+  row1.visibility = 'core_family';
+  const r13 = await store.updateLocked(1, { belongTo: 'u2', visibility: 'only_me', belongFromName: '爸爸', belongToName: '朵朵' });
+  row1 = tableData.home_items.find(x => x.id === 1);
+  ok('同名更新路径可改归属', !r13.error && row1.belong_to === 'u2', row1);
+  ok('同名更新路径不改可见性（防静默降权）', row1.visibility === 'core_family', row1);
+
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('EXCEPTION', e); process.exit(1); });

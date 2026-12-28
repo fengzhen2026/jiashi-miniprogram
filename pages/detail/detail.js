@@ -16,7 +16,7 @@ const VIEW_META = {
 const STATE_LABEL = {
   draft: '草稿', pending: '待接下', active: '进行中', done: '已完成', declined: '已婉拒',
 };
-const VIS_LABEL = { only_me: '仅自己', core_family: '核心家人', family: '全家可见' };
+const VIS_LABEL = { only_me: '仅自己', core_family: '家人可见', family: '家人可见' };
 
 // 完成回执推荐：只读取事务已有字段，不依赖 ai.js，避免测试桩替换后调用失败。
 // 三层匹配：L1 精确短语/模式 → L2 具体动作 → L3 泛化兜底；单组最多贡献 2 项，
@@ -363,7 +363,7 @@ Page({
       viewLabel: vm.label, viewClass: vm.cls,
       stateLabel: STATE_LABEL[found.state] || found.state,
       doneText: doneText,
-      visibilityLabel: VIS_LABEL[found.visibility] || '核心家人',
+      visibilityLabel: VIS_LABEL[found.visibility] || '家人可见',
       // 与列表红字口径一致：统一逾期判定，已完成/已婉拒/已软删均不算逾期
       isOverdue: overdueUtil.isOverdue(found, Date.now()),
       canRemove: canRemoveTask(found, self.data.meId, store.isDemoMode()),

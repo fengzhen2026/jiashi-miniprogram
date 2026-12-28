@@ -20,6 +20,13 @@
     </view>
   </scroll-view>
 
+  <scroll-view wx:if="{{belongChips.length > 1}}" class="belong-tabs" scroll-x>
+    <view class="belong-track">
+      <text class="belong-tab {{activeBelong === 'all' ? 'active' : ''}}" bindtap="switchBelong" data-belong="all">全部人</text>
+      <text wx:for="{{belongChips}}" wx:key="id" class="belong-tab {{activeBelong === item.id ? 'active' : ''}}" bindtap="switchBelong" data-belong="{{item.id}}">{{item.label}}</text>
+    </view>
+  </scroll-view>
+
   <view wx:if="{{showRecommend && !editorOpen && !reorgOpen && !historyOpen}}" class="recommend-row">
     <text class="recommend-label">你可能想记录</text>
     <view class="chip-row chip-row-wrap">
@@ -58,6 +65,7 @@
         <text wx:if="{{item.iconView.type === 'emoji'}}" class="item-icon">{{item.iconView.emoji}}</text>
         <view wx:else class="item-icon-initial" style="background:{{item.iconView.bg}};color:{{item.iconView.fg}}">{{item.iconView.char}}</view>
         <text class="item-title">{{item.title}}</text>
+        <text wx:if="{{item.belongLabel}}" class="belong-tag">{{item.belongLabel}}</text>
         <text class="vis-tag {{item.private ? 'vis-private' : 'vis-shared'}}">{{item.visibilityLabel}}</text>
       </view>
       <view wx:if="{{!item.isInfo || item.location}}" class="item-loc-row">
@@ -225,6 +233,22 @@
       <view class="field">
         <text class="field-label note-toggle" catchtap="toggleNote">备注（可选） {{noteOpen ? '▴' : '▾'}}</text>
         <input wx:if="{{noteOpen}}" class="field-input" value="{{form.note}}" data-field="note" bindinput="onField" placeholder="补充说明" placeholder-class="ph" />
+      </view>
+
+      <view class="field" wx:if="{{belongChips.length > 1}}">
+        <text class="field-label">谁的东西</text>
+        <view class="belong-chips">
+          <view wx:for="{{belongChips}}" wx:key="id" class="belong-chip {{form.belongTo === item.value || (!form.belongTo && item.id === 'self') ? 'active' : ''}}" data-id="{{item.id}}" data-value="{{item.value}}" catchtap="onBelong">{{item.label}}</view>
+        </view>
+        <text wx:if="{{belongOrphan}}" class="belong-orphan-tip">原归属成员已离开，请重新选择归属</text>
+      </view>
+
+      <view wx:if="{{belongConfirmVisible}}" class="belong-confirm">
+        <text class="belong-confirm-title">{{belongConfirmTitle}}</text>
+        <view class="belong-confirm-ops">
+          <view class="belong-confirm-opt {{form.visibility === 'only_me' ? 'active' : ''}}" data-key="only_me" catchtap="onBelongVisibility">仅自己</view>
+          <view class="belong-confirm-opt {{form.visibility !== 'only_me' ? 'active' : ''}}" data-key="core_family" catchtap="onBelongVisibility">家人可见</view>
+        </view>
       </view>
 
       <view class="field">

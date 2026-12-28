@@ -581,7 +581,7 @@ function norm(v) {
   return String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
 }
 function nowIso() { return new Date().toISOString(); }
-function visLabel(v) { return v === 'only_me' ? '仅自己可见' : (v === 'core_family' ? '核心家人可见' : '全家可见'); }
+function visLabel(v) { return v === 'only_me' ? '仅自己可见' : '家人可见'; }
 
 function getSession() {
   return cloud.auth.getSession().then(function (r) {
@@ -630,6 +630,13 @@ function diffSummary(oldRow, newRow, patch) {
     const av = patch.visibility;
     if (bv !== av) parts.push('可见性：' + visLabel(bv) + ' → ' + visLabel(av));
   }
+  if (patch.belongTo !== undefined) {
+    const b = norm(oldRow.belong_to);
+    const a = norm(patch.belongTo);
+    if (b !== a) {
+      parts.push('归属：' + (patch.belongFromName || b || '自己') + ' → ' + (patch.belongToName || a || '自己'));
+    }
+  }
   // 安全红线 1：value 永不进历史明文，只记「内容已修改」。
   // 有效值口径：云端行值 ‖ 本地 secret（敏感值云端恒空，需从本地取旧值比对）
   if (patch.value !== undefined) {
@@ -642,14 +649,16 @@ function diffSummary(oldRow, newRow, patch) {
 }
 const HIST_LABEL = HIST_FIELD_LABEL;
 
-function historyRow(item, action, summary, actor, patch) {
+function historyRow(item, action, summary, actor, patch, detail) {
   const visibility = (patch && patch.visibility !== undefined) ? patch.visibility : (item.visibility || 'only_me');
   const fam = (visibility !== 'only_me') ? (item.family_id || null) : null;
   return {
     item_id: Number(item.id), owner_id: item.owner_id || '',
     family_id: fam ? Number(fam) : null,
     visibility: visibility, action: action,
-    field: null, from_value: null, to_value: summary || null,
+    field: (detail && detail.field) || null,
+    from_value: (detail && detail.from_value) || null,
+    to_value: summary || null,
     actor_name: actor || '', created_at: nowIso(),
   };
 }
@@ -666,6 +675,7 @@ function rowToItem(row, me) {
     category: row.category || '',
     note: row.note || '',
     photoKey: row.photo_key || '',
+    belongTo: row.belong_to || '',
     visibility: row.visibility || 'only_me',
     verifiedAt: row.verified_at || null,
     viewCount: Number(row.view_count || 0),
@@ -692,6 +702,7 @@ function itemToRow(payload, ctx) {
     space: norm(payload.space) || '其他',
     category: norm(payload.category),
     note: norm(payload.note),
+    belong_to: norm(payload.belongTo).slice(0, 64),
     visibility: visibility,
     updated_at: nowIso(),
     type: payload.type === 'info' ? 'info' : 'item',
@@ -779,6 +790,7 @@ function createStore() {
           row.value = patch.secretLocal ? '' : norm(patch.value);
         }
         if (patch.photoKey !== undefined) row.photo_key = patch.photoKey || null;
+        if (patch.belongTo !== undefined) row.belong_to = norm(patch.belongTo).slice(0, 64);
         if (patch.visibility !== undefined) {
           const v = VISIBILITY.indexOf(patch.visibility) >= 0 ? patch.visibility : 'only_me';
           row.visibility = v;
@@ -823,9 +835,29 @@ function createStore() {
                   .then(function (dr) { return { demoteError: dr && dr.error ? dr.error : null }; })));
               }
               if (summary) {
-                const hrow = historyRow(saved, 'edit', summary, actor, patch);
+                const belongDetail = (oldRow && patch.belongTo !== undefined && norm(oldRow.belong_to) !== norm(patch.belongTo))
+                  ? { field: 'belong_to', from_value: patch.belongFromName || norm(oldRow.belong_to) || '自己' }
+                  : null;
+                const hrow = historyRow(saved, 'edit', summary, actor, patch, belongDetail);
                 extra.push(safe(cloud.database.from('home_item_history').insert(hrow).then(function (hr) {
                   return { logError: hr && hr.error ? hr.error : null };
+                })));
+              }
+              // 单条编辑改位置：补写旧位置索引（batch_id 留空，与批量整理区分；可见性沿用旧行，绝不因改共享而提升旧位置可见范围）
+              if (oldRow && patch.location !== undefined && norm(oldRow.location) && norm(oldRow.location) !== norm(patch.location)) {
+                const oldVis = (oldRow.visibility === 'only_me' || saved.visibility === 'only_me')
+                  ? 'only_me'
+                  : (VISIBILITY.indexOf(oldRow.visibility) >= 0 ? oldRow.visibility : 'only_me');
+                const oldLocRow = {
+                  item_id: Number(id),
+                  old_location: norm(oldRow.location),
+                  old_space: norm(oldRow.space),
+                  visibility: oldVis,
+                  created_at: nowIso(),
+                };
+                if (oldVis !== 'only_me' && saved.family_id) oldLocRow.family_id = Number(saved.family_id);
+                extra.push(safe(cloud.database.from('home_item_old_locations').insert(oldLocRow).then(function (lr) {
+                  return { oldLocError: lr && lr.error ? lr.error : null };
                 })));
               }
               if (!extra.length) return out;
@@ -834,6 +866,7 @@ function createStore() {
                 rs.forEach(function (x) {
                   if (x && x.demoteError) warnings.push('历史可见性同步未完成，请重试');
                   if (x && x.logError) warnings.push('历史记录可能不完整');
+                  if (x && x.oldLocError) warnings.push('旧位置索引未更新，搜旧位置可能找不到');
                 });
                 if (warnings.length) out.warning = warnings.join('；');
                 return out;
@@ -847,7 +880,7 @@ function createStore() {
     updateLocked(id, patch) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       const safePatch = {};
-      ['title', 'location', 'space', 'category', 'note', 'photoKey', 'type', 'value', 'expireAt', 'secretLocal'].forEach(function (k) {
+      ['title', 'location', 'space', 'category', 'note', 'photoKey', 'type', 'value', 'expireAt', 'secretLocal', 'belongTo', 'belongFromName', 'belongToName'].forEach(function (k) {
         if (patch && patch[k] !== undefined) safePatch[k] = patch[k];
       });
       return this.update(id, safePatch);

@@ -2,7 +2,16 @@
 // 交互：搜索（含旧位置）、按空间浏览、录入（默认私密）、批量整理、整批撤销。
 const home = require('../../utils/home-store');
 
-const VIS_LABEL = { only_me: '仅自己', core_family: '核心家人', family: '全家可见' };
+const VIS_LABEL = { only_me: '仅自己', core_family: '家人可见', family: '家人可见' };
+
+// 归属标注（不参与权限）：空/记录人本人 → 无冗余徽标；'family' → 全家共用；成员 ID → 显示名快照
+function isSelfBelong(id, meId) { return !id || id === 'self' || (!!meId && id === meId); }
+function belongLabelOf(it, nameMap) {
+  const b = it.belongTo || '';
+  if (b === 'family') return '全家共用';
+  if (isSelfBelong(b, it.ownerId)) return '';
+  return (nameMap && nameMap[b]) ? (nameMap[b] + '的') : '已离开成员';
+}
 
 // 信息模式默认推荐词（与 home-store 的物品预设词池分离，避免信息模式推「冬季手套」）
 // L1-L4 分层：按中国城市家庭覆盖率排序；营业执照按用户决策降 L4（仅企业主画像命中才推）。
@@ -184,17 +193,25 @@ Page({
     spaces: home.allSpaces(),
     totalCount: 0,
     activeSpace: 'all',
+    activeBelong: 'all',
+    belongChips: [],
+    belongNameMap: {},
+    belongConfirmVisible: false,
+    belongConfirmTitle: '',
+    belongOrphan: false,
+    meId: '',
+    myName: '',
     loading: false,
     emptyReason: 'none',
 
     // 录入弹层
     editorOpen: false,
     editId: null,
-    form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me' },
+    editBelongTo: '',
+    form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '' },
     visibilityOptions: [
       { key: 'only_me', label: '仅自己', desc: '只有你能看到', icon: '🔒️' },
-      { key: 'core_family', label: '核心家人', desc: '家庭成员可见', icon: '👥️' },
-      { key: 'family', label: '全家可见', desc: '家庭成员可见', icon: '🏠️' },
+      { key: 'core_family', label: '家人可见', desc: '所有已加入家庭的成员可见', icon: '👥️' },
     ],
     spaceIndex: 8,
     categoryOptions: home.CATEGORY_PRESETS,
@@ -290,9 +307,19 @@ Page({
         return it.space === active || (active !== '其他' && it.space.indexOf(active) === 0);
       });
     }
+    const activeBelong = self.data.activeBelong;
+    if (activeBelong && activeBelong !== 'all') {
+      list = list.filter(function (it) {
+        const b = it.belongTo || '';
+        if (activeBelong === 'self') return isSelfBelong(b, it.ownerId || self.data.meId);
+        if (activeBelong === 'family') return b === 'family';
+        return b === activeBelong;
+      });
+    }
     const searched = store.search(self.data.keyword, list, self.data.oldRows).data || [];
     const decorated = searched.map(function (it) {
       const out = Object.assign({}, it);
+      out.belongLabel = belongLabelOf(it, self.data.belongNameMap);
       out.visibilityLabel = VIS_LABEL[it.visibility] || '仅自己';
       out.private = it.visibility === 'only_me';
       out.iconView = home.iconView(it.title, it.category);
@@ -403,21 +430,49 @@ Page({
     this.setData(p);
   },
 
-  // 家庭成员查询（R4 best-effort）：页面生命周期内最多 1 次，失败/无家庭静默降级为无成员信号
+  // 家庭成员查询（R4 best-effort + 归属选项）：页面生命周期内最多 1 次，失败/无家庭降级为基础归属选项
   loadMembersBestEffort() {
     if (this._membersQueried) return;
     this._membersQueried = true;
     const self = this;
+    const fallback = function () {
+      if (self.data.belongChips.length > 0) return;
+      self.setData({
+        members: [], belongNameMap: {}, meId: '', myName: '',
+        belongChips: [
+          { id: 'self', value: '', label: '自己' },
+          { id: 'family', value: 'family', label: '全家共用' },
+        ],
+      });
+      self.applyView();
+      self.refreshSuggests();
+    };
     try {
       require('../../utils/cloud-store').listMembers().then(function (list) {
         const members = (Array.isArray(list) ? list : []).map(function (m) {
-          return { name: m && m.name, role: m && m.role };
+          return { id: m && m.id, name: m && m.name, role: m && m.role, isMe: !!(m && m.isMe) };
         });
-        if (!members.length) return;
-        self.setData({ members: members });
+        if (!members.length) return fallback();
+        const nameMap = {};
+        members.forEach(function (m) { if (m.id) nameMap[m.id] = m.name; });
+        const me = members.filter(function (m) { return m.isMe; })[0];
+        const kids = members.filter(function (m) { return !m.isMe && m.role === '孩子'; });
+        const others = members.filter(function (m) { return !m.isMe && m.role !== '孩子'; });
+        const belongChips = [{ id: 'self', value: me ? me.id : '', label: '自己' }]
+          .concat(kids.map(function (m) { return { id: m.id, value: m.id, label: m.name }; }))
+          .concat(others.map(function (m) { return { id: m.id, value: m.id, label: m.name }; }))
+          .concat([{ id: 'family', value: 'family', label: '全家共用' }]);
+        self.setData({
+          members: members.map(function (m) { return { name: m.name, role: m.role }; }),
+          belongNameMap: nameMap,
+          belongChips: belongChips,
+          meId: me ? me.id : '',
+          myName: me ? me.name : '',
+        });
+        self.applyView();
         self.refreshSuggests();
-      });
-    } catch (e) {}
+      }, fallback).catch(fallback);
+    } catch (e) { fallback(); }
   },
 
   // 卡片底部元信息：创建/最后修改人 + 时间（存量数据回退创建人）
@@ -513,12 +568,17 @@ Page({
   },
 
   resetForm() {
+    this._belongTouched = false;
     const recent = home.readRecentTags();
     const spaces = home.orderByRecent(home.allSpaces(), recent.spaces);
     let si = spaces.indexOf('其他');
     const catOpts = home.orderByRecent(home.allCategories(), recent.categories);
     this._applySecretPatch({
-      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', value: '', expireAt: '' },
+      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '' },
+      editBelongTo: '',
+      belongConfirmVisible: false,
+      belongConfirmTitle: '',
+      belongOrphan: false,
       localSecretLock: false,
       formMode: recent.lastType === 'info' ? 'info' : 'item',
       secretShared: false, revealedId: null, isSensitiveCat: false,
@@ -551,10 +611,16 @@ Page({
     this._applySecretPatch({
       editorOpen: true,
       editId: it.id,
+      editBelongTo: it.belongTo || '',
+      belongConfirmVisible: false,
+      belongConfirmTitle: '',
+      belongOrphan: !!(it.belongTo && it.belongTo !== 'family' && it.belongTo !== (it.ownerId || '') && !this.data.belongNameMap[it.belongTo]),
       titleIcon: it.type === 'info' ? infoTitleIcon(it.title, it.category) : home.iconView(it.title, it.category),
       form: {
         title: it.title, location: it.location, space: it.space || '其他',
-        category: it.category || '', note: it.note || '', visibility: it.visibility,
+        category: it.category || '', note: it.note || '',
+        visibility: it.visibility === 'family' ? 'core_family' : it.visibility,
+        belongTo: it.belongTo || '',
         value: it.type === 'info' ? (it.value || localSecretVal || '') : '',
         expireAt: it.expireAt || '',
       },
@@ -897,6 +963,30 @@ Page({
     this.setData({ 'form.visibility': e.currentTarget.dataset.key });
   },
 
+  // 列表归属筛选 chips（与空间/可见性筛选正交）
+  switchBelong(e) {
+    this.setData({ activeBelong: e.currentTarget.dataset.belong || 'all' });
+    this.applyView();
+  },
+
+  // 归属选择不自动改 visibility，仅触发显式可见范围确认条（防静默提权）
+  onBelong(e) {
+    const id = e.currentTarget.dataset.id;
+    const belongTo = e.currentTarget.dataset.value || '';
+    const showConfirm = !isSelfBelong(belongTo, this.data.meId);
+    let title = '';
+    if (showConfirm) {
+      const label = id === 'family' ? '全家共用' : (this.data.belongNameMap[id] || '家人');
+      title = id === 'family' ? '记为全家共用，谁可以看？' : ('记在「' + label + '」名下，谁可以看？');
+    }
+    this._belongTouched = true;
+    this.setData({ 'form.belongTo': belongTo, belongConfirmVisible: showConfirm, belongConfirmTitle: title, belongOrphan: false });
+  },
+
+  onBelongVisibility(e) {
+    this.setData({ 'form.visibility': e.currentTarget.dataset.key, belongConfirmVisible: false });
+  },
+
   submitEditor() {
     const self = this;
     const f = this.data.form;
@@ -920,6 +1010,11 @@ Page({
       // 敏感分级（决策 3/9）+ 密码标题硬兜底：敏感分类或名称含密码/口令且未开共享 → 值只存本地，云端行 value 置空
       secretLocal: !!(isInfo && (home.isSensitiveCategory(f.category) || isSecretTitle(f.title) || this.data.localSecretLock) && !this.data.secretShared),
     });
+    const nameOfBelong = function (id) {
+      return id === 'family' ? '全家共用' : ((id && self.data.belongNameMap[id]) || self.data.myName || '自己');
+    };
+    payload.belongFromName = nameOfBelong(self.data.editBelongTo || '');
+    payload.belongToName = nameOfBelong(f.belongTo || '');
     if (payload.category) home.addCustomVocab('category', payload.category);
     const store = home.createStore();
     let task;
@@ -931,12 +1026,19 @@ Page({
       if (same && same.canEdit) {
         wx.showModal({
           title: '已有同名记录',
-          content: '「' + same.title + '」已在「' + (same.location || '未填位置') + '」。更新原记录，还是新建一条？',
+          content: '「' + same.title + '」已在「' + (same.location || '未填位置') + '」。更新原记录（保留原可见范围），还是新建一条？',
           confirmText: '更新原记录',
           cancelText: '新建一条',
           success: function (r) {
+            const lockedPatch = Object.assign({}, payload);
+            delete lockedPatch.visibility; // 同名更新绝不改可见范围，防静默降权
+            if (self._belongTouched) {
+              lockedPatch.belongFromName = nameOfBelong(same.belongTo || '');
+            } else {
+              delete lockedPatch.belongTo; // 未显式选归属则保留原归属
+            }
             const t = r.confirm
-              ? store.updateLocked(same.id, payload)
+              ? store.updateLocked(same.id, lockedPatch)
               : store.create(payload);
             t.then(function (res2) { self._afterSave(res2, payload); });
           },
