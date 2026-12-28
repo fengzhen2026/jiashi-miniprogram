@@ -19,26 +19,83 @@ const STATE_LABEL = {
 const VIS_LABEL = { only_me: '仅自己', core_family: '核心家人', family: '全家可见' };
 
 // 完成回执推荐：只读取事务已有字段，不依赖 ai.js，避免测试桩替换后调用失败。
-// 词表按「具体动作 → 通用」排列，命中后去重，固定输出 3 项，避免小屏弹窗过高。
+// 三层匹配：L1 精确短语/模式 → L2 具体动作 → L3 泛化兜底；单组最多贡献 2 项，
+// 并对反义方向做拦截（如「取件/退款到账」不再混入「已寄出」），固定输出 3 项。
 const RECEIPT_RULES = [
-  { words: ['缴费', '交费', '缴', '付费', '付款', '交钱'], list: ['已缴清', '已付款'] },
-  { words: ['接人', '接到', '接回', '去接', '接孩子', '接送'], list: ['已接到', '已接回'] },
-  { words: ['买', '采购', '订购', '下单'], list: ['已买到', '已下单'] },
-  { words: ['维修', '修好', '报修', '修理'], list: ['已修好', '已处理'] },
-  { words: ['还款', '还钱', '还清'], list: ['已还清'] },
-  // 取件场景：原词表只有「取回/去取」，未覆盖 seed 里的「取快递/取件」，补全。
-  { words: ['取回', '领取', '拿回', '去取', '取快递', '取件', '拿快递', '取包裹'], list: ['已取回', '已领到'] },
-  { words: ['报名', '提交', '递交', '交材料'], list: ['已报名', '已提交'] },
-  { words: ['看诊', '就诊', '体检', '医院', '挂号'], list: ['已就诊', '已体检'] },
-  { words: ['寄出', '快递', '发货', '邮寄'], list: ['已寄出', '已发货'] },
-  { words: ['退款', '审核', '到账'], list: ['已收到', '已到账'] },
-  // 以下为高频场景补充组，追加在末尾以不改变既有命中优先级；默认兜底始终保底 3 项。
-  { words: ['回复', '回话', '答复', '回复人家'], list: ['已回复', '已答复'] },
-  { words: ['开会', '会议', '参会', '会面', '面谈'], list: ['已开会', '已沟通'] },
-  { words: ['航班', '飞机', '机票', '登机', '出发', '赶车', '车次'], list: ['已出发', '已到达'] },
-  { words: ['打扫', '清洁', '保洁', '洗衣服', '整理房间'], list: ['已打扫', '已收拾'] },
+  // ---- L1 · 精确短语 / 模式匹配 ----
+  {
+    id: 'pickup_person', tier: 1,
+    pattern: /接.{0,8}(放学|下班|回家|下课|回来)/,
+    words: ['接人', '接到', '接回', '去接', '接孩子', '接送'],
+    list: ['已接到', '已接回'],
+  },
+  {
+    id: 'pay', tier: 1,
+    pattern: /(交|缴).{0,8}(费|款|保费|学费|物业|房租)/,
+    words: ['缴费', '交费', '缴', '付费', '付款', '交钱'],
+    list: ['已缴清', '已付款'],
+  },
+  { id: 'reserve', tier: 1, direction: 'reserve', words: ['预约', '挂号', '订号', '排号', '约好'], list: ['已预约', '已约好'] },
+  { id: 'refund', tier: 1, direction: 'refund', words: ['退款', '到账', '退回', '返款', '理赔到'], list: ['已到账', '已收到'] },
+  { id: 'fetch', tier: 1, direction: 'fetch', words: ['取回', '领取', '拿回', '去取', '取快递', '取件', '拿快递', '取包裹'], list: ['已取回', '已领到'] },
+  {
+    id: 'inquire', tier: 1,
+    pattern: /(看看|问问|咨询|打听).{0,10}(老师|医生|价格|方案)/,
+    words: ['问问', '咨询', '打听'],
+    list: ['已问过', '已咨询'],
+  },
+
+  // ---- L2 · 具体动作组 ----
+  { id: 'cook', tier: 2, words: ['买菜', '买米', '买油', '做饭', '煲汤', '备餐', '订餐'], list: ['已买好', '已做好'] },
+  { id: 'medicine', tier: 2, words: ['买药', '取药', '拿药', '吃药', '复诊', '打疫苗', '换药'], list: ['已取药', '已复诊'] },
+  { id: 'study', tier: 2, words: ['交作业', '写作业', '签到', '上兴趣班', '上毛笔字课', '交材料'], list: ['已交', '已上完'] },
+  { id: 'utility', tier: 2, words: ['水费', '电费', '燃气费', '宽带', '话费', '网费'], list: ['已缴清', '已充值'] },
+  { id: 'cert', tier: 2, words: ['办证', '续签', '年检', '换证', '保险', '投保', '报销'], list: ['已办妥', '已续好'] },
+  { id: 'ship', tier: 2, direction: 'ship', words: ['寄出', '寄件', '发货', '邮寄', '退货寄回'], list: ['已寄出', '已发货'] },
+  { id: 'fix', tier: 2, words: ['维修', '修好', '报修', '修理', '安装', '装好', '换灯泡', '通下水道'], list: ['已修好', '已装好'] },
+  { id: 'pet', tier: 2, words: ['喂猫', '喂狗', '遛狗', '铲屎', '浇花', '换水'], list: ['已喂过', '已遛过', '已浇好'] },
+  { id: 'repay', tier: 2, words: ['还款', '还钱', '还清'], list: ['已还清'] },
+  { id: 'signup', tier: 2, words: ['报名', '提交', '递交', '交材料'], list: ['已报名', '已提交'] },
+  { id: 'visit', tier: 2, direction: 'visit', words: ['看诊', '就诊', '体检', '医院', '挂号'], list: ['已就诊', '已体检'] },
+  { id: 'reply', tier: 2, words: ['回复', '回话', '答复'], list: ['已回复', '已答复'] },
+  { id: 'meeting', tier: 2, words: ['开会', '会议', '参会', '会面', '面谈'], list: ['已开会', '已沟通'] },
+  { id: 'trip', tier: 2, words: ['航班', '飞机', '机票', '登机', '出发', '赶车', '车次'], list: ['已出发', '已到达'] },
+  { id: 'clean', tier: 2, words: ['打扫', '清洁', '保洁', '洗衣服', '整理房间'], list: ['已打扫', '已收拾'] },
+
+  // ---- L3 · 泛化兜底 ----
+  { id: 'buy', tier: 3, words: ['买', '采购', '订购', '下单'], list: ['已买到', '已下单'] },
 ];
 const DEFAULT_RECEIPTS = ['已完成', '已办妥', '已处理'];
+// 反义方向拦截：命中方向 A 后，禁止后续组补充方向 B 的候选。
+// 例：「取快递 / 等退款到账」不得补「已寄出 / 已发货」；「预约」不得补「已就诊 / 已体检」。
+const DIRECTION_BLOCK = {
+  fetch: ['ship'],
+  refund: ['ship'],
+  ship: ['fetch', 'refund'],
+  reserve: ['visit'],
+};
+
+function ruleMatches(rule, text) {
+  if (rule.pattern && rule.pattern.test(text)) return true;
+  const words = rule.words || [];
+  for (let i = 0; i < words.length; i++) {
+    if (text.indexOf(words[i]) !== -1) return true;
+  }
+  return false;
+}
+
+function matchedReceiptRules(text) {
+  const hits = [];
+  for (let i = 0; i < RECEIPT_RULES.length; i++) {
+    if (ruleMatches(RECEIPT_RULES[i], text)) hits.push(RECEIPT_RULES[i]);
+  }
+  // 按层排序，同层保持声明顺序；以声明序号兜底，避免污染规则常量。
+  const ordered = hits.map(function (rule, i) { return { rule: rule, order: i }; });
+  ordered.sort(function (a, b) {
+    return (a.rule.tier || 2) - (b.rule.tier || 2) || a.order - b.order;
+  });
+  return ordered.map(function (item) { return item.rule; });
+}
 
 function buildReceiptSuggestions(task) {
   const text = task
@@ -46,13 +103,22 @@ function buildReceiptSuggestions(task) {
     : '';
   const picked = [];
   if (text) {
-    RECEIPT_RULES.forEach(function (rule) {
-      for (let i = 0; i < rule.words.length; i++) {
-        if (text.indexOf(rule.words[i]) === -1) continue;
-        rule.list.forEach(function (word) {
-          if (picked.indexOf(word) === -1) picked.push(word);
+    const blocked = {};
+    matchedReceiptRules(text).forEach(function (rule) {
+      if (picked.length >= 3) return;
+      if (rule.direction && blocked[rule.direction]) return;
+      let added = 0;
+      for (let i = 0; i < rule.list.length && picked.length < 3 && added < 2; i++) {
+        const word = rule.list[i];
+        if (picked.indexOf(word) === -1) {
+          picked.push(word);
+          added++;
+        }
+      }
+      if (rule.direction) {
+        (DIRECTION_BLOCK[rule.direction] || []).forEach(function (dir) {
+          blocked[dir] = true;
         });
-        break;
       }
     });
   }
@@ -68,14 +134,7 @@ function hasReceiptMatch(task) {
   const text = task
     ? [task.title, task.note, task.rawText].filter(Boolean).join(' ')
     : '';
-  if (!text) return false;
-  for (let i = 0; i < RECEIPT_RULES.length; i++) {
-    const words = RECEIPT_RULES[i].words;
-    for (let j = 0; j < words.length; j++) {
-      if (text.indexOf(words[j]) !== -1) return true;
-    }
-  }
-  return false;
+  return matchedReceiptRules(text).length > 0;
 }
 
 Page({

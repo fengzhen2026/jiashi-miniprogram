@@ -347,6 +347,77 @@ require(path.join(appDir, 'pages', 'detail', 'detail.js'));
   ok(detailWxml.indexOf('{{receiptHint') !== -1,
     'DONE-25 弹层副标题绑定 receiptHint 动态提示');
 
+  // L1/L2/L3 扩词表验收：8 条内置示例语义贴合 + 反义方向拦截 + 单组封顶。
+  const seedTasks = [
+    { title: '接朵朵放学', note: '实验小学门口，周四兴趣班后', rawText: '每周四下午4点半去实验小学接朵朵，让爸爸接', want: ['已接到'], ban: ['已缴清', '已就诊'] },
+    { title: '预约儿童体检', note: '社区医院，带上疫苗本', rawText: '下周带朵朵去社区医院体检', want: ['已预约'], ban: ['已就诊', '已体检'] },
+    { title: '等快递退款到账', note: '订单号尾号 8821，预计 3-5 天', rawText: '那件外套退款还没到', want: ['已到账'], ban: ['已寄出', '已发货'] },
+    { title: '看看王阿姨推荐的钢琴老师', note: '答应过下周回复人家', rawText: '王阿姨推荐的钢琴老师，让爸爸下周问一下', want: ['已问过'], ban: ['已到账', '已寄出'] },
+    { title: '交物业费', note: '已在小程序缴清', rawText: '物业费每季度交一下', want: ['已缴清'], ban: ['已寄出', '已就诊'] },
+    { title: '今天取快递', note: '菜鸟驿站，凭取件码', rawText: '今天去菜鸟驿站取一下快递', want: ['已取回'], ban: ['已寄出', '已发货'] },
+    { title: '交下学期校服费', note: '实验小学 · 每学期一次', rawText: '每学期去实验小学交校服费', want: ['已缴清'], ban: ['已寄出', '已报名'] },
+    { title: '北京到广州的航班', note: '已识别为行程 · 请核对航班号', rawText: '明天下午3点从北京回广州的航班', want: ['已出发'], ban: ['已缴清', '已就诊'] },
+  ];
+  let seedOk = 0;
+  seedTasks.forEach(function (item) {
+    detail.data.task = item;
+    detail.complete();
+    const list = detail.data.receiptSuggestions;
+    const good = list.length === 3 &&
+      item.want.every(function (w) { return list.indexOf(w) !== -1; }) &&
+      item.ban.every(function (w) { return list.indexOf(w) === -1; });
+    if (good) seedOk++;
+    else console.log('  [seed mismatch] ' + item.title + ' => ' + list.join(' / '));
+    detail.cancelComplete();
+  });
+  ok(seedOk === 8, 'DONE-26 8 条内置示例语义贴合 8/8', seedOk + '/8');
+
+  detail.data.task = { title: '等快递退款到账', note: '', rawText: '' };
+  detail.complete();
+  ok(detail.data.receiptSuggestions.indexOf('已到账') !== -1 &&
+    detail.data.receiptSuggestions.indexOf('已寄出') === -1 &&
+    detail.data.receiptSuggestions.indexOf('已发货') === -1,
+  'DONE-27 退款到账拦截反义「已寄出/已发货」', detail.data.receiptSuggestions);
+  detail.cancelComplete();
+
+  detail.data.task = { title: '今天取快递', note: '', rawText: '' };
+  detail.complete();
+  ok(detail.data.receiptSuggestions.indexOf('已取回') !== -1 &&
+    detail.data.receiptSuggestions.indexOf('已寄出') === -1,
+  'DONE-28 取件拦截反义「已寄出」', detail.data.receiptSuggestions);
+  detail.cancelComplete();
+
+  detail.data.task = { title: '预约儿童体检', note: '', rawText: '' };
+  detail.complete();
+  ok(detail.data.receiptSuggestions.indexOf('已预约') !== -1 &&
+    detail.data.receiptSuggestions.indexOf('已就诊') === -1 &&
+    detail.data.receiptSuggestions.indexOf('已体检') === -1,
+  'DONE-29 预约拦截结果态「已就诊/已体检」', detail.data.receiptSuggestions);
+  detail.cancelComplete();
+
+  detail.data.task = { title: '给爸妈缴水电费', note: '顺便取回快递', rawText: '' };
+  detail.complete();
+  const multi = detail.data.receiptSuggestions;
+  ok(multi[0] === '已缴清' && multi.indexOf('已取回') !== -1 &&
+    multi.filter(function (x) { return x === '已缴清' || x === '已付款'; }).length === 2,
+  'DONE-30 单组≤2 且第 3 项优先取同任务其他命中组', multi);
+  detail.cancelComplete();
+
+  detail.data.task = { title: '周末买菜做饭', note: '', rawText: '' };
+  detail.complete();
+  ok(detail.data.receiptSuggestions.indexOf('已买好') !== -1 &&
+    detail.data.receiptSuggestions.indexOf('已做好') !== -1,
+  'DONE-31 L2 新增「买菜/做饭」组命中', detail.data.receiptSuggestions);
+  detail.cancelComplete();
+
+  detail.data.task = { title: '接朵朵放学', note: '', rawText: '' };
+  detail.complete();
+  ok(detail.data.receiptSuggestLabel === '按这件事推荐' &&
+    detail.data.receiptText === '已接到',
+  'DONE-32 pattern 精确组与 hasReceiptMatch 同源（标签+预填）',
+  detail.data.receiptSuggestLabel + '/' + detail.data.receiptText);
+  detail.cancelComplete();
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(function (err) {
