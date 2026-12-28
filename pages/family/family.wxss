@@ -22,6 +22,14 @@
 .member-arrow { font-size: 40rpx; color: var(--label-4); } /* 箭头符号：非正文字号，FS_EXEMPT */
 
 .invite-btn { width: 100%; margin: var(--sp-1) 0 var(--sp-3); }
+.secondary-button {
+  width: 100%;
+  background: var(--bg-elevated);
+  color: var(--brand);
+  border: 1rpx solid var(--brand-line);
+  border-radius: var(--r-control);
+}
+.state-btn { margin-top: var(--sp-4); }
 .invite-hint { display: block; font-size: var(--fs-caption); color: var(--label-3); line-height: 1.6; margin-bottom: var(--sp-6); }
 .invite-card { margin-top: var(--sp-5); }
 .invite-code {

@@ -612,7 +612,11 @@ function ensureAliasPatch() {
 function listMembers() {
   if (isDemoMode()) seedDemo();
   else ensureAliasPatch();
-  return read(keys().MEMBER) || [];
+  const list = read(keys().MEMBER) || [];
+  // 兜底首字由数据层预计算，与 cloud-store.listMembers 对齐（WXML 表达式不支持方法调用）。
+  return list.map(function (m) {
+    return Object.assign({}, m, { nameFirst: String(m.name || '家人').charAt(0) });
+  });
 }
 function listMemory() {
   if (isDemoMode()) seedDemo();

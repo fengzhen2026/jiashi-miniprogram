@@ -10,27 +10,46 @@ Page({
     inviteCode: '',
     demoMode: false,
     canSwitch: false,
+    // ready 正常展示 / noFamily 未创建也未加入家庭（给出路，不再展示无效邀请码卡）
+    pageState: 'ready',
+    membersError: '',
   },
 
-  onLoad() { this.load(); },
+  // 只保留 onShow：首次进入时 onLoad 与 onShow 必然连续触发，双入口会让成员查询重复发两次。
   onShow() { this.load(); },
 
   load() {
     const self = this;
     const ctx = store.getFamilyContext() || {};
     const demo = store.isDemoMode();
+    if (!demo && !(ctx && ctx.familyId)) {
+      // 未建家庭：引导去 setup 页，而不是展示永远为空的邀请码卡。
+      this.setData({
+        demoMode: false, familyName: '我的家', members: [], realCount: 0, virtualCount: 0,
+        inviteCode: '', canSwitch: false, membersError: '', pageState: 'noFamily',
+      });
+      return;
+    }
     this.setData({
       familyName: demo ? '演示家庭' : (ctx.familyName || '我的家'),
       inviteCode: ctx.inviteCode || '',
       demoMode: demo,
+      membersError: '',
+      pageState: 'ready',
     });
-    store.listMembers().then(function (members) {
-      const list = members || [];
+    store.listMembersDetail().then(function (r) {
+      const list = (r && Array.isArray(r.data)) ? r.data : [];
+      if (r && r.error) {
+        // 失败态与空态分开：弱网/会话失效时不再伪装成「还没有家庭成员」。
+        self.setData({ members: [], realCount: 0, virtualCount: 0, membersError: (r.error && r.error.message) || '成员加载失败' });
+        return;
+      }
       const me = list.filter(function (m) { return m.isMe; })[0];
       self.setData({
         members: list,
         realCount: list.filter(function (m) { return !m.isVirtual; }).length,
         virtualCount: list.filter(function (m) { return m.isVirtual; }).length,
+        membersError: '',
         activeName: me ? me.name : (list[0] ? list[0].name : '我'),
         // 正式模式操作者恒为登录用户，不提供视角切换。
         canSwitch: demo,
@@ -42,6 +61,9 @@ Page({
       }).catch(function () {});
     }
   },
+
+  retryMembers() { this.load(); },
+  goSetup() { wx.navigateTo({ url: '/pages/setup/setup' }); },
 
   // 头像地址失效时回落首字色块，不显示破图。
   onAvatarError(e) {

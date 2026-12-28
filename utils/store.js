@@ -82,6 +82,15 @@ function resetAll() { return localStore.resetAll(); }
 function listMembers() {
   return isDemo() ? Promise.resolve(localStore.listMembers()) : cloudStore.listMembers();
 }
+// 家庭页专用：{data, error} 形态，空态与失败态可区分。
+function listMembersDetail() {
+  if (isDemo()) {
+    return Promise.resolve(localStore.listMembers()).then(function (list) {
+      return { data: Array.isArray(list) ? list : [], error: null };
+    });
+  }
+  return cloudStore.listMembersDetail();
+}
 function listMemory() {
   return isDemo() ? Promise.resolve(localStore.listMemory()) : cloudStore.listMemory();
 }
@@ -211,6 +220,7 @@ module.exports = {
   // 数据
   createTaskStore,
   listMembers,
+  listMembersDetail,
   isVirtualOwnerId,
   addGuestMember,
   removeGuestMember,

@@ -25,6 +25,7 @@ const cloudMock = {
     };
   },
   listMembers() { cloudCalls.push('cloud.listMembers'); return Promise.resolve([{ id: 'cm', name: '云端成员', isMe: true }]); },
+  listMembersDetail() { cloudCalls.push('cloud.listMembersDetail'); return Promise.resolve({ data: [{ id: 'cm', name: '云端成员', isMe: true }], error: null }); },
   listMemory() { cloudCalls.push('cloud.listMemory'); return Promise.resolve([{ id: 'cmem', name: '云端记忆' }]); },
   findSimilar() { cloudCalls.push('cloud.findSimilar'); return Promise.resolve([]); },
   addMemory() { return Promise.resolve({ data: {}, error: null }); },
@@ -144,6 +145,18 @@ function isPromise(v) { return !!v && typeof v.then === 'function'; }
   ok(typeof store.migrationV2 === 'function' && typeof store.applyMigration === 'function', 'FAC-36 迁移 API 已暴露');
   ok(typeof store.markGuideDone === 'function' && typeof store.isOnboarded === 'function', 'FAC-37 引导/首启 API 已暴露');
   ok(typeof store.resetAll === 'function' && typeof store.clearDemo === 'function', 'FAC-38 清空/退出 API 已暴露');
+
+  // ---------- listMembersDetail：空态与失败态可区分（家庭页专用） ----------
+  reset();
+  store.setMode('live');
+  const detailRes = store.listMembersDetail();
+  ok(isPromise(detailRes), 'FAC-39 正式 listMembersDetail 返回 Promise');
+  const detail = await detailRes;
+  ok(detail && Array.isArray(detail.data) && detail.data[0].name === '云端成员' && detail.error === null,
+     'FAC-40 正式 listMembersDetail 透传云端 {data, error}');
+  store.setMode('demo');
+  const demoDetail = await store.listMembersDetail();
+  ok(demoDetail && Array.isArray(demoDetail.data) && demoDetail.error === null, 'FAC-41 演示 listMembersDetail 返回 {data, error:null}');
 
   console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');
   if (fail) process.exitCode = 1;

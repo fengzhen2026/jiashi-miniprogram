@@ -1,0 +1,123 @@
+// 家序 · 家庭页修复回归
+// 覆盖：joinFamily 家庭名取云端档案、listMembers/listMembersDetail nameFirst 与错误态、
+//       family 页 WXML 静态约束（nameFirst 绑定、无 charAt、失败态/未建家庭态、单 onShow）。
+// 运行：node _test_family_page.js
+// 通过 require.cache 注入 cloud / avatar / avatar-cache / remind mock，不触网。
+
+const fs = require('fs');
+const path = require('path');
+
+const mem = {};
+global.wx = {
+  getStorageSync(k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : ''; },
+  setStorageSync(k, v) { mem[k] = v; },
+  removeStorageSync(k) { delete mem[k]; },
+  showToast() {}, showLoading() {}, hideLoading() {}, setClipboardData() {},
+  reLaunch() {}, login() {},
+};
+
+function inject(name, mock) {
+  const p = path.resolve(__dirname, 'utils', name + '.js');
+  require.cache[p] = { id: p, filename: p, loaded: true, exports: mock };
+}
+
+// 可动态改结果的假查询：from(table) → 链式 → then 时取 dbResults[table]() 当前值
+const dbResults = {};
+function fakeQuery(table) {
+  const q = {};
+  ['select', 'eq', 'in', 'order', 'limit', 'insert', 'update', 'delete'].forEach(function (m) {
+    q[m] = function () { return q; };
+  });
+  q.then = function (fn, rej) {
+    const produce = dbResults[table] || function () { return { data: [], error: null }; };
+    return Promise.resolve().then(produce).then(fn, rej);
+  };
+  q.catch = function (fn) { return q.then().catch(fn); };
+  return q;
+}
+const rpcResults = {};
+function fakeRpc(name) {
+  const produce = rpcResults[name] || function () { return { data: null, error: null }; };
+  const p = Promise.resolve().then(produce);
+  return { then: function (fn, rej) { return p.then(fn, rej); }, catch: function (fn) { return p.catch(fn); } };
+}
+
+inject('cloud', {
+  cloud: {
+    database: { from: fakeQuery, rpc: fakeRpc },
+    auth: { getSession: function () { return Promise.resolve({ data: { user: { id: 'u1', name: '测试用户' } } }); } },
+  },
+});
+inject('avatar', {});
+inject('avatar-cache', { resolve: function () { return Promise.resolve({}); } });
+inject('remind', {});
+
+const FAMILY_KEY = 'jiashi_family_ctx_v1';
+const cloudStore = require('./utils/cloud-store');
+
+let pass = 0, fail = 0;
+function ok(name, cond, extra) {
+  if (cond) { pass++; console.log('PASS  ' + name); }
+  else { fail++; console.error('FAIL  ' + name + (extra ? '  → ' + extra : '')); }
+}
+
+const REAL_ROWS = [
+  { id: 1, family_id: 42, owner_id: 'u1', display_name: '爸爸', role: 'admin', member_kind: 'user' },
+  { id: 2, family_id: 42, owner_id: 'guest_abc', display_name: '妹妹', role: 'member', member_kind: 'guest' },
+];
+
+(async function () {
+  // ---------- 1. joinFamily：家庭名以云端档案为准 ----------
+  mem[FAMILY_KEY] = '';
+  dbResults.family_members = function () { return { data: [], error: null }; };
+  rpcResults.join_family = function () { return { data: 42, error: null }; };
+  dbResults.families = function () { return { data: [{ invite_code: 'AB12CD34', name: '王小明的家' }], error: null }; };
+  const jr = await cloudStore.joinFamily('AB12CD34', '妈妈');
+  ok('FP-01 joinFamily 成功', !jr.error, jr.error && jr.error.message);
+  ok('FP-02 家庭名取云端档案（原硬编码「我们的家」）', jr.data.familyName === '王小明的家', '实际: ' + jr.data.familyName);
+  ok('FP-03 邀请码沿用加入时输入值', jr.data.inviteCode === 'AB12CD34');
+
+  // 档案查询失败 → 退回默认名，不阻断加入
+  dbResults.families = function () { return { data: null, error: { code: 'RLS', message: '拒绝' } }; };
+  mem[FAMILY_KEY] = '';
+  const jr2 = await cloudStore.joinFamily('AB12CD34', '妈妈');
+  ok('FP-04 档案查询失败降级为「我们的家」', !jr2.error && jr2.data.familyName === '我们的家', JSON.stringify(jr2.error));
+
+  // ---------- 2. 成员 nameFirst 与虚拟成员标记 ----------
+  mem[FAMILY_KEY] = { familyId: 42, meId: 'u1', meName: '爸爸', familyName: '王小明的家', inviteCode: 'AB12CD34' };
+  dbResults.family_members = function () { return { data: REAL_ROWS, error: null }; };
+  const members = await cloudStore.listMembers();
+  ok('FP-05 listMembers 仍返回数组（旧契约不破）', Array.isArray(members) && members.length === 2);
+  ok('FP-06 nameFirst 由数据层预计算', members[0].nameFirst === '爸' && members[1].nameFirst === '妹',
+     JSON.stringify(members.map(function (m) { return m.nameFirst; })));
+  ok('FP-07 虚拟成员标记保持', members[1].isVirtual === true && members[0].isVirtual === false);
+
+  // ---------- 3. listMembersDetail：失败态不再吞成空数组 ----------
+  const detail = await cloudStore.listMembersDetail();
+  ok('FP-08 detail 正常回 {data, error:null}', Array.isArray(detail.data) && detail.data.length === 2 && detail.error === null);
+  dbResults.family_members = function () { return { data: null, error: { code: 'NETWORK', message: '网络错误' } }; };
+  const detailErr = await cloudStore.listMembersDetail();
+  ok('FP-09 查询失败回显 error（原实现吞成 []）', detailErr && detailErr.error && detailErr.error.code === 'NETWORK' && detailErr.data.length === 0,
+     JSON.stringify(detailErr));
+  const listAfterErr = await cloudStore.listMembers();
+  ok('FP-10 旧契约 listMembers 失败仍回 []', Array.isArray(listAfterErr) && listAfterErr.length === 0);
+
+  // ---------- 4. WXML / 页面静态约束 ----------
+  const fwxml = fs.readFileSync(path.resolve(__dirname, 'pages/family/family.wxml'), 'utf8');
+  const dwxml = fs.readFileSync(path.resolve(__dirname, 'pages/detail/detail.wxml'), 'utf8');
+  const fjs = fs.readFileSync(path.resolve(__dirname, 'pages/family/family.js'), 'utf8');
+  ok('FP-11 family.wxml 头像兜底绑定 nameFirst', fwxml.indexOf('{{item.nameFirst}}') !== -1);
+  ok('FP-12 detail.wxml 两处兜底均绑定 nameFirst', (dwxml.match(/\{\{item\.nameFirst\}\}/g) || []).length === 2);
+  ok('FP-13 WXML 不再出现 charAt 方法调用（WXML 不支持）',
+     fwxml.indexOf('charAt(') === -1 && dwxml.indexOf('charAt(') === -1);
+  ok('FP-14 family.js 无 onLoad（onShow 单入口，防双请求）', !/\bonLoad\s*\(/.test(fjs));
+  ok('FP-15 family.wxml 含成员失败态与重试', fwxml.indexOf('membersError') !== -1 && fwxml.indexOf('retryMembers') !== -1);
+  ok('FP-16 family.wxml 含未建家庭引导卡', fwxml.indexOf("pageState === 'noFamily'") !== -1 && fwxml.indexOf('goSetup') !== -1);
+  ok('FP-17 family.js 含失败/引导处理逻辑', fjs.indexOf('listMembersDetail') !== -1 && fjs.indexOf('retryMembers') !== -1 && fjs.indexOf('goSetup') !== -1);
+
+  console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');
+  if (fail) process.exitCode = 1;
+})().catch(function (e) {
+  console.error('测试异常：', e);
+  process.exitCode = 1;
+});

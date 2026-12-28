@@ -160,15 +160,24 @@ function joinFamily(inviteCode, displayName) {
   }).then(function (r) {
     if (r.error) return { data: null, error: r.error };
     return getSession().then(function (session) {
-      const ctx = {
-        familyId: r.data,
-        inviteCode: inviteCode,
-        familyName: '我们的家',
-        meId: session ? session.user.id : '',
-        meName: session && session.user.name ? session.user.name : (displayName || '家人'),
-      };
-      setFamilyContext(ctx);
-      return { data: ctx, error: null };
+      // 家庭名以云端档案为准（families_read RLS 允许成员读）；查询失败才退回默认名。
+      // 原实现硬编码「我们的家」，创建者起的家庭名对加入者不可见。
+      return safe(cloud.database.from('families')
+        .select('invite_code, name')
+        .eq('id', r.data)
+        .limit(1)
+        .then(function (fr) {
+          const row = fr && !fr.error && Array.isArray(fr.data) && fr.data.length ? fr.data[0] : null;
+          const ctx = {
+            familyId: r.data,
+            inviteCode: inviteCode,
+            familyName: row && row.name ? row.name : '我们的家',
+            meId: session ? session.user.id : '',
+            meName: session && session.user.name ? session.user.name : (displayName || '家人'),
+          };
+          setFamilyContext(ctx);
+          return { data: ctx, error: null };
+        }));
     });
   }));
 }
@@ -805,23 +814,27 @@ function clearMyAvatar() {
 // ---------- 成员 / 记忆 ----------
 // 头像解析收敛在这里：页面拿到的 avatarUrl 永远是可渲染地址（签名 URL 或 base64），
 // 因此 4 个渲染页面不需要知道对象存储的存在。
-function listMembers() {
+// 成员查询内核：返回 {data, error}，供 listMembers（旧契约：只回数组）与
+// listMembersDetail（家庭页专用：区分「真的没有成员」和「查询失败」）共用。
+function queryMembers() {
   const ctx = getFamilyContext();
-  if (!ctx || !ctx.familyId) return Promise.resolve([]);
+  if (!ctx || !ctx.familyId) return Promise.resolve({ data: [], error: null });
   return safe(cloud.database.from('family_members')
     .select('*')
     .eq('family_id', ctx.familyId)
     .then(function (r) {
-      if (r.error || !r.data) return [];
+      if (r.error || !r.data) return { data: [], error: (r && r.error) || null };
       const rows = r.data;
       const keys = rows.map(function (m) { return m.avatar_key || ''; }).filter(Boolean);
       return avatarCache.resolve(keys).then(function (urlMap) {
-        return rows.map(function (m) {
+        return { data: rows.map(function (m) {
           const key = m.avatar_key || '';
           const isGuest = (m.member_kind || 'user') === 'guest';
           return {
             id: m.owner_id,
             name: m.display_name || '家人',
+            // 兜底首字由数据层预计算：WXML 表达式不支持方法调用（charAt 渲染为空）
+            nameFirst: (m.display_name || '家人').charAt(0),
             role: m.role === 'admin' ? '管理员' : (m.role === 'child' ? '孩子' : '成员'),
             isMe: !isGuest && m.owner_id === ctx.meId,
             isVirtual: isGuest,
@@ -831,9 +844,20 @@ function listMembers() {
             avatarUrl: (key && urlMap[key]) || m.avatar_url || '',
             avatarKey: key,
           };
-        });
+        }), error: null };
       });
-    })).then(function (r) { return Array.isArray(r) ? r : []; });
+    })).then(function (r) {
+      return { data: Array.isArray(r.data) ? r.data : [], error: (r && r.error) || null };
+    });
+}
+
+function listMembers() {
+  return queryMembers().then(function (r) { return r.data; });
+}
+
+// 家庭页专用：不吞错误，空态与失败态可区分（弱网/会话失效时不再伪装成「还没有家庭成员」）。
+function listMembersDetail() {
+  return queryMembers();
 }
 
 // 占位（虚拟）成员的合成 owner_id 形如 guest_<32位hex>，永不为 auth.uid()。
@@ -995,6 +1019,7 @@ module.exports = {
   findMemberByName,
   extractMemoryPerson,
   listMembers,
+  listMembersDetail,
   isVirtualOwnerId,
   addGuestMember,
   removeGuestMember,

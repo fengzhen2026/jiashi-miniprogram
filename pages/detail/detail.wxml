@@ -31,7 +31,7 @@
         <view wx:for="{{members}}" wx:key="id" class="idbar-item {{item.id === activeMemberId ? 'on' : ''}}" bindtap="switchView" data-id="{{item.id}}">
           <view class="idbar-avatar" style="background:{{item.color}}">
             <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" binderror="onMemberAvatarError"></image>
-            <text wx:else>{{item.name.charAt(0)}}</text>
+            <text wx:else>{{item.nameFirst}}</text>
           </view>
           <view class="idbar-meta">
             <text class="idbar-name">{{item.name}}</text>
@@ -228,7 +228,7 @@
         >
           <view class="tr-avatar" style="background:{{item.color}}">
             <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" binderror="onTransferAvatarError"></image>
-            <text wx:else>{{item.name.charAt(0)}}</text>
+            <text wx:else>{{item.nameFirst}}</text>
           </view>
           <view class="tr-meta">
             <text class="tr-name">{{item.name}}</text>

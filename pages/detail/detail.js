@@ -633,7 +633,7 @@ Page({
       const isOwner = ownerId ? m.id === ownerId : (!!ownerName && m.name === ownerName);
       const isSelf = !!activeId && m.id === activeId;
       return {
-        id: m.id, name: m.name, role: m.role || '', color: m.color || '', avatarUrl: m.avatarUrl || '',
+        id: m.id, name: m.name, nameFirst: m.nameFirst || (m.name || '家').charAt(0), role: m.role || '', color: m.color || '', avatarUrl: m.avatarUrl || '',
         isVirtual: !!m.isVirtual,
         disabled: isOwner || isSelf,
         tag: isOwner ? '当前负责' : (isSelf ? '自己' : (m.isVirtual ? '待加入' : '')),

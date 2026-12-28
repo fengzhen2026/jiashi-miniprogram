@@ -11,7 +11,13 @@
       <text wx:if="{{virtualCount > 0}}" class="tag tag-amber">待加入 {{virtualCount}}</text>
       <text wx:else class="card-sub">{{canSwitch ? '点成员可切换视角' : '点成员查看详情'}}</text>
     </view>
-    <view wx:if="{{members.length === 0}}" class="state-card">
+    <view wx:if="{{membersError}}" class="state-card">
+      <text class="state-icon">!</text>
+      <text class="state-title">成员加载失败</text>
+      <text class="state-desc">{{membersError}}。检查网络后可重试，家人数据不会因此丢失。</text>
+      <button class="secondary-button state-btn" bindtap="retryMembers">重试</button>
+    </view>
+    <view wx:elif="{{members.length === 0}}" class="state-card">
       <text class="state-icon">○</text>
       <text class="state-title">还没有家庭成员</text>
       <text class="state-desc">创建或加入家庭后，家人会出现在这里；也可以先自己用起来。</text>
@@ -19,7 +25,7 @@
     <view wx:for="{{members}}" wx:key="id" class="member" bindtap="switchPerspective" data-id="{{item.id}}">
       <view class="avatar {{item.isVirtual ? 'guest-avatar' : ''}}" style="background:{{item.color}}">
         <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" binderror="onAvatarError"></image>
-        <text wx:else>{{item.name.charAt(0)}}</text>
+        <text wx:else>{{item.nameFirst}}</text>
       </view>
       <view class="member-info">
         <view class="member-name-row">
@@ -37,6 +43,11 @@
   <view wx:if="{{demoMode}}" class="card">
     <text class="card-title">关于演示模式</text>
     <text class="card-sub" style="display:block;line-height:1.7;font-size:24rpx;color:#667085;">这里的成员与邀请码都是示例，退出演示后不会保留。想邀请真实家人，请先退出演示并创建家庭。</text>
+  </view>
+  <view wx:elif="{{pageState === 'noFamily'}}" class="card">
+    <text class="card-title">还没有加入家庭</text>
+    <text class="invite-hint">创建一个家庭并邀请家人，或用家人分享的邀请卡片加入，家人就能一起记事务、管家藏。</text>
+    <button class="primary-button invite-btn" bindtap="goSetup">去创建或加入家庭</button>
   </view>
   <view wx:else class="card invite-card">
     <text class="card-title">家庭邀请码</text>

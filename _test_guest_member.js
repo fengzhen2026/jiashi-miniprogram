@@ -243,6 +243,7 @@ Module._load = function (req, parent) {
     setCity: () => {},
     getInviteCode: () => Promise.resolve('A7K9M2QX'),
     listMembers: () => colState.listMembersImpl ? colState.listMembersImpl() : Promise.resolve(colState.members.map((m) => Object.assign({}, m))),
+    listMembersDetail: () => colState.listMembersImpl ? colState.listMembersImpl().then((data) => ({ data, error: null })) : Promise.resolve({ data: colState.members.map((m) => Object.assign({}, m)), error: null }),
     listMemory: () => Promise.resolve([]),
     findSimilar: () => [],
     createTaskStore: () => ({
@@ -526,6 +527,7 @@ Module._load = function (req, parent) {
     getFamilyContext: () => ({ familyName: '我的家', familyId: 7, inviteCode: 'A7K9M2QX' }),
     isDemoMode: () => false,
     listMembers: () => Promise.resolve(fMembers.map((m) => Object.assign({}, m))),
+    listMembersDetail: () => Promise.resolve({ data: fMembers.map((m) => Object.assign({}, m)), error: null }),
     getInviteCode: () => Promise.resolve('A7K9M2QX'),
     claimGuestMember: (rowId, targetId) => { fCalls.claim.push([rowId, targetId]); return Promise.resolve({ data: { claimed: true }, error: null }); },
     removeGuestMember: (rowId) => { fCalls.remove.push(rowId); return Promise.resolve({ data: { removed: true }, error: null }); },
