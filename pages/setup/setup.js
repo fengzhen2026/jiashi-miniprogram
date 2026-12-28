@@ -106,7 +106,7 @@ Page({
       // 演示里的负责人是名字字符串，导入时映射到真实成员；映射不到就落到当前登录用户，
       // 避免出现「未分配」导致没人接。
       const byName = {};
-      (members || []).forEach(function (m) { if (m && m.name) byName[m.name] = m.id; });
+      (members || []).forEach(function (m) { if (m && m.name && !m.isVirtual) byName[m.name] = m.id; });
 
       const failed = [];
       let ok = 0;

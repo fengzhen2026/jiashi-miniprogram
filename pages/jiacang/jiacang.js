@@ -456,17 +456,17 @@ Page({
     try {
       require('../../utils/cloud-store').listMembers().then(function (list) {
         const members = (Array.isArray(list) ? list : []).map(function (m) {
-          return { id: m && m.id, name: m && m.name, role: m && m.role, isMe: !!(m && m.isMe) };
+          return { id: m && m.id, name: m && m.name, role: m && m.role, isMe: !!(m && m.isMe), isVirtual: !!(m && m.isVirtual) };
         });
         if (!members.length) return fallback();
         const nameMap = {};
-        members.forEach(function (m) { if (m.id) nameMap[m.id] = m.name; });
+        members.forEach(function (m) { if (m.id) nameMap[m.id] = m.isVirtual ? m.name + '（待加入）' : m.name; });
         const me = members.filter(function (m) { return m.isMe; })[0];
         const kids = members.filter(function (m) { return !m.isMe && m.role === '孩子'; });
         const others = members.filter(function (m) { return !m.isMe && m.role !== '孩子'; });
         const belongChips = [{ id: 'self', value: me ? me.id : '', label: '自己' }]
-          .concat(kids.map(function (m) { return { id: m.id, value: m.id, label: m.name }; }))
-          .concat(others.map(function (m) { return { id: m.id, value: m.id, label: m.name }; }))
+          .concat(kids.map(function (m) { return { id: m.id, value: m.id, label: m.isVirtual ? m.name + '（待加入）' : m.name }; }))
+          .concat(others.map(function (m) { return { id: m.id, value: m.id, label: m.isVirtual ? m.name + '（待加入）' : m.name }; }))
           .concat([{ id: 'family', value: 'family', label: '全家共用' }]);
         self.setData({
           members: members.map(function (m) { return { name: m.name, role: m.role }; }),

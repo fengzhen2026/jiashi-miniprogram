@@ -4,6 +4,8 @@ Page({
   data: {
     familyName: '我的家',
     members: [],
+    realCount: 0,
+    virtualCount: 0,
     activeName: '我',
     inviteCode: '',
     demoMode: false,
@@ -27,11 +29,18 @@ Page({
       const me = list.filter(function (m) { return m.isMe; })[0];
       self.setData({
         members: list,
+        realCount: list.filter(function (m) { return !m.isVirtual; }).length,
+        virtualCount: list.filter(function (m) { return m.isVirtual; }).length,
         activeName: me ? me.name : (list[0] ? list[0].name : '我'),
         // 正式模式操作者恒为登录用户，不提供视角切换。
         canSwitch: demo,
       });
     });
+    if (!demo && typeof store.getInviteCode === 'function') {
+      store.getInviteCode().then(function (code) {
+        if (code) self.setData({ inviteCode: code });
+      }).catch(function () {});
+    }
   },
 
   // 头像地址失效时回落首字色块，不显示破图。
@@ -47,6 +56,7 @@ Page({
       const self = this;
       const m = this.data.members.filter(function (x) { return x.id === id; })[0];
       if (!m) return;
+      if (m.isVirtual) { this.manageVirtual(m); return; }
       const mine = m.isMe;
       wx.showModal({
         title: mine ? '这是你自己' : '家庭成员',
@@ -72,5 +82,85 @@ Page({
       data: code,
       success() { wx.showToast({ title: '邀请码已复制', icon: 'success' }); },
     });
+  },
+
+  // 占位成员管理：邀请本人微信加入 / 合并给已加入成员 / 移除占位。
+  manageVirtual(m) {
+    const self = this;
+    if (!m || !m.isVirtual) return;
+    wx.showActionSheet({
+      itemList: ['邀请本人微信加入', '合并给已加入成员', '移除这个占位'],
+      success: function (res) {
+        if (!res || res.tapIndex === undefined) return;
+        if (res.tapIndex === 0) {
+          self.copyInvite();
+          return;
+        }
+        if (res.tapIndex === 1) self.mergeVirtual(m);
+        if (res.tapIndex === 2) self.removeVirtual(m);
+      },
+    });
+  },
+
+  mergeVirtual(m) {
+    const self = this;
+    const realMembers = (this.data.members || []).filter(function (x) { return !x.isVirtual; });
+    if (!realMembers.length) {
+      wx.showToast({ title: '还没有已加入的微信成员可合并', icon: 'none' });
+      return;
+    }
+    wx.showActionSheet({
+      itemList: realMembers.map(function (x) { return x.name + (x.isMe ? '（我）' : ''); }),
+      success: function (pick) {
+        const target = realMembers[pick.tapIndex];
+        if (!target) return;
+        wx.showModal({
+          title: '合并占位成员',
+          content: '把「' + m.name + '」名下的任务全部转给「' + target.name + '」，并移除这个待加入占位吗？',
+          confirmText: '确认合并',
+          confirmColor: '#3157d5',
+          success: function (r) {
+            if (!r.confirm) return;
+            store.claimGuestMember(m.memberRowId, target.id).then(function (res) {
+              if (res && res.error) {
+                wx.showToast({ title: res.error.message || '合并失败', icon: 'none' });
+                return;
+              }
+              wx.showToast({ title: '已合并到 ' + target.name, icon: 'success' });
+              self.load();
+            });
+          },
+        });
+      },
+    });
+  },
+
+  removeVirtual(m) {
+    const self = this;
+    wx.showModal({
+      title: '移除待加入成员',
+      content: '移除后，「' + m.name + '」名下的未完成任务会变成「待认领」（负责人清空）。确认移除？',
+      confirmText: '确认移除',
+      confirmColor: '#b42318',
+      success: function (r) {
+        if (!r.confirm) return;
+        store.removeGuestMember(m.memberRowId).then(function (res) {
+          if (res && res.error) {
+            wx.showToast({ title: res.error.message || '移除失败', icon: 'none' });
+            return;
+          }
+          wx.showToast({ title: '已移除占位', icon: 'success' });
+          self.load();
+        });
+      },
+    });
+  },
+
+  onShareAppMessage() {
+    const code = this.data.inviteCode || '';
+    return {
+      title: '邀请你加入家庭协作，共同跟进家事安排',
+      path: code ? '/pages/join/join?inviteCode=' + encodeURIComponent(code) : '/pages/index/index',
+    };
   },
 });

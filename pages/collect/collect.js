@@ -74,12 +74,13 @@ function buildOwnerMembers(list) {
     m = m || {};
     const name = m.name || '';
     return {
-      id: m.id || '',
+      id: m.id || name,
       name: name,
       color: m.color || OWNER_AVATAR_FALLBACK_COLOR,
       initial: name.charAt(0) || '人',
       avatarUrl: m.avatarUrl || '',
       isMe: !!m.isMe,
+      isVirtual: !!m.isVirtual,
     };
   });
 }
@@ -139,6 +140,14 @@ Page({
     ownerMode: 'self',
     ownerResultText: '记在我名下，确认后直接进入「进行中」',
     saveButtonText: '',
+    // 占位（虚拟）成员与「添加家人」半屏弹层状态
+    assigneeVirtual: false,
+    memberSheetOpen: false,
+    guestName: '',
+    guestQuickNames: ['老婆', '老公', '爸爸', '妈妈', '孩子', '爷爷'],
+    guestSubmitting: false,
+    inviteCodeText: '',
+    memberShareTitle: '邀请你加入家庭协作，共同跟进家事安排',
     similarHint: null,
     dupExisting: null,
     // 生日录入弹层（独立入口，不碰 NLP draft 流程）
@@ -246,6 +255,9 @@ Page({
     this._advanceFeatureCursor();
     this._refreshFeature();
     this.loadHeaderCityWeather();
+    // 非首次 onShow（如发完邀请从会话返回）：静默刷新成员 chips，不重跑解析、不抢手动派单。
+    if (this._enteredOnce) this._refreshMembersOnly();
+    this._enteredOnce = true;
   },
 
   // ---------- 顶部日期星期天气胶囊（复用首页口径与 30 分钟共享缓存，无网络失败不阻塞） ----------
@@ -615,6 +627,7 @@ Page({
       ownerMode: ownerMode,
       ownerResultText: ownerText.result,
       saveButtonText: ownerText.button,
+      assigneeVirtual: self._isVirtualAssignee(d),
       unknownInitial: String(d.assignee || '人').charAt(0),
       inputExpanded: false,
       autoFocus: false,
@@ -825,6 +838,24 @@ Page({
     }, () => this._refreshSimilar());
   },
 
+  // 是否派给了未加入家庭的占位成员：优先看 assigneeId 前缀/成员表映射，再按名字兜底（占位名与真人名不重复由 RPC 保证）。
+  _isVirtualAssignee(d) {
+    if (!d || d.assigneeUnknown) return false;
+    const aid = String(d.assigneeId || '');
+    if (aid && typeof store.isVirtualOwnerId === 'function' && store.isVirtualOwnerId(aid)) return true;
+    const list = this.data.ownerMembers || [];
+    let i = 0;
+    if (aid) {
+      for (i = 0; i < list.length; i++) {
+        if (list[i].id === aid) return !!list[i].isVirtual;
+      }
+    }
+    for (i = 0; i < list.length; i++) {
+      if (list[i].isVirtual && list[i].name === d.assignee) return true;
+    }
+    return false;
+  },
+
   _ownerText(d, mode) {
     const negated = !!(d && d.negated);
     if (mode === 'self' && !(d && d.assigneeUnknown)) {
@@ -834,6 +865,12 @@ Page({
       };
     }
     const who = (d && d.assigneeUnknown) ? '未指定家人' : ((d && d.assignee) || '家人');
+    if (this._isVirtualAssignee(d)) {
+      return {
+        result: '先记在 ' + who + '（未加入）名下，由你跟进提醒；TA 加入后可一键认领',
+        button: negated ? '仍要创建' : ('确认创建（给' + who + '）'),
+      };
+    }
     return {
       result: '指派给 ' + who + '，确认后进入对方「待接下」，需对方接下',
       button: negated ? '仍要创建' : ('确认创建（派给 ' + who + '）'),
@@ -844,7 +881,164 @@ Page({
     const d = this.data.draft;
     if (!d) return;
     const text = this._ownerText(d, this.data.ownerMode);
-    this.setData({ ownerResultText: text.result, saveButtonText: text.button });
+    this.setData({
+      ownerResultText: text.result,
+      saveButtonText: text.button,
+      assigneeVirtual: this._isVirtualAssignee(d),
+    });
+  },
+
+  // 只刷新成员数组与 chips，不重跑 ai.parseText、不覆盖手动派单（防 LLM 在途覆盖由 _assignMember 的 _ownerManualVersion 负责）。
+  _refreshMembersOnly(cb) {
+    const self = this;
+    if (typeof store.listMembers !== 'function') return;
+    const seq = (this._memberRefreshSeq || 0) + 1;
+    this._memberRefreshSeq = seq;
+    Promise.resolve(store.listMembers()).then(function (list) {
+      if (self._unloaded || self._memberRefreshSeq !== seq) return;
+      const arr = Array.isArray(list) ? list : [];
+      if (!arr.length && (self.data.memberNames || []).length) return; // 弱网空列表不清空已渲染成员
+      const patch = {
+        memberNames: arr.map(function (m) { return m.name; }),
+        memberIds: arr.map(function (m) { return m.id; }),
+        ownerMembers: buildOwnerMembers(arr),
+      };
+      const d = self.data.draft;
+      if (d) {
+        const idx = patch.memberNames.indexOf(d.assignee);
+        if (idx >= 0) {
+          patch.assigneeIndex = idx;
+          patch['draft.assigneeId'] = patch.memberIds[idx] || '';
+        } else if (d.assignee !== (self.meName || '我') && d.assigneeId) {
+          // 原虚拟负责人已在别处被合并/删除：阻止静默保存失效 assigneeId。
+          patch['draft.assigneeUnknown'] = true;
+        }
+      }
+      self.setData(patch, function () {
+        if (self.data.draft) self._syncOwnerDisplay();
+        if (typeof cb === 'function') cb(arr);
+      });
+    }).catch(function () {});
+  },
+
+  // ---------- 添加家人半屏弹层：页内完成，绝不 wx.switchTab 跳家庭 tab（会销毁收集页草稿） ----------
+  openMemberSheet() {
+    if (this.data.demoMode) {
+      wx.showToast({ title: '演示家庭暂不支持添加成员', icon: 'none' });
+      return;
+    }
+    this.setData({ memberSheetOpen: true, guestName: '' });
+    this._refreshInviteCode();
+  },
+
+  _refreshInviteCode() {
+    const self = this;
+    if (typeof store.getInviteCode !== 'function') return;
+    store.getInviteCode().then(function (code) {
+      if (!code || self._unloaded) return;
+      self.setData({ inviteCodeText: String(code) });
+    }).catch(function () {});
+  },
+
+  closeMemberSheet() {
+    if (this.data.guestSubmitting) return;
+    this.setData({ memberSheetOpen: false, guestName: '' });
+  },
+
+  onGuestNameInput(e) {
+    const v = String((e && e.detail && e.detail.value) || '').slice(0, 12);
+    this.setData({ guestName: v });
+  },
+
+  onGuestQuickTap(e) {
+    const name = String((e && e.currentTarget && e.currentTarget.dataset.name) || '').trim();
+    if (name) this.setData({ guestName: name });
+  },
+
+  // 方式一：建占位成员并选中派活；走 _assignMember 统一处理 only_me 隐私确认、手动版本号与归属记忆。
+  submitGuestMember() {
+    const self = this;
+    if (this.data.guestSubmitting || this.data.demoMode) return;
+    const name = String(this.data.guestName || '').trim();
+    if (!name) {
+      wx.showToast({ title: '请填写家人称呼', icon: 'none' });
+      return;
+    }
+    if (name.length > 12) {
+      wx.showToast({ title: '称呼请控制在 12 个字以内', icon: 'none' });
+      return;
+    }
+    if (typeof store.addGuestMember !== 'function') {
+      wx.showToast({ title: '当前版本暂不支持', icon: 'none' });
+      return;
+    }
+    this.setData({ guestSubmitting: true });
+    store.addGuestMember(name).then(function (r) {
+      self.setData({ guestSubmitting: false });
+      if (!r || r.error || !r.data || !r.data.id) {
+        wx.showToast({ title: (r && r.error && r.error.message) || '添加失败，请重试', icon: 'none' });
+        return;
+      }
+      self.setData({ memberSheetOpen: false, guestName: '' });
+      self._refreshMembersOnly(function () {
+        const ids = self.data.memberIds || [];
+        const names = self.data.memberNames || [];
+        let idx = ids.indexOf(r.data.id);
+        if (idx < 0) idx = names.indexOf(r.data.name);
+        if (idx >= 0 && self.data.draft) {
+          self._assignMember(idx, true, function (assignedName) {
+            self._writeOwnerMemory(assignedName);
+          });
+        }
+      });
+    }).catch(function () {
+      self.setData({ guestSubmitting: false });
+      wx.showToast({ title: '添加失败，请检查网络', icon: 'none' });
+    });
+  },
+
+  copyMemberInvite() {
+    const self = this;
+    const suggest = String(this.data.guestName || '').trim() || '家人';
+    const doCopy = function (code) {
+      if (!code) {
+        wx.showToast({ title: '邀请码暂未获取，请稍后重试', icon: 'none' });
+        return;
+      }
+      const text = '来和我一起用「家事回声」分担家务～ 点卡片直接加入，或打开小程序 → 加入家庭，输入邀请码 ' + code + '，称呼填「' + suggest + '」。';
+      wx.setClipboardData({
+        data: text,
+        success: function () { wx.showToast({ title: '邀请文案已复制', icon: 'success' }); },
+      });
+    };
+    if (this.data.inviteCodeText) {
+      doCopy(this.data.inviteCodeText);
+      return;
+    }
+    if (typeof store.getInviteCode === 'function') {
+      store.getInviteCode().then(function (code) {
+        self.setData({ inviteCodeText: code || '' });
+        doCopy(code);
+      });
+    }
+  },
+
+  // 微信卡片分享（必须用户点 open-type="share" 或右上角菜单触发）：直达独立承接页，绕开 setup 引导哨兵。
+  onShareAppMessage() {
+    let code = this.data.inviteCodeText || '';
+    if (!code) {
+      try {
+        const ctx = typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
+        code = ctx.inviteCode || '';
+      } catch (e) {}
+    }
+    const suggest = String(this.data.guestName || '').trim();
+    let path = '/pages/join/join';
+    if (code) {
+      path += '?inviteCode=' + encodeURIComponent(code);
+      if (suggest) path += '&suggest=' + encodeURIComponent(suggest);
+    }
+    return { title: this.data.memberShareTitle, path: path };
   },
 
   // 归属变更统一入口：同步 assigneeId / viewType / 归属条回显，隐私红线不静默改可见范围。
@@ -871,6 +1065,7 @@ Page({
         'draft.assignee': name,
         'draft.assigneeId': ids[idx] || '',
         'draft.assigneeUnknown': false,
+        assigneeVirtual: !isSelf && (typeof store.isVirtualOwnerId === 'function' && store.isVirtualOwnerId(ids[idx])),
         'draft.viewType': vt,
         viewIndex: vi < 0 ? 0 : vi,
         'draft.viewLabel': VIEWS[vi < 0 ? 0 : vi].label,

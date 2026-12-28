@@ -327,6 +327,40 @@
 .birthday-privacy { font-size: var(--fs-footnote); color: var(--label-2); line-height: 1.5; padding: 8rpx 0 16rpx; }
 .birthday-save { margin-top: 16rpx; }
 
+/* 添加家人弹层与占位成员标识：虚线边框 + 降饱和头像 + 待加入胶囊三重区分 */
+.owner-chip.guest { background: var(--bg-elevated); border: 2rpx dashed #b8c0cc; }
+.owner-chip.guest.sel { background: var(--brand-subtle); border-color: var(--brand); }
+.owner-ava.guest-ava { opacity: 0.82; filter: saturate(0.35); }
+.owner-pending-tag {
+  margin-left: 8rpx; font-size: 20rpx; line-height: 1; padding: 4rpx 8rpx;
+  border-radius: 8rpx; background: #eaecf0; color: #475467;
+}
+.owner-chip.sel .owner-pending-tag { background: #d1e0ff; color: #175cd3; }
+.owner-chip.owner-add { border: 2rpx dashed #b8c0cc; background: transparent; padding-right: 18rpx; }
+.owner-add-plus { font-size: 28rpx; line-height: 1; color: var(--label-3); margin-right: 4rpx; /* FS_EXEMPT */ }
+.owner-add-text { color: var(--label-3) !important; margin-left: 0 !important; font-weight: normal !important; }
+.owner-result.warn { color: #b54708; }
+
+.member-card { z-index: 2; }
+.member-mask { z-index: 1002; }
+.member-head-row { display: flex; align-items: center; justify-content: space-between; }
+.member-close { font-size: var(--fs-footnote); color: var(--label-3); padding: 6rpx 4rpx; }
+.member-sec-title { font-size: var(--fs-footnote); font-weight: var(--fw-bold); color: var(--label-1); margin: 8rpx 0 12rpx; }
+.member-sec-2 { margin-top: 28rpx; padding-top: 20rpx; border-top: 1rpx solid var(--separator); }
+.guest-quick-row { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 16rpx; }
+.guest-quick {
+  font-size: var(--fs-caption); color: var(--label-2);
+  background: var(--bg-sunken); border-radius: var(--r-pill);
+  padding: 8rpx 20rpx; border: 2rpx solid transparent;
+}
+.guest-quick.sel { background: var(--brand-subtle); color: var(--brand); border-color: var(--brand); }
+.guest-name-input { width: 100%; box-sizing: border-box; margin-bottom: 16rpx; }
+.member-submit { width: 100%; }
+.member-share-btn { background: var(--brand-subtle); color: var(--brand); width: 100%; margin-bottom: 14rpx; }
+.member-share-btn::after { border: none; }
+.member-copy-btn { width: 100%; }
+.member-note { font-size: var(--fs-caption); color: var(--label-3); line-height: 1.6; margin-top: 14rpx; }
+
 /* ---------- 能力轮换位：轻量虚线卡，草稿出现时隐藏 ---------- */
 /* ---------- 归属：成员头像小胶囊平铺，轻量底色块承载，选中用浅蓝描边而非实心大按钮 ---------- */
 .owner-bar {
@@ -369,3 +403,16 @@
   font-size: var(--fs-caption); color: var(--success);
   background: var(--success-subtle); border-radius: 8rpx; padding: 4rpx 12rpx;
 }
+
+/* 强制覆盖微信原生 button 默认 184px 宽度与 auto 外边距：弹层按钮统一整行铺满 */
+.birthday-card .member-submit,
+.birthday-card .member-share-btn,
+.birthday-card .member-copy-btn {
+  display: block;
+  width: 100% !important;
+  box-sizing: border-box;
+  margin-left: 0;
+  margin-right: 0;
+}
+.owner-chip.guest { padding-right: 14rpx; }
+.owner-pending-tag { margin-left: 10rpx; }

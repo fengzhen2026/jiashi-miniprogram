@@ -35,7 +35,7 @@
           </view>
           <view class="idbar-meta">
             <text class="idbar-name">{{item.name}}</text>
-            <text class="idbar-role">{{isProxy && item.id === activeMemberId ? '代操作' : item.role}}</text>
+            <text class="idbar-role">{{isProxy && item.id === activeMemberId ? '代操作' : (item.isVirtual ? '待加入' : item.role)}}</text>
           </view>
         </view>
       </view>
@@ -52,7 +52,7 @@
       <text class="detail-title">{{task.title}}</text>
       <text wx:if="{{task.note}}" class="detail-note">{{task.note}}</text>
 
-      <view class="kv"><text class="k">负责人</text><text class="v">{{task.assignee}}</text></view>
+      <view class="kv"><text class="k">负责人</text><text class="v">{{task.assignee}}{{assigneeVirtual ? "（待加入）" : ""}}</text></view>
       <view class="kv">
         <text class="k">时间</text>
         <view class="due-edit-wrap">

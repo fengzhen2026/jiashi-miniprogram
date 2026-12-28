@@ -153,6 +153,33 @@ function createFamily(name, inviteCode, display) {
 function joinFamily(inviteCode, displayName) {
   return isDemo() ? demoReject() : cloudStore.joinFamily(inviteCode, displayName);
 }
+function addGuestMember(name) {
+  return isDemo() ? demoReject() : cloudStore.addGuestMember(name);
+}
+function removeGuestMember(memberRowId) {
+  return isDemo() ? demoReject() : cloudStore.removeGuestMember(memberRowId);
+}
+function claimGuestMember(memberRowId, targetOwnerId) {
+  return isDemo() ? demoReject() : cloudStore.claimGuestMember(memberRowId, targetOwnerId);
+}
+function getInviteInfo(inviteCode) {
+  return isDemo() ? demoReject() : cloudStore.getInviteInfo(inviteCode);
+}
+function countAssigneeTasks(assigneeId) {
+  if (isDemo()) return Promise.resolve({ data: 0, error: null });
+  return typeof cloudStore.countAssigneeTasks === 'function'
+    ? cloudStore.countAssigneeTasks(assigneeId) : Promise.resolve({ data: 0, error: null });
+}
+function isVirtualOwnerId(id) {
+  return typeof cloudStore.isVirtualOwnerId === 'function' ? cloudStore.isVirtualOwnerId(id) : String(id || '').indexOf('guest_') === 0;
+}
+function getInviteCode() {
+  if (isDemo()) {
+    const ctx = getFamilyContext() || {};
+    return Promise.resolve(ctx.inviteCode || '');
+  }
+  return cloudStore.getInviteCode();
+}
 function restoreFamily() {
   return isDemo() ? demoReject() : cloudStore.restoreFamily();
 }
@@ -184,6 +211,13 @@ module.exports = {
   // 数据
   createTaskStore,
   listMembers,
+  isVirtualOwnerId,
+  addGuestMember,
+  removeGuestMember,
+  claimGuestMember,
+  getInviteInfo,
+  getInviteCode,
+  countAssigneeTasks,
   listMemory,
   findSimilar,
   findMemberByName,

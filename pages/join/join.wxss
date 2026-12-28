@@ -1,0 +1,18 @@
+.join-page { min-height: 100vh; box-sizing: border-box; padding: 48rpx 32rpx; background: var(--bg-page, #f5f7fb); }
+.state-card { text-align: center; padding: 56rpx 32rpx; }
+.state-title { font-size: var(--fs-h2); font-weight: var(--fw-bold); color: var(--label-1); margin-bottom: 16rpx; }
+.state-desc { display: block; font-size: var(--fs-footnote); line-height: 1.6; margin-bottom: 32rpx; }
+.join-eyebrow { font-size: var(--fs-caption); color: var(--brand); font-weight: var(--fw-bold); }
+.join-family { font-size: 44rpx; font-weight: var(--fw-bold); color: var(--label-1); margin: 12rpx 0 8rpx; /* FS_EXEMPT */ }
+.join-inviter { font-size: var(--fs-footnote); color: var(--label-2); margin-bottom: 36rpx; }
+.join-field-label { font-size: var(--fs-footnote); color: var(--label-2); margin-bottom: 12rpx; }
+.join-input {
+  width: 100%; box-sizing: border-box; height: 88rpx;
+  border: 2rpx solid #d0d5dd; border-radius: 16rpx;
+  padding: 0 24rpx; font-size: var(--fs-h3, 30rpx); color: var(--label-1);
+  background: var(--bg-elevated); margin-bottom: 24rpx;
+}
+.join-ph { color: var(--label-3); }
+.join-btn { width: 100%; margin-top: 8rpx; }
+.join-error { font-size: var(--fs-caption); color: #b42318; line-height: 1.5; margin-bottom: 16rpx; }
+.join-note { font-size: var(--fs-caption); color: var(--label-3); line-height: 1.6; margin-top: 20rpx; text-align: center; }

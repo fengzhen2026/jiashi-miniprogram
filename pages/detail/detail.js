@@ -367,6 +367,10 @@ Page({
       // 与列表红字口径一致：统一逾期判定，已完成/已婉拒/已软删均不算逾期
       isOverdue: overdueUtil.isOverdue(found, Date.now()),
       canRemove: canRemoveTask(found, this.data.meId, store.isDemoMode()),
+      assigneeVirtual: !!found.assigneeId && (
+        (typeof store.isVirtualOwnerId === 'function' && store.isVirtualOwnerId(found.assigneeId)) ||
+        !!(byId[found.assigneeId] && byId[found.assigneeId].isVirtual)
+      ),
       logViews: logViews,
       dueDate: due.toDateStr(found.dueAt),
       dueDateLabel: due.toDateLabel(found.dueAt),
@@ -630,8 +634,9 @@ Page({
       const isSelf = !!activeId && m.id === activeId;
       return {
         id: m.id, name: m.name, role: m.role || '', color: m.color || '', avatarUrl: m.avatarUrl || '',
+        isVirtual: !!m.isVirtual,
         disabled: isOwner || isSelf,
-        tag: isOwner ? '当前负责' : (isSelf ? '自己' : ''),
+        tag: isOwner ? '当前负责' : (isSelf ? '自己' : (m.isVirtual ? '待加入' : '')),
       };
     });
     let available = 0;

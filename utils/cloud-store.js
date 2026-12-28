@@ -818,11 +818,14 @@ function listMembers() {
       return avatarCache.resolve(keys).then(function (urlMap) {
         return rows.map(function (m) {
           const key = m.avatar_key || '';
+          const isGuest = (m.member_kind || 'user') === 'guest';
           return {
             id: m.owner_id,
             name: m.display_name || '家人',
             role: m.role === 'admin' ? '管理员' : (m.role === 'child' ? '孩子' : '成员'),
-            isMe: m.owner_id === ctx.meId,
+            isMe: !isGuest && m.owner_id === ctx.meId,
+            isVirtual: isGuest,
+            memberRowId: m.id,
             color: memberColor(m.owner_id),
             // 兜底链：签名 URL → 历史 base64 → 空串（渲染层回落首字色块）
             avatarUrl: (key && urlMap[key]) || m.avatar_url || '',
@@ -831,6 +834,106 @@ function listMembers() {
         });
       });
     })).then(function (r) { return Array.isArray(r) ? r : []; });
+}
+
+// 占位（虚拟）成员的合成 owner_id 形如 guest_<32位hex>，永不为 auth.uid()。
+function isVirtualOwnerId(id) {
+  return String(id || '').indexOf('guest_') === 0;
+}
+
+// 新建占位成员：走 SECURITY DEFINER RPC（内部校验家庭成员身份、名称长度与幂等）。
+function addGuestMember(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return Promise.resolve({ data: null, error: { code: 'INVALID_NAME', message: '请填写家人称呼' } });
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    return safe(cloud.database.rpc('add_guest_member', {
+      p_family_id: ctx.familyId,
+      p_name: clean,
+    }).then(function (r) {
+      if (r.error || !r.data) return { data: null, error: r.error || ERR.NOT_FOUND };
+      const d = r.data;
+      return { data: { memberRowId: d.id, id: d.ownerId, name: d.name, isVirtual: !!d.isVirtual }, error: null };
+    }));
+  });
+}
+
+function removeGuestMember(memberRowId) {
+  const rowId = Number(memberRowId);
+  if (!rowId) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    return safe(cloud.database.rpc('remove_guest_member', { p_member_id: rowId }).then(function (r) {
+      if (r.error) return { data: null, error: r.error };
+      return { data: r.data || { removed: false }, error: null };
+    }));
+  });
+}
+
+function claimGuestMember(memberRowId, targetOwnerId) {
+  const rowId = Number(memberRowId);
+  if (!rowId) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    const params = { p_guest_member_id: rowId };
+    if (targetOwnerId) params.p_target_owner_id = String(targetOwnerId);
+    return safe(cloud.database.rpc('claim_guest_member', params).then(function (r) {
+      if (r.error) return { data: null, error: r.error };
+      return { data: r.data || { claimed: false }, error: null };
+    }));
+  });
+}
+
+// 获取本家庭邀请码：优先本地上下文，缺失时由家庭成员身份查 families.invite_code（families_read RLS 允许）并回填缓存。
+function getInviteCode() {
+  const ctx = getFamilyContext() || {};
+  if (ctx.inviteCode) return Promise.resolve(String(ctx.inviteCode));
+  if (!ctx.familyId) return Promise.resolve('');
+  return safe(cloud.database.from('families')
+    .select('invite_code')
+    .eq('id', ctx.familyId)
+    .limit(1)
+    .then(function (r) {
+      const row = r && r.data && r.data[0];
+      const code = row && row.invite_code ? String(row.invite_code) : '';
+      if (code) {
+        const cur = getFamilyContext() || {};
+        cur.inviteCode = code;
+        setFamilyContext(cur);
+      }
+      return code;
+    })).then(function (code) { return typeof code === 'string' ? code : ''; });
+}
+
+// 邀请卡落地页专用：被邀请人此时还没有家庭上下文，只校验登录会话，绝不走 requireIdentity。
+function getInviteInfo(inviteCode) {
+  const code = String(inviteCode || '').trim().toUpperCase();
+  if (!code) return Promise.resolve({ data: null, error: { code: 'INVALID_INVITE', message: '缺少邀请码' } });
+  return getSession().then(function (session) {
+    if (!session) return { data: null, error: ERR.NO_SESSION };
+    return safe(cloud.database.rpc('get_invite_info', { p_invite: code }).then(function (r) {
+      if (r.error) return { data: null, error: r.error };
+      const d = r.data || {};
+      return { data: d, error: null };
+    }));
+  });
+}
+
+function countAssigneeTasks(assigneeId) {
+  const aid = String(assigneeId || '');
+  if (!aid) return Promise.resolve({ data: 0, error: null });
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: 0, error: ctx.error };
+    return safe(cloud.database.from('tasks')
+      .select('id')
+      .eq('family_id', ctx.familyId)
+      .eq('assignee_id', aid)
+      .eq('deleted_at', 0)
+      .then(function (r) {
+        if (r.error || !r.data) return { data: 0, error: r.error || null };
+        return { data: r.data.length, error: null };
+      }));
+  });
 }
 
 function listMemory() {
@@ -892,6 +995,13 @@ module.exports = {
   findMemberByName,
   extractMemoryPerson,
   listMembers,
+  isVirtualOwnerId,
+  addGuestMember,
+  removeGuestMember,
+  claimGuestMember,
+  getInviteInfo,
+  getInviteCode,
+  countAssigneeTasks,
   listMemory,
   addMemory,
   updateMyName,

@@ -1,0 +1,44 @@
+<view class="page join-page">
+  <view wx:if="{{view === 'loading'}}" class="card state-card">
+    <view class="state-title">正在确认家庭邀请…</view>
+    <view class="muted state-desc">请稍候，不会丢失邀请信息</view>
+  </view>
+
+  <view wx:if="{{view === 'invalid'}}" class="card state-card">
+    <view class="state-title">邀请无法使用</view>
+    <view class="muted state-desc">{{errorMsg}}</view>
+    <button class="primary-button join-btn" bindtap="enterHome">回到首页</button>
+  </view>
+
+  <view wx:if="{{view === 'loginError'}}" class="card state-card">
+    <view class="state-title">登录后查看家庭邀请</view>
+    <view class="muted state-desc">需要用你的微信身份加入家庭，不会获取你的聊天内容。</view>
+    <view wx:if="{{errorMsg}}" class="join-error">{{errorMsg}}</view>
+    <button class="primary-button join-btn" loading="{{loggingIn}}" disabled="{{loggingIn}}" bindtap="login">{{loggingIn ? '登录中…' : '微信一键登录'}}</button>
+  </view>
+
+  <view wx:if="{{view === 'join'}}" class="card">
+    <view class="join-eyebrow">家庭协作邀请</view>
+    <view class="join-family">{{familyName}}</view>
+    <view class="join-inviter">{{inviterName}} 邀请你加入，一起分担家事</view>
+
+    <view class="join-field-label">家人怎么称呼你</view>
+    <input class="join-input" value="{{displayName}}" bindinput="onDisplayName" maxlength="12" placeholder="如：妈妈 / 老婆" placeholder-class="join-ph" />
+
+    <view wx:if="{{errorMsg}}" class="join-error">{{errorMsg}}</view>
+    <button class="primary-button join-btn" loading="{{busy}}" disabled="{{busy}}" bindtap="submitJoin">{{busy ? '正在加入…' : '加入家庭'}}</button>
+    <view class="join-note">加入后，此前记在你称呼名下的「待加入」任务可一键转给你。</view>
+  </view>
+
+  <view wx:if="{{view === 'alreadyInThis'}}" class="card state-card">
+    <view class="state-title">你已在「{{familyName}}」中</view>
+    <view class="muted state-desc">无需重复加入，可以直接查看家庭事务。</view>
+    <button class="primary-button join-btn" bindtap="enterHome">回到首页</button>
+  </view>
+
+  <view wx:if="{{view === 'otherFamily'}}" class="card state-card">
+    <view class="state-title">你已加入其他家庭</view>
+    <view class="muted state-desc">你当前在「{{currentFamilyName}}」。暂不支持直接换绑加入其他家庭，以免任务与提醒串号。</view>
+    <button class="primary-button join-btn" bindtap="enterHome">回到我的家庭</button>
+  </view>
+</view>

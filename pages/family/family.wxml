@@ -7,8 +7,9 @@
 
   <view class="card">
     <view class="card-head">
-      <text class="card-title">家庭成员 · {{members.length}}</text>
-      <text class="card-sub">点成员可切换视角</text>
+      <text class="card-title">家庭成员 · {{realCount}}</text>
+      <text wx:if="{{virtualCount > 0}}" class="tag tag-amber">待加入 {{virtualCount}}</text>
+      <text wx:else class="card-sub">{{canSwitch ? '点成员可切换视角' : '点成员查看详情'}}</text>
     </view>
     <view wx:if="{{members.length === 0}}" class="state-card">
       <text class="state-icon">○</text>
@@ -16,7 +17,7 @@
       <text class="state-desc">创建或加入家庭后，家人会出现在这里；也可以先自己用起来。</text>
     </view>
     <view wx:for="{{members}}" wx:key="id" class="member" bindtap="switchPerspective" data-id="{{item.id}}">
-      <view class="avatar" style="background:{{item.color}}">
+      <view class="avatar {{item.isVirtual ? 'guest-avatar' : ''}}" style="background:{{item.color}}">
         <image wx:if="{{item.avatarUrl}}" class="avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" binderror="onAvatarError"></image>
         <text wx:else>{{item.name.charAt(0)}}</text>
       </view>
@@ -24,9 +25,10 @@
         <view class="member-name-row">
           <text class="member-name">{{item.name}}</text>
           <text wx:if="{{item.isMe}}" class="tag tag-blue">我</text>
+          <text wx:if="{{item.isVirtual}}" class="tag tag-amber">待加入</text>
           <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
         </view>
-        <text class="member-role">{{item.role}}</text>
+        <text class="member-role">{{item.isVirtual ? '未加入微信 · 点我可邀请或合并' : item.role}}</text>
       </view>
       <text class="member-arrow">›</text>
     </view>
@@ -39,7 +41,8 @@
   <view wx:else class="card invite-card">
     <text class="card-title">家庭邀请码</text>
     <view class="invite-code">{{inviteCode || '—'}}</view>
-    <text class="invite-hint">把邀请码发给家人，让他们在「加入家庭」里输入，即可用各自微信身份进入。</text>
+    <text class="invite-hint">发微信卡片给家人，对方点开填称呼即可加入；也可以复制邀请码让对方手动输入。</text>
+    <button class="invite-share-btn" open-type="share" disabled="{{!inviteCode}}">发微信邀请卡片</button>
     <button class="primary-button invite-btn" bindtap="copyInvite" disabled="{{!inviteCode}}">复制邀请码</button>
   </view>
 

@@ -49,3 +49,6 @@
 }
 .view-banner-title { display: block; font-size: var(--fs-callout); font-weight: var(--fw-bold); color: var(--success); }
 .view-banner-sub { display: block; font-size: var(--fs-caption); color: #4a7c68; margin-top: var(--sp-2); line-height: 1.6; }
+.guest-avatar { opacity: 0.82; filter: saturate(0.35); }
+.invite-share-btn { width: 100%; margin: var(--sp-1) 0 var(--sp-3); background: var(--brand-subtle); color: var(--brand); border-radius: var(--r-block); font-weight: var(--fw-bold); }
+.invite-share-btn::after { border: none; }

@@ -12,7 +12,8 @@
     "pages/report/report",
     "pages/tasks/tasks",
     "pages/jiacang/jiacang",
-    "pages/recycle/recycle"
+    "pages/recycle/recycle",
+    "pages/join/join"
   ],
   "window": {
     "navigationBarTitleText": "家事回声",
