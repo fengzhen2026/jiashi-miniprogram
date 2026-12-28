@@ -363,7 +363,7 @@ Page({
       viewLabel: vm.label, viewClass: vm.cls,
       stateLabel: STATE_LABEL[found.state] || found.state,
       doneText: doneText,
-      visibilityLabel: VIS_LABEL[found.visibility] || '家人可见',
+      visibilityLabel: VIS_LABEL[found.visibility] || '仅自己',
       // 与列表红字口径一致：统一逾期判定，已完成/已婉拒/已软删均不算逾期
       isOverdue: overdueUtil.isOverdue(found, Date.now()),
       canRemove: canRemoveTask(found, self.data.meId, store.isDemoMode()),

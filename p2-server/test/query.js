@@ -38,10 +38,12 @@ ok(identity.canSee(A, identity.filterVisible([{ family_id: 'F1', visibility: 'on
 eq(identity.filterVisible([{ family_id: 'F1', visibility: 'only_me', owner_id: 'M1', deleted: 0 }], B).length, 0, 'VIS-02 他人私有不可见');
 eq(identity.filterVisible([{ family_id: 'F2', visibility: 'family', deleted: 0 }], A).length, 0, 'VIS-03 跨家庭不可见');
 eq(identity.filterVisible([{ family_id: 'F1', visibility: 'core_family', deleted: 0 }], A).length, 1, 'VIS-04 创建者可见「家人可见」条目');
-eq(identity.filterVisible([{ family_id: 'F1', visibility: 'core_family', deleted: 0 }], B).length, 1, 'VIS-04b 普通成年成员可见「家人可见」条目');
+eq(identity.filterVisible([{ family_id: 'F1', visibility: 'core_family', deleted: 0 }], B).length, 1, 'VIS-04b 普通成员可见「家人可见」条目');
 const K = identity.bind({ unionId: 'uK', mpOpenid: 'oK', miniOpenid: 'mK', familyId: 'F1', memberId: 'M4', displayName: '孩子', role: 'child' }).binding;
-eq(identity.filterVisible([{ family_id: 'F1', visibility: 'core_family', deleted: 0 }], K).length, 0, 'VIS-05 孩子角色不可见「家人可见」条目');
-eq(identity.filterVisible([{ family_id: 'F1', visibility: 'core_family', owner_id: 'M4', deleted: 0 }], K).length, 1, 'VIS-05b 孩子可见自己创建的条目');
+eq(identity.filterVisible([{ family_id: 'F1', visibility: 'core_family', deleted: 0 }], K).length, 1, 'VIS-05 孩子角色同样可见「家人可见」条目（角色不参与过滤）');
+eq(identity.filterVisible([{ family_id: 'F1', visibility: 'only_me', owner_id: 'M4', deleted: 0 }], K).length, 1, 'VIS-05b 本人可见自己创建的仅自己条目');
+eq(identity.filterVisible([{ family_id: 'F1', visibility: 'core_famliy', deleted: 0 }], B).length, 0, 'VIS-06 未识别脏值 fail-closed 不当全员可见');
+eq(identity.filterVisible([{ family_id: 'F1', visibility: 'only_me', owner_id: 'M1', deleted: 0 }], A).length, 1, 'VIS-07 仅自己条目按归属判定');
 
 // 脱敏策略 B
 eq(sanitizeTitle('联系 13800138000'), '联系 [已隐藏]', 'SAN-01 手机号');

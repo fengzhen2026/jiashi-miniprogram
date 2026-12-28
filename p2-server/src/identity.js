@@ -1,11 +1,13 @@
 'use strict';
 
 /**
- * UnionID 身份映射、家庭角色与可见范围校验。
+ * UnionID 身份映射、家庭成员与可见范围校验。
  * 公众号 openid ≠ 小程序 openid，须由开放平台 UnionID 打通；
  * 跨家庭严格隔离，私有条目仅本人可见。
+ *
+ * 可见范围全站收敛两档：only_me（仅自己）/ core_family（家人可见，历史 family 同义）。
+ * 角色（管理员 / 成员 / 孩子）只用于展示与称呼，不参与可见性过滤。
  */
-const CORE_ROLES = ['owner', 'admin', 'spouse', 'parent', '本人', '配偶', '父母', '家长'];
 
 function createIdentity(store, opts) {
   const o = opts || {};
@@ -51,32 +53,27 @@ function createIdentity(store, opts) {
     return bindings.findOne(function (r) { return r.kind !== 'invite' && r.union_id === unionId && r.status === 'active'; });
   }
 
-  function isCoreRole(role) {
-    return CORE_ROLES.indexOf(normalizeRole(role)) !== -1;
+  /** 「仅自己」的归属判定：优先按成员 ID，其次按公众号 openid 兜底。 */
+  function isOwner(binding, record) {
+    const owner = String(record.owner_id || '');
+    const member = String(binding.member_id || '');
+    const mpOpenid = String(record.owner_mp_openid || '');
+    return (!!owner && !!member && owner === member) || (!!mpOpenid && mpOpenid === binding.mp_openid);
   }
 
   /**
    * 权限先行：先判家庭归属，再判可见范围，绝不跨家庭返回。
+   * 白名单式判定：只有显式的家人可见档位（core_family / family，含缺省）对同家庭成员放行；
+   * 未识别的脏值一律 fail-closed 按「仅自己」处理，避免拼写错误变成全员可见。
    */
   function canSee(binding, record) {
     if (!binding || !record) return false;
     if (String(record.family_id || '') !== String(binding.family_id)) return false;
     if (record.deleted) return false;
-    const vis = record.visibility || 'family';
-    if (vis === 'only_me') {
-      const owner = String(record.owner_id || '');
-      const member = String(binding.member_id || '');
-      const mpOpenid = String(record.owner_mp_openid || '');
-      return (!!owner && !!member && owner === member) || (!!mpOpenid && mpOpenid === binding.mp_openid);
-    }
-    if (vis === 'core_family') {
-      // 「家人可见」口径：同家庭内成年成员（创建者 / 管理员 / 配偶 / 父母 / 普通成员）均可见，
-      // 仅孩子角色不可见（学校等儿童信息保护）；记录创建者本人始终可见自己的记录。
-      const role = normalizeRole(binding.role);
-      const isChild = role === 'child' || role === '孩子';
-      return !isChild || String(record.owner_id || '') === String(binding.member_id || '');
-    }
-    return true;
+    const vis = String(record.visibility || '').trim();
+    if (vis === 'only_me') return isOwner(binding, record);
+    if (vis === '' || vis === 'core_family' || vis === 'family') return true;
+    return isOwner(binding, record);
   }
 
   function filterVisible(records, binding) {
@@ -119,7 +116,6 @@ function createIdentity(store, opts) {
     bind: bind,
     resolveByMpOpenid: resolveByMpOpenid,
     resolveByUnionId: resolveByUnionId,
-    isCoreRole: isCoreRole,
     canSee: canSee,
     filterVisible: filterVisible,
     createInvite: createInvite,
@@ -127,4 +123,4 @@ function createIdentity(store, opts) {
   };
 }
 
-module.exports = { createIdentity: createIdentity, CORE_ROLES: CORE_ROLES };
+module.exports = { createIdentity: createIdentity };
