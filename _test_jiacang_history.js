@@ -154,9 +154,12 @@ function ok(name, cond, extra) {
   const mBefore = tableData.home_item_moves.filter(x => x.item_id === 1).length;
   const oBefore = tableData.home_item_old_locations.filter(x => x.item_id === 1).length;
   ok('删除前有历史可清', hBefore > 0 && mBefore > 0 && oBefore > 0, {hBefore,mBefore,oBefore});
+  home.setSecretValue(1, 'wifi-secret-1');
+  home.setSecretValue(2, 'wifi-secret-2');
   calls.length = 0;
   r = await store.remove(1);
   ok('删除成功', !r.error, r.error);
+  ok('删除后清理该条本机密文（不误伤其他条）', home.getSecretValue(1) === '' && home.getSecretValue(2) === 'wifi-secret-2', { s1: home.getSecretValue(1), s2: home.getSecretValue(2) });
   ok('级联删 history', tableData.home_item_history.filter(x => x.item_id === 1).length === 0);
   ok('级联删 moves', tableData.home_item_moves.filter(x => x.item_id === 1).length === 0);
   ok('级联删 old_locations', tableData.home_item_old_locations.filter(x => x.item_id === 1).length === 0);

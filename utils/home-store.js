@@ -897,6 +897,8 @@ function createStore() {
             if (r.error) return { data: null, error: r.error };
             const removed = Array.isArray(r.data) ? r.data : [];
             if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
+            // 删除成功即清理该条的本机密文，避免已删记录的口令以孤儿形态滞留本地存储
+            setSecretValue(Number(id), '');
             const cleanups = ['home_item_history', 'home_item_moves', 'home_item_old_locations'].map(function (t) {
               return safe(cloud.database.from(t).delete().eq('item_id', Number(id)).select().then(function (cr) {
                 return { table: t, error: cr && cr.error ? cr.error : null };
