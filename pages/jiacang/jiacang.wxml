@@ -125,7 +125,10 @@
           <view class="mode-opt {{formMode === 'item' ? 'on' : ''}}" data-mode="item" catchtap="switchFormMode">📦 物品</view>
           <view class="mode-opt {{formMode === 'info' ? 'on' : ''}}" data-mode="info" catchtap="switchFormMode">🔑 信息</view>
         </view>
-        <text wx:if="{{formMode === 'info'}}" class="mode-hint">记录证件、账号、票据等内容信息 · 支付密码、银行卡密码不支持记录</text>
+        <view class="mode-hint-row" catchtap="toggleModeHint">
+          <text class="mode-hint {{modeHintOpen ? 'mode-hint-expanded' : ''}}">{{modeHintOpen ? (formMode === 'item' ? '记录衣物、药品、证件实体等存放位置 · 点推荐词快速填入，也可直接输入任意名称' : '记录证件、账号、票据等内容信息 · 支付密码、银行卡密码不支持记录') : (formMode === 'item' ? '记录物品存放位置，可点推荐词或自由输入' : '记录证件、账号等信息 · 不记支付/银行卡密码')}}</text>
+          <text class="mode-hint-more">{{modeHintOpen ? '收起' : '详情'}}</text>
+        </view>
       </view>
       <view class="field">
         <text class="field-label">{{formMode === 'info' ? '信息名称' : '物品名称'}}</text>
@@ -134,11 +137,30 @@
           <view wx:elif="{{titleIcon && titleIcon.type === 'initial' && form.title}}" class="title-icon-initial" style="background:{{titleIcon.bg}};color:{{titleIcon.fg}}">{{titleIcon.char}}</view>
           <input class="field-input" value="{{form.title}}" data-field="title" bindinput="onField" placeholder="{{formMode === 'info' ? '例如：营业执照号 / WiFi 名称' : '例如：冬季手套'}}" placeholder-class="ph" />
         </view>
-        <view wx:if="{{!form.title && !titleSuggestions.length && defaultSuggests.length}}" class="chip-row chip-row-wrap suggest-chips">
-          <view wx:for="{{defaultSuggests}}" wx:key="text" class="chip chip-suggest" data-index="{{index}}" catchtap="pickDefaultSuggestion">
-            <text wx:if="{{item.iconView.type === 'emoji'}}" class="chip-icon">{{item.iconView.emoji}}</text>
-        <text wx:else class="chip-icon chip-icon-initial" style="background:{{item.iconView.bg}};color:{{item.iconView.fg}}">{{item.iconView.char}}</text>
-        <text>{{item.text}}</text>
+        <view wx:if="{{!form.title && !titleSuggestions.length && defaultSuggests.length}}" class="suggest-wrap">
+          <text class="suggest-hint">{{moreHint}}</text>
+          <view class="chip-row chip-row-wrap suggest-chips">
+            <view wx:for="{{defaultSuggests}}" wx:key="text" class="chip chip-suggest" data-index="{{index}}" catchtap="pickDefaultSuggestion">
+              <text wx:if="{{item.iconView.type === 'emoji'}}" class="chip-icon">{{item.iconView.emoji}}</text>
+              <text wx:else class="chip-icon chip-icon-initial" style="background:{{item.iconView.bg}};color:{{item.iconView.fg}}">{{item.iconView.char}}</text>
+              <text>{{item.text}}</text>
+            </view>
+            <view class="chip chip-more" catchtap="toggleMoreSuggests">{{moreOpen ? '收起 ▴' : '更多 ▾'}}</view>
+          </view>
+          <view wx:if="{{moreOpen}}" class="more-panel">
+            <scroll-view scroll-y class="more-scroll">
+              <view wx:for="{{moreGroups}}" wx:key="label" wx:for-item="group" wx:for-index="gi" class="more-group">
+                <text class="more-group-title">{{group.label}}</text>
+                <view class="chip-row chip-row-wrap more-group-chips">
+                  <view wx:for="{{group.items}}" wx:key="text" wx:for-item="s" wx:for-index="i" class="chip chip-more-item" data-g="{{gi}}" data-i="{{i}}" catchtap="pickMoreSuggestion">
+                    <text wx:if="{{s.iconView.type === 'emoji'}}" class="chip-icon">{{s.iconView.emoji}}</text>
+                    <text wx:elif="{{s.iconView.type === 'initial'}}" class="chip-icon chip-icon-initial" style="background:{{s.iconView.bg}};color:{{s.iconView.fg}}">{{s.iconView.char}}</text>
+                    <text>{{s.text}}</text>
+                  </view>
+                </view>
+              </view>
+            </scroll-view>
+            <text class="more-foot">以上是常见示例，找不到可直接在上方输入</text>
           </view>
         </view>
         <view wx:if="{{titleSuggestions.length}}" class="suggest-box">

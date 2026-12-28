@@ -56,10 +56,21 @@ p.onField({ currentTarget: { dataset: { field: 'category' } }, detail: { value: 
 ok(p.data.isSensitiveCat === true, 'F4 手输敏感分类即时同步敏感标记（不跳模式）', { s: p.data.isSensitiveCat, m: p.data.formMode });
 ok(p.data.formMode === 'item', 'F4b 手输分类不驱动模式跳变');
 
-// ---------- F5-F6 分类驱动 + toggle off（修复 B） ----------
+// ---------- F5-F6 分类驱动 + toggle off（修复 B；三分组契约：共享分类「证件」跟随当前页签不跳变） ----------
 p = newPage();
+p.data.formMode = 'item';
 p.applyCategory('证件', { force: true });
-ok(p.data.formMode === 'info', 'F5 证件分类驱动切信息模式');
+ok(p.data.formMode === 'item' && p.data.form.category === '证件', 'F5 共享分类「证件」在物品页签保持 item 并写入分类');
+p.switchFormMode({ currentTarget: { dataset: { mode: 'info' } } }); // 无已填内容值，切 info 保留共享分类
+p.applyCategory('证件', { force: true });
+ok(p.data.formMode === 'info' && p.data.form.category === '证件', 'F5b 共享分类「证件」在信息页签保持 info');
+p.applyCategory('卡券', { force: true });
+ok(p.data.formMode === 'info' && p.data.form.category === '卡券', 'F5c 纯信息分类「卡券」保持 info');
+p.switchFormMode({ currentTarget: { dataset: { mode: 'item' } } }); // 无内容值直接切回 item（卡券被清）
+p.applyCategory('卡券', { force: true });
+ok(p.data.formMode === 'info', 'F5d 纯信息分类「卡券」在物品页签驱动切 info');
+p.data.formMode = 'info';
+p.data.form.category = '证件';
 p.applyCategory('证件'); // 点已选 chip → toggle off
 ok(p.data.form.category === '' && p.data.isSensitiveCat === false, 'F6 toggle off 清分类与敏感标记');
 

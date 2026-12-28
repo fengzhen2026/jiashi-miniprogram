@@ -6,27 +6,73 @@ const VIS_LABEL = { only_me: '仅自己', core_family: '核心家人', family: '
 
 // 信息模式默认推荐词（与 home-store 的物品预设词池分离，避免信息模式推「冬季手套」）
 // L1-L4 分层：按中国城市家庭覆盖率排序；营业执照按用户决策降 L4（仅企业主画像命中才推）。
-// 结构 [{text,level}] —— home-store.suggestDefaultTitles 兼容字符串与对象两种格式。
+// 结构 [{text,level,cat}] —— home-store.suggestDefaultTitles 兼容字符串与对象两种格式。
+// cat 为信息词显式分类（均为 home.isInfoCategory 真值）：避免 guessCategory 把「WiFi 密码」漏判为空（secretLocal=false 明文上云）
+// 或把「手机号」误判为物品「数码」。WiFi 名称非敏感，归「文件」（不触发 secretLocal 本地保护）。
 const INFO_TITLE_PRESETS = [
   // L1 人人有（85%+）
-  { text: '身份证号', level: 'L1' }, { text: 'WiFi 名称', level: 'L1' },
-  { text: 'WiFi 密码', level: 'L1' }, { text: '社保卡号', level: 'L1' },
-  { text: '医保卡号', level: 'L1' }, { text: '手机号', level: 'L1' },
+  { text: '身份证号', level: 'L1', cat: '证件' }, { text: 'WiFi 名称', level: 'L1', cat: '文件' },
+  { text: 'WiFi 密码', level: 'L1', cat: '账号' }, { text: '社保卡号', level: 'L1', cat: '证件' },
+  { text: '医保卡号', level: 'L1', cat: '证件' }, { text: '手机号', level: 'L1', cat: '账号' },
   // L2 多数家庭（50-70%）
-  { text: '驾驶证号', level: 'L2' }, { text: '常用邮箱', level: 'L2' },
-  { text: '宽带账号', level: 'L2' }, { text: '车牌号', level: 'L2' },
-  { text: '视频会员', level: 'L2' }, { text: '超市购物卡', level: 'L2' },
-  { text: '公交卡', level: 'L2' }, { text: '电商会员', level: 'L2' },
+  { text: '驾驶证号', level: 'L2', cat: '证件' }, { text: '常用邮箱', level: 'L2', cat: '账号' },
+  { text: '宽带账号', level: 'L2', cat: '账号' }, { text: '车牌号', level: 'L2', cat: '证件' },
+  { text: '视频会员', level: 'L2', cat: '卡券' }, { text: '超市购物卡', level: 'L2', cat: '卡券' },
+  { text: '公交卡', level: 'L2', cat: '卡券' }, { text: '电商会员', level: 'L2', cat: '卡券' },
   // L3 条件持有（20-50%，画像命中加权）
-  { text: '房产证', level: 'L3' }, { text: '护照号', level: 'L3' },
-  { text: '出生证明', level: 'L3' }, { text: '疫苗本', level: 'L3' },
-  { text: '加油卡', level: 'L3' }, { text: 'ETC 卡', level: 'L3' },
-  { text: '充电卡', level: 'L3' }, { text: '健身卡', level: 'L3' },
-  { text: '体检卡', level: 'L3' },
+  { text: '房产证', level: 'L3', cat: '证件' }, { text: '护照号', level: 'L3', cat: '证件' },
+  { text: '出生证明', level: 'L3', cat: '证件' }, { text: '疫苗本', level: 'L3', cat: '证件' },
+  { text: '加油卡', level: 'L3', cat: '卡券' }, { text: 'ETC 卡', level: 'L3', cat: '卡券' },
+  { text: '充电卡', level: 'L3', cat: '卡券' }, { text: '健身卡', level: 'L3', cat: '卡券' },
+  { text: '体检卡', level: 'L3', cat: '卡券' },
   // L4 小众（<10%，仅企业主/赠送画像命中）
-  { text: '营业执照号', level: 'L4' }, { text: '统一社会信用代码', level: 'L4' },
-  { text: '对公账户', level: 'L4' }, { text: '礼品卡', level: 'L4' },
+  { text: '营业执照号', level: 'L4', cat: '证件' }, { text: '统一社会信用代码', level: 'L4', cat: '证件' },
+  { text: '对公账户', level: 'L4', cat: '账号' }, { text: '礼品卡', level: 'L4', cat: '卡券' },
 ];
+const INFO_CAT_MAP = INFO_TITLE_PRESETS.reduce(function (m, p) { m[p.text] = p.cat; return m; }, {});
+function infoCatFor(text) { return INFO_CAT_MAP[home._norm(text)] || ''; }
+
+// ---------- 分类三分组（显式定义，不靠 CATEGORY_PRESETS 数组差集推算） ----------
+// 物品专属 10 + 共享 3（证件/文件/票据，跟随当前页签不跳变）+ 信息专属 4 = 全集 17，无重复无遗漏
+const CAT_ITEM_ONLY = ['衣物', '药品', '工具', '书籍', '数码', '食品', '清洁', '儿童', '户外', '其他'];
+const CAT_SHARED = ['证件', '文件', '票据'];
+const CAT_INFO_ONLY = ['账号', '卡券', '合同', '健康'];
+// 物品页签固定 chip 基底（13 个，其他放最后；MRU 仅在此基础上重排）
+const ITEM_CAT_BASE = ['衣物', '药品', '工具', '书籍', '数码', '食品', '清洁', '儿童', '户外', '证件', '文件', '票据', '其他'];
+const CAT_ALL_PRESET = CAT_ITEM_ONLY.concat(CAT_SHARED, CAT_INFO_ONLY);
+function isKnownPresetCat(c) { return CAT_ALL_PRESET.indexOf(home._norm(c)) >= 0; }
+function isCatAllowedInMode(cat, mode) {
+  const c = home._norm(cat);
+  if (!c) return true;
+  if (mode === 'info') return home.INFO_CATEGORIES.indexOf(c) >= 0;
+  // 物品：13 个预设白名单 + 非 17 预设的用户自定义分类；排除纯信息分类（账号/卡券/合同/健康）
+  return ITEM_CAT_BASE.indexOf(c) >= 0 || !isKnownPresetCat(c);
+}
+// 仅拦截「另一模式的明确预设分类」（手输分类造成的跨模板脏组合），自定义分类不拦截
+function isWrongModePresetCat(cat, mode) {
+  const c = home._norm(cat);
+  return mode === 'info' ? CAT_ITEM_ONLY.indexOf(c) >= 0 : CAT_INFO_ONLY.indexOf(c) >= 0;
+}
+// 密码/口令类标题硬兜底：即使未选分类或未点推荐词，默认也仅本机保存
+function isSecretTitle(t) { return /密码|口令/.test(home._norm(t)); }
+// 信息模式专属分类推断：不走物品 CATEGORY_RULES，避免「合同→证件」「票据→文件」「手机号→数码」错配
+function guessInfoCategory(title) {
+  const t = home._norm(title);
+  if (!t) return '';
+  const exact = infoCatFor(t);
+  if (exact) return exact;
+  if (/密码|口令|账号|宽带|邮箱/.test(t)) return '账号';
+  if (/合同|协议/.test(t)) return '合同';
+  if (/票据|发票|收据|保单/.test(t)) return '票据';
+  if (/身份证|护照|社保|医保|驾驶证|行驶证|户口|出生|疫苗|营业执照|信用代码|车牌|证件/.test(t)) return '证件';
+  if (/会员|购物卡|公交卡|加油卡|充电卡|健身卡|体检卡|礼品卡|ETC|卡$/.test(t)) return '卡券';
+  if (/体检|病历|处方|就诊|健康/.test(t)) return '健康';
+  if (/wifi|名称|档案|说明书|文件/i.test(t)) return '文件';
+  return '';
+}
+function guessCategoryForMode(title, mode) {
+  return mode === 'info' ? guessInfoCategory(title) : (itemCatFor(title) || home.guessCategory(title));
+}
 
 // 内容值占位：按分类给具体示例，帮助用户理解填什么（修复 F）
 const VALUE_PLACEHOLDER_BY_CAT = {
@@ -39,8 +85,31 @@ const VALUE_PLACEHOLDER_BY_CAT = {
   '健康': '如：体检卡号 / 档案号',
 };
 function valuePlaceholder(category, sensitive) {
-  if (category && VALUE_PLACEHOLDER_BY_CAT[category]) return VALUE_PLACEHOLDER_BY_CAT[category];
+  const c = home._norm(category);
+  if (c && VALUE_PLACEHOLDER_BY_CAT[c]) return VALUE_PLACEHOLDER_BY_CAT[c];
   return sensitive ? '如：WiFi 密码 / 宽带账号' : '如：保单号 / 车牌号 / 证件号';
+}
+// 敏感/共享派生唯一计算源：
+// 1) 共享开关隐藏（非 info 或非敏感且无本地锁）时 secretShared 强制为 false，杜绝隐藏勾选残留
+// 2) 本地私密保护锁 localSecretLock：值在本地保护态（分类敏感/密码标题/编辑本地 secret 值）一旦非空即上锁，
+//    改分类或改标题不解锁，且保留共享开关可见；只有用户显式勾选共享或清空内容值才解除
+function computeSecretFields(st) {
+  const cat = home._norm(st.category);
+  const title = home._norm(st.title);
+  const hasVal = !!home._norm(st.value);
+  const isInfo = st.formMode === 'info';
+  const lockActive = !!st.localSecretLock && hasVal;
+  const catSens = home.isSensitiveCategory(cat);
+  const baseSens = catSens || isSecretTitle(title);
+  const switchVisible = isInfo && (baseSens || lockActive);
+  const shared = switchVisible && !!st.secretShared;
+  const nextLock = isInfo && hasVal && !shared && (baseSens || lockActive);
+  return {
+    isSensitiveCat: isInfo ? (baseSens || lockActive) : catSens,
+    secretShared: shared,
+    localSecretLock: nextLock,
+    valuePlaceholder: valuePlaceholder(cat, baseSens),
+  };
 }
 
 // 信息模式标题图标：按分类/关键词映射到 💳/🔑/📄，与物品图标口径分离（修复 F 图标项）
@@ -48,8 +117,62 @@ function infoTitleIcon(text, category) {
   const t = home._norm(text);
   const c = home._norm(category);
   if (c === '账号' || /密码|账号|wifi|宽带|钥匙|PIN|口令/i.test(t)) return { type: 'emoji', emoji: '🔑' };
-  if (c === '证件' || c === '票据' || /证件|身份证|护照|营业执照|卡|保单|票据|车牌/i.test(t)) return { type: 'emoji', emoji: '💳' };
+  if (c === '证件' || c === '票据' || /证件|身份证|护照|营业执照|驾驶证|行驶证|卡|保单|票据|车牌/i.test(t)) return { type: 'emoji', emoji: '💳' };
   return { type: 'emoji', emoji: '📄' }; // 文件 / 兜底
+}
+
+// 「更多」全量词分组（弹层内独立数据，与列表页共用的 defaultSuggests Top5 解耦）
+// 物品：显式分组映射，覆盖 TITLE_PRESETS(40) + CHILD_WORDS(4) + 季节补充词「保温杯」共 45 词，保证无遗漏无重复。
+const ITEM_MORE_GROUPS = [
+  { label: '衣物穿戴', words: ['冬季手套', '手套', '围巾', '帽子', '口罩', '羽绒服', '大衣', '毛衣', '袜子', '鞋子'] },
+  { label: '证件卡片', words: ['证件照', '身份证', '户口本', '护照', '医保卡', '社保卡', '驾驶证', '营业执照'] },
+  { label: '药品健康', words: ['常用药', '感冒药', '创可贴', '体温计', '血压计', '维生素'] },
+  { label: '数码电器', words: ['充电器', '数据线', '充电宝', '耳机', '鼠标', '键盘', 'U盘', '硬盘', '电池', '手电筒'] },
+  { label: '工具日用', words: ['工具箱', '螺丝刀', '剪刀', '胶带', '雨伞', '钥匙', '保温杯'] },
+  { label: '儿童用品', words: ['玩具', '绘本', '尿不湿', '奶瓶'] },
+];
+// 信息：按 L1-L4 覆盖率分层（词自带 level 字段，避免误用物品 guessCategory 错分）
+const INFO_MORE_LEVELS = [
+  { level: 'L1', label: '家家常用' },
+  { level: 'L2', label: '多数家庭常用' },
+  { level: 'L3', label: '按场景需要' },
+  { level: 'L4', label: '小众专用' },
+];
+const MORE_HINT_TEXT = '快速填入 · 也可直接输入任意名称';
+
+// 物品 45 个预设词的显式分类：全部落在物品模式可见白名单 ITEM_CAT_BASE 内。
+// 「证件」属共享分类：实体证件（身份证等 8 词）在物品页签归「证件」且不跳页签；信息页签归「证件」记号码。
+const ITEM_WORD_CAT = {
+  '冬季手套': '衣物', '手套': '衣物', '围巾': '衣物', '帽子': '衣物', '口罩': '衣物',
+  '羽绒服': '衣物', '大衣': '衣物', '毛衣': '衣物', '袜子': '衣物', '鞋子': '衣物',
+  '证件照': '证件', '身份证': '证件', '户口本': '证件', '护照': '证件', '医保卡': '证件',
+  '社保卡': '证件', '驾驶证': '证件', '营业执照': '证件',
+  '常用药': '药品', '感冒药': '药品', '创可贴': '药品', '体温计': '药品', '血压计': '药品', '维生素': '药品',
+  '充电器': '数码', '数据线': '数码', '充电宝': '数码', '耳机': '数码', '鼠标': '数码',
+  '键盘': '数码', 'U盘': '数码', '硬盘': '数码', '电池': '数码', '手电筒': '工具',
+  '工具箱': '工具', '螺丝刀': '工具', '剪刀': '工具', '胶带': '工具', '雨伞': '户外', '钥匙': '工具', '保温杯': '其他',
+  '玩具': '儿童', '绘本': '书籍', '尿不湿': '儿童', '奶瓶': '儿童',
+};
+function itemCatFor(text) { return ITEM_WORD_CAT[home._norm(text)] || ''; }
+
+// 构建「更多」分组：全量词池不套 R1（30 天排除仅作用于 Top5），点词即可填。
+function buildMoreGroups(isInfo) {
+  if (isInfo) {
+    return INFO_MORE_LEVELS.map(function (lv) {
+      return {
+        label: lv.label,
+        items: INFO_TITLE_PRESETS.filter(function (p) { return p.level === lv.level; }).map(function (p) {
+          return { text: p.text, cat: p.cat, iconView: infoTitleIcon(p.text, p.cat) };
+        }),
+      };
+    }).filter(function (g) { return g.items.length > 0; });
+  }
+  return ITEM_MORE_GROUPS.map(function (g) {
+    return {
+      label: g.label,
+      items: g.words.map(function (w) { return { text: w, cat: itemCatFor(w), iconView: home.iconView(w, '') }; }),
+    };
+  }).filter(function (g) { return g.items.length > 0; });
 }
 
 Page({
@@ -86,6 +209,11 @@ Page({
     categoryIconMap: {},
     spaceIconMap: {},
     defaultSuggests: [],
+    moreOpen: false,
+    moreGroups: [],
+    moreHint: MORE_HINT_TEXT,
+    modeHintOpen: false,
+    localSecretLock: false,
     members: [],
     showRecommend: false,
     // 变更历史与收口菜单
@@ -110,7 +238,7 @@ Page({
   onLoad() { this.resetForm(); },
   onShow() {
     const recent = home.readRecentTags();
-    const catOpts = home.orderByRecent(home.allCategories(), recent.categories);
+    const catOpts = home.orderByRecent(this._catBaseForMode(), recent.categories);
     const spOpts1 = home.orderByRecent(home.allSpaces(), recent.spaces);
     this.setData({
       spaces: spOpts1,
@@ -137,8 +265,8 @@ Page({
       self.setData({
         all: items, loading: false, totalCount: items.length,
         spaces: spOpts2,
-        categoryOptions: home.orderByRecent(home.allCategories(), recent.categories),
-        categoryIconMap: self._catIconMap(home.allCategories()),
+        categoryOptions: home.orderByRecent(self._catBaseForMode(), recent.categories),
+        categoryIconMap: self._catIconMap(self._catBaseForMode()),
         spaceIconMap: self._spaceIconMap(spOpts2),
       });
       self.refreshSuggests();
@@ -213,9 +341,9 @@ Page({
     const cur = home._norm(this.data.form.category);
     const next = home._norm(c);
 
-    // toggle off：点已选 chip 取消分类，同步清敏感标记
+    // toggle off：点已选 chip 取消分类；密码类标题仍保留共享开关入口（默认仅本机保护）
     if (next && cur === next && !o.force) {
-      this.setData({ 'form.category': '', isSensitiveCat: false, categorySuggestion: '', valuePlaceholder: valuePlaceholder('', false) });
+      this._applySecretPatch({ 'form.category': '', categorySuggestion: '' });
       return;
     }
 
@@ -223,15 +351,17 @@ Page({
     const oldMode = this.data.formMode;
     const patch = {
       'form.category': next,
-      isSensitiveCat: sensitive,
-      valuePlaceholder: valuePlaceholder(next, sensitive),
       categorySuggestion: '',
     };
 
-    // 分类驱动模式：信息类→info；非信息类且当前 info→item；手输则不改模式
+    // 三分组裁决：物品专属→item；共享(证件/文件/票据)→跟随当前页签；信息专属(账号/卡券/合同/健康)→info；自定义→不动
     let want = oldMode;
-    if (next && home.isInfoCategory(next)) want = 'info';
-    else if (next && this.data.formMode === 'info') want = 'item';
+    if (next) {
+      if (CAT_ITEM_ONLY.indexOf(next) >= 0) want = 'item';
+      else if (CAT_SHARED.indexOf(next) >= 0) want = oldMode;
+      else if (CAT_INFO_ONLY.indexOf(next) >= 0) want = 'info';
+    }
+    patch.isSensitiveCat = (want === 'info') && (sensitive || isSecretTitle(this.data.form.title));
     if (want !== this.data.formMode) {
       if (want === 'item' && this.data.form.value) {
         wx.showModal({
@@ -239,7 +369,7 @@ Page({
           content: '将清空已填写的内容值',
           success: function (r) {
             if (!r.confirm) return; // 取消：分类也不改，保持原子性
-            self.setData(Object.assign({}, patch, {
+            self._applySecretPatch(Object.assign({}, patch, {
               formMode: 'item', 'form.value': '', secretShared: false,
             }));
             self._afterModeChange('item');
@@ -250,8 +380,27 @@ Page({
       patch.formMode = want;
       if (want === 'item') patch.secretShared = false;
     }
-    this.setData(patch);
+    this._applySecretPatch(patch);
     if (want !== oldMode) this._afterModeChange(want);
+  },
+
+  // 统一写入入口：合并 patch 后用 computeSecretFields 重算派生字段，保证所有入口口径一致
+  _applySecretPatch(patch) {
+    const p = Object.assign({}, patch || {});
+    const mergedForm = Object.assign({}, this.data.form || {}, p.form || {});
+    ['category', 'title', 'value'].forEach(function (k) {
+      if (p['form.' + k] !== undefined) mergedForm[k] = p['form.' + k];
+    });
+    const st = computeSecretFields({
+      formMode: p.formMode || this.data.formMode,
+      category: mergedForm.category,
+      title: mergedForm.title,
+      value: mergedForm.value,
+      secretShared: p.secretShared !== undefined ? p.secretShared : this.data.secretShared,
+      localSecretLock: p.localSecretLock !== undefined ? p.localSecretLock : this.data.localSecretLock,
+    });
+    Object.assign(p, st);
+    this.setData(p);
   },
 
   // 家庭成员查询（R4 best-effort）：页面生命周期内最多 1 次，失败/无家庭静默降级为无成员信号
@@ -368,8 +517,9 @@ Page({
     const spaces = home.orderByRecent(home.allSpaces(), recent.spaces);
     let si = spaces.indexOf('其他');
     const catOpts = home.orderByRecent(home.allCategories(), recent.categories);
-    this.setData({
+    this._applySecretPatch({
       form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', value: '', expireAt: '' },
+      localSecretLock: false,
       formMode: recent.lastType === 'info' ? 'info' : 'item',
       secretShared: false, revealedId: null, isSensitiveCat: false,
       spaces: spaces,
@@ -383,6 +533,7 @@ Page({
       titleSuggestions: [], locationSuggestions: [], categorySuggestion: '',
       valuePlaceholder: '如：保单号 / 车牌号 / 证件号',
       showCustomSpace: false, customSpaceName: '', noteOpen: false,
+      moreOpen: false, moreGroups: [], modeHintOpen: false,
     });
     this._refreshByMode(); // 按 lastType 收敛分类白名单 + 推荐词池（修复 G/I）
   },
@@ -393,33 +544,37 @@ Page({
     const id = Number(e.currentTarget.dataset.id);
     const it = this.data.all.find(function (x) { return x.id === id; });
     if (!it) return;
+    clearTimeout(this._suggestTimer);
     const si = this.data.spaces.indexOf(it.space);
-    this.setData({
+    const localSecretVal = it.type === 'info' ? home.getSecretValue(it.id) : '';
+    const fromLocalOnly = it.type === 'info' && !it.value && !!localSecretVal;
+    this._applySecretPatch({
       editorOpen: true,
       editId: it.id,
       titleIcon: it.type === 'info' ? infoTitleIcon(it.title, it.category) : home.iconView(it.title, it.category),
       form: {
         title: it.title, location: it.location, space: it.space || '其他',
         category: it.category || '', note: it.note || '', visibility: it.visibility,
-        value: it.type === 'info' ? (it.value || home.getSecretValue(it.id) || '') : '',
+        value: it.type === 'info' ? (it.value || localSecretVal || '') : '',
         expireAt: it.expireAt || '',
       },
       formMode: it.type === 'info' ? 'info' : 'item',
-      isSensitiveCat: home.isSensitiveCategory(it.category),
-      valuePlaceholder: valuePlaceholder(it.category, home.isSensitiveCategory(it.category)),
+      localSecretLock: fromLocalOnly,
       secretShared: !!(it.type === 'info' && it.value),
       revealedId: null,
       spaceIndex: si >= 0 ? si : 8,
-      spaceSuggestion: '',
+      spaceSuggestion: '', categorySuggestion: '',
+      titleSuggestions: [], locationSuggestions: [], moreOpen: false,
     });
     this._refreshByMode(); // 编辑时分类白名单按记录类型收敛（修复 G）
   },
 
   closeEditor() {
     clearTimeout(this._suggestTimer);
-    this.setData({ editorOpen: false, titleSuggestions: [], locationSuggestions: [] });
+    this.setData({ editorOpen: false, titleSuggestions: [], locationSuggestions: [], categorySuggestion: '', spaceSuggestion: '', moreOpen: false, modeHintOpen: false });
   },
   noop() {},
+  toggleModeHint() { this.setData({ modeHintOpen: !this.data.modeHintOpen }); },
 
   onField(e) {
     const key = e.currentTarget.dataset.field;
@@ -427,28 +582,52 @@ Page({
     const patch = {};
     patch['form.' + key] = value;
     if (key === 'category') {
-      // 手输分类：逐字输入不驱动模式跳变，但敏感标记与占位实时同步（修复 A/F）
-      const sensitive = !!value && home.isSensitiveCategory(value);
+      // 手输分类：逐字输入不驱动模式跳变；敏感标记/开关可见性/占位/共享不变量由统一派生处理
       patch.categorySuggestion = '';
-      patch.isSensitiveCat = sensitive;
-      patch.valuePlaceholder = valuePlaceholder(value, sensitive);
     }
-    this.setData(patch);
+    if (key === 'title') {
+      patch.moreOpen = false; // 输入即收起「更多」，清空恢复 Top5 时不自动弹回
+      if (!home._norm(value)) {
+        // 标题清空时同步清空分类及推荐，避免残留上次分类与高亮（位置、空间不动）
+        patch['form.category'] = '';
+        patch.categorySuggestion = '';
+      }
+    }
+    this._applySecretPatch(patch);
     if (key !== 'title' && key !== 'location') return;
 
     const self = this;
     clearTimeout(this._suggestTimer);
     this._suggestTimer = setTimeout(function () {
       if (key === 'title') {
+        // 过期回调拦截：标题已变（或被切模式/重新打开覆盖）时直接丢弃，防止旧值复活 categorySuggestion
+        if (self.data.form.title !== value) return;
         const infoMode = self.data.formMode === 'info';
-        self.setData({
+        // 联想按模式隔离：历史只取同类型；非历史预设词物品用 TITLE_PRESETS、信息用 INFO_TITLE_PRESETS
+        let list;
+        if (infoMode) {
+          const q = home._norm(value).toLowerCase();
+          const hist = home.suggestTitles(value, self.data.all.filter(function (it) { return it.type === 'info'; }), 5)
+            .filter(function (s) { return s.source === 'history'; });
+          const presets = [];
+          INFO_TITLE_PRESETS.forEach(function (p) {
+            if (hist.length + presets.length >= 5) return;
+            const k = p.text.toLowerCase();
+            if (k.indexOf(q) < 0 || hist.some(function (h) { return h.text === p.text; })) return;
+            presets.push({ text: p.text, source: 'preset', itemId: null, item: null });
+          });
+          list = hist.concat(presets).slice(0, 5);
+        } else {
+          list = home.suggestTitles(value, self.data.all.filter(function (it) { return it.type !== 'info'; }), 5);
+        }
+        self._applySecretPatch({
           titleIcon: infoMode ? infoTitleIcon(value, self.data.form.category) : home.iconView(value, ''),
-          titleSuggestions: home.suggestTitles(value, self.data.all, 5).map(function (s) {
+          titleSuggestions: list.map(function (s) {
             s.iconView = infoMode ? infoTitleIcon(s.text) : home.iconView(s.text);
             return s;
           }),
           locationSuggestions: [],
-          categorySuggestion: home.guessCategory(value),
+          categorySuggestion: guessCategoryForMode(value, infoMode ? 'info' : 'item'),
         });
         // 标题清空后恢复推荐 chips（点过 chip 后 defaultSuggests 已被清空）
         if (!home._norm(value)) self.refreshSuggests();
@@ -471,36 +650,83 @@ Page({
     if (!s) return;
     // 列表页推荐行入口：自动打开录入弹层再预填（弹层内入口则弹层已开）
     if (!this.data.editorOpen) this.openEditor();
+    this._applySuggestTitle(s);
+  },
+
+  // 「更多」展开/收起：只写弹层独立 moreGroups，不改 defaultSuggests（避免污染列表页推荐行）
+  toggleMoreSuggests() {
+    if (this.data.moreOpen) {
+      this.setData({ moreOpen: false });
+      return;
+    }
     this.setData({
+      moreOpen: true,
+      moreGroups: buildMoreGroups(this.data.formMode === 'info'),
+    });
+  },
+
+  pickMoreSuggestion(e) {
+    const gi = Number(e.currentTarget.dataset.g);
+    const ii = Number(e.currentTarget.dataset.i);
+    const g = this.data.moreGroups[gi];
+    const s = g && g.items ? g.items[ii] : null;
+    if (!s) return;
+    if (!this.data.editorOpen) this.openEditor();
+    this._applySuggestTitle(s);
+  },
+
+  _applySuggestTitle(s) {
+    const mode = this.data.formMode;
+    const isInfo = mode === 'info';
+    const cat = isInfo ? (s.cat || infoCatFor(s.text)) : (s.cat || itemCatFor(s.text));
+    const catOk = !!cat && isCatAllowedInMode(cat, mode);
+    this._applySecretPatch({
       'form.title': s.text,
       // 信息模式强制用信息图标，避免列表页(item模式)生成的 chip 图标带进信息弹层
-      titleIcon: this.data.formMode === 'info' ? infoTitleIcon(s.text) : (s.iconView || home.iconView(s.text, '')),
+      titleIcon: isInfo ? infoTitleIcon(s.text, cat) : (s.iconView || home.iconView(s.text, '')),
       defaultSuggests: [],
-      categorySuggestion: home.guessCategory(s.text),
+      moreOpen: false,
+      categorySuggestion: catOk ? '' : guessCategoryForMode(s.text, mode),
       spaceSuggestion: this._pickSpaceGuess(home.guessSpace(s.text, this.data.spaces)),
     });
+    // 预设词命中显式 cat：直接走唯一分类入口 applyCategory（共享分类跟随当前页签，绝不跨模式跳变）
+    if (catOk) this.applyCategory(cat, { force: true });
   },
 
   pickTitleSuggestion(e) {
     const idx = Number(e.currentTarget.dataset.index);
     const s = this.data.titleSuggestions[idx];
     if (!s) return;
+    const mode = this.data.formMode;
+    const isInfo = mode === 'info';
     const patch = {
       'form.title': s.text, titleSuggestions: [], locationSuggestions: [],
-      titleIcon: this.data.formMode === 'info' ? infoTitleIcon(s.text) : (s.iconView || home.iconView(s.text)),
+      titleIcon: isInfo ? infoTitleIcon(s.text) : (s.iconView || home.iconView(s.text)),
     };
-    if (s.source === 'history' && s.item) {
+    const itemIsInfo = s.item && s.item.type === 'info';
+    if (s.source === 'history' && s.item && itemIsInfo === isInfo) {
+      // 仅同类型历史联想才预填位置与分类，杜绝跨模式串位置/串模板
       patch['form.location'] = s.item.location || '';
-      // 历史预填分类走统一入口：同步敏感标记 + 按分类驱动模式（修复 A/B）
-      this.setData(patch);
-      if (s.item.category) this.applyCategory(s.item.category, { force: true });
+      const sameCat = s.item.category || '';
+      if (sameCat) patch.categorySuggestion = '';
+      this._applySecretPatch(patch);
+      if (sameCat && isCatAllowedInMode(sameCat, mode)) {
+        this.applyCategory(sameCat, { force: true });
+      } else if (sameCat && !isWrongModePresetCat(sameCat, mode)) {
+        this._applySecretPatch({ 'form.category': sameCat, categorySuggestion: '' });
+      } else {
+        // 历史无分类：保留当前已选分类不误抹，仅刷新为新标题对应的推荐提示（无则清掉旧推荐）
+        this._applySecretPatch({ categorySuggestion: guessCategoryForMode(s.text, mode) });
+      }
       this.setData({ spaceSuggestion: this._pickSpaceGuess(s.item.space) });
       return;
     } else {
       patch.spaceSuggestion = this._pickSpaceGuess(home.guessSpace(s.text, this.data.spaces));
     }
-    patch.categorySuggestion = home.guessCategory(s.text);
-    this.setData(patch);
+    const presetCat = isInfo ? infoCatFor(s.text) : itemCatFor(s.text);
+    patch.categorySuggestion = presetCat ? '' : guessCategoryForMode(s.text, mode);
+    this._applySecretPatch(patch);
+    if (presetCat) this.applyCategory(presetCat, { force: true });
   },
 
   pickLocationSuggestion(e) {
@@ -548,9 +774,10 @@ Page({
       success: function (r) {
         if (!r.confirm) return; // 取消：保持原子性，什么都不改
         const c = self.data.form.category;
-        const patch = { formMode: 'item', 'form.value': '', secretShared: false, isSensitiveCat: false };
-        if (c && home.isInfoCategory(c)) patch['form.category'] = '';
-        self.setData(patch);
+        const patch = { formMode: 'item', 'form.value': '', secretShared: false, modeHintOpen: false };
+        // 只清纯信息分类（账号/卡券/合同/健康），共享分类（证件/文件/票据）保留
+        if (c && CAT_INFO_ONLY.indexOf(c) >= 0) patch['form.category'] = '';
+        self._applySecretPatch(patch);
         self._afterModeChange('item');
       },
     });
@@ -560,13 +787,16 @@ Page({
     const m = e.currentTarget.dataset.mode;
     if (m === this.data.formMode) return;
     if (m === 'item' && this.data.form.value) return this._confirmDropValue();
-    const patch = { formMode: m, secretShared: m === 'info' ? this.data.secretShared : false, isSensitiveCat: m === 'info' ? this.data.isSensitiveCat : false };
-    // 手动切到物品：清信息类分类防震荡（修复 C）
+    const patch = { formMode: m, secretShared: m === 'info' ? this.data.secretShared : false, modeHintOpen: false };
+    let keptCat = this.data.form.category;
+    // 手动切到物品：只清纯信息分类防震荡，保留共享分类
     if (m === 'item') {
-      const c = this.data.form.category;
-      if (c && home.isInfoCategory(c)) patch['form.category'] = '';
+      if (keptCat && CAT_INFO_ONLY.indexOf(keptCat) >= 0) { patch['form.category'] = ''; keptCat = ''; }
+      patch.isSensitiveCat = false;
+    } else {
+      patch.isSensitiveCat = home.isSensitiveCategory(keptCat) || isSecretTitle(this.data.form.title);
     }
-    this.setData(patch);
+    this._applySecretPatch(patch);
     this._afterModeChange(m);
   },
 
@@ -576,24 +806,27 @@ Page({
     this._refreshByMode();
   },
 
+  // 当前模式分类 chip 基底：信息固定完整 7 个（修复卡券/合同/健康默认不显示）；物品 13 个（含共享证件/文件/票据）
+  _catBaseForMode() {
+    if (this.data.formMode === 'info') return home.INFO_CATEGORIES.slice();
+    const self = this;
+    return home.allCategories().filter(function (c) { return isCatAllowedInMode(c, 'item'); });
+  },
+
   // 按模式重算：分类选项收敛、图标映射、默认推荐词池（修复 G/I）
   _refreshByMode() {
-    const isInfo = this.data.formMode === 'info';
-    const allCats = home.allCategories();
-    const base = isInfo
-      ? allCats.filter(function (c) { return home.INFO_CATEGORIES.indexOf(c) >= 0; })
-      : allCats.filter(function (c) { return home.INFO_CATEGORIES.indexOf(c) < 0; });
+    const base = this._catBaseForMode();
     const catOpts = home.orderByRecent(base, home.readRecentTags().categories);
-    this.setData({ categoryOptions: catOpts, categoryIconMap: this._catIconMap(catOpts) });
+    this.setData({ categoryOptions: catOpts, categoryIconMap: this._catIconMap(catOpts), moreOpen: false });
     this.refreshSuggests();
   },
 
-  onValueInput(e) { this.setData({ 'form.value': e.detail.value }); },
+  onValueInput(e) { this._applySecretPatch({ 'form.value': e.detail.value }); },
   onValueBlur(e) {
     const red = home.checkValueRedline(e.detail.value);
     if (red) wx.showToast({ title: red.message, icon: 'none' });
   },
-  toggleSecretShared() { this.setData({ secretShared: !this.data.secretShared }); },
+  toggleSecretShared() { this._applySecretPatch({ secretShared: !this.data.secretShared }); },
   onExpireDate(e) { this.setData({ 'form.expireAt': e.detail.value }); },
   clearExpire() { this.setData({ 'form.expireAt': '' }); },
 
@@ -674,14 +907,18 @@ Page({
     }
     const red = home.checkValueRedline(f.value);
     if (red) { wx.showToast({ title: red.message, icon: 'none' }); return; }
+    if (isWrongModePresetCat(f.category, isInfo ? 'info' : 'item')) {
+      wx.showToast({ title: '分类「' + f.category + '」属于' + (isInfo ? '物品' : '信息') + '类，请切换记录类型', icon: 'none' });
+      return;
+    }
     const payload = Object.assign({}, f, {
       title: home._norm(f.title), location: home._norm(f.location),
       category: home._norm(f.category), note: home._norm(f.note),
       type: isInfo ? 'info' : 'item',
       value: isInfo ? home._norm(f.value) : '',
       expireAt: f.expireAt || '',
-      // 敏感分级（决策 3/9）：敏感分类且未开共享 → 值只存本地，云端行 value 置空
-      secretLocal: !!(isInfo && home.isSensitiveCategory(f.category) && !this.data.secretShared),
+      // 敏感分级（决策 3/9）+ 密码标题硬兜底：敏感分类或名称含密码/口令且未开共享 → 值只存本地，云端行 value 置空
+      secretLocal: !!(isInfo && (home.isSensitiveCategory(f.category) || isSecretTitle(f.title) || this.data.localSecretLock) && !this.data.secretShared),
     });
     if (payload.category) home.addCustomVocab('category', payload.category);
     const store = home.createStore();
@@ -722,7 +959,7 @@ Page({
     // 需求 #15：空间/分类 MRU 置顶；lastType 仅新建路径写，编辑保存不覆盖（修复 D）
     // 模式记忆已由 switchFormMode/applyCategory 的 setLastType 即时落盘，此处仅兜底新建场景
     home.touchRecentTags(payload.space, payload.category, self.data.editId ? null : payload.type);
-    self.setData({ editorOpen: false });
+    self.setData({ editorOpen: false, moreOpen: false, categorySuggestion: '' });
     const hint = (payload.visibility === 'only_me' && !self.data.editId) ? '已记下（仅自己可见）' : '已记下';
     wx.showToast({ title: hint, icon: 'success' });
     self.load();

@@ -22,15 +22,17 @@ const src = fs.readFileSync('./pages/jiacang/jiacang.js', 'utf8');
 const m = src.match(/const INFO_TITLE_PRESETS = \[([\s\S]*?)\n\];/);
 ok(!!m, 'IR1 词池为分层结构定义');
 const pool = m
-  ? (m[1].match(/\{\s*text:\s*'([^']+)',\s*level:\s*'(L[1-4])'\s*\}/g) || []).map(function (x) {
+  ? (m[1].match(/\{\s*text:\s*'([^']+)',\s*level:\s*'(L[1-4])'[^}]*\}/g) || []).map(function (x) {
       const mm = x.match(/text:\s*'([^']+)',\s*level:\s*'(L[1-4])'/);
-      return { text: mm[1], level: mm[2] };
+      const cm = x.match(/cat:\s*'([^']+)'/);
+      return { text: mm[1], level: mm[2], cat: cm ? cm[1] : '' };
     })
   : [];
 const byLevel = {};
 pool.forEach(function (e) { (byLevel[e.level] = byLevel[e.level] || []).push(e.text); });
 
 ok(pool.length >= 20, 'IR2 词池扩到 20+ 条（原 6 条）', pool.length);
+ok(pool.length > 0 && pool.every(function (e) { return !!e.cat && home.isInfoCategory(e.cat); }), 'IR2b 全部词池项携带合法信息分类 cat');
 ok(byLevel.L1 && byLevel.L1.length >= 5, 'IR3 L1 高频词 ≥5 条', byLevel.L1);
 ok(byLevel.L1.indexOf('营业执照号') < 0 && byLevel.L4.indexOf('营业执照号') >= 0,
   'IR4 营业执照降 L4（不在 L1）', { L1: byLevel.L1, L4: byLevel.L4 });
