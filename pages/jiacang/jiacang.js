@@ -326,8 +326,12 @@ Page({
       out.spaceIconView = home.spaceIconView(it.space);
       out.isInfo = it.type === 'info';
       if (out.isInfo) {
-        const localVal = it.value || home.getSecretValue(it.id);
+        const cloudVal = it.value || '';
+        const localVal = cloudVal || home.getSecretValue(it.id);
         out.valueMissing = !localVal;
+        // 值去向徽标（信任感）：云端值为空而本机有密文 → 仅本机；敏感记录云端有值 → 已共享
+        out.secretLocalOnly = !cloudVal && !!localVal;
+        out.secretSharedCloud = !!cloudVal && (home.isSensitiveCategory(it.category) || isSecretTitle(it.title));
         out.valueShown = self.data.revealedId === it.id;
         out.displayValue = out.valueShown ? localVal : (out.valueMissing ? '值仅存于原设备' : '••••••');
         out.expire = home.expireLabel(it.expireAt);
@@ -1062,7 +1066,12 @@ Page({
     // 模式记忆已由 switchFormMode/applyCategory 的 setLastType 即时落盘，此处仅兜底新建场景
     home.touchRecentTags(payload.space, payload.category, self.data.editId ? null : payload.type);
     self.setData({ editorOpen: false, moreOpen: false, categorySuggestion: '' });
-    const hint = (payload.visibility === 'only_me' && !self.data.editId) ? '已记下（仅自己可见）' : '已记下';
+    // 保存回执说清「值去哪了」（信任感）：仅本机 → 明确告知只在当前设备；敏感已共享 → 告知已上云
+    const isSecretInfo = payload.type === 'info' && !!home._norm(payload.value)
+      && (home.isSensitiveCategory(payload.category) || isSecretTitle(payload.title) || payload.secretLocal);
+    let hint = (payload.visibility === 'only_me' && !self.data.editId) ? '已记下（仅自己可见）' : '已记下';
+    if (isSecretInfo && payload.secretLocal) hint = '已记下，仅存本机';
+    else if (isSecretInfo && !payload.secretLocal) hint = '已记下，已共享给家人';
     wx.showToast({ title: hint, icon: 'success' });
     self.load();
   },

@@ -75,6 +75,8 @@
       </view>
       <view wx:if="{{item.isInfo}}" class="value-row">
         <text class="value-text {{item.valueShown ? 'value-open' : ''}}">{{item.displayValue}}</text>
+        <text wx:if="{{item.secretLocalOnly}}" class="value-where value-where-local">🔒 仅本机</text>
+        <text wx:elif="{{item.secretSharedCloud}}" class="value-where value-where-cloud">☁️ 已共享</text>
         <block wx:if="{{!item.valueMissing}}">
           <text class="value-op" catchtap="toggleValueReveal" data-id="{{item.id}}" data-index="{{index}}">{{item.valueShown ? '隐藏' : '显示'}}</text>
           <text class="value-op" catchtap="copyValue" data-id="{{item.id}}">复制</text>
@@ -182,6 +184,9 @@
       <view wx:if="{{formMode === 'info'}}" class="field">
         <text class="field-label">内容值</text>
         <input class="field-input" value="{{form.value}}" bindinput="onValueInput" bindblur="onValueBlur" placeholder="{{valuePlaceholder}}" placeholder-class="ph" />
+        <view wx:if="{{isSensitiveCat}}" class="secret-state {{secretShared ? 'secret-state-shared' : ''}}">
+          <text class="secret-state-text">{{secretShared ? '☁️ 已开启共享：内容值将保存到云端，随记录可见性展示' : '🔒 默认仅保存在这台手机，云端不保留内容值'}}</text>
+        </view>
         <view wx:if="{{isSensitiveCat}}" class="share-toggle" catchtap="toggleSecretShared">
           <text class="share-box">{{secretShared ? '☑' : '☐'}}</text>
           <text class="share-text">共享给家人（开启后内容值保存到云端，随记录可见性走）</text>
