@@ -92,9 +92,11 @@ function expireLabel(expireAt, now) {
   return { label: '剩 ' + days + ' 天', level: '', days: days };
 }
 // 批量整理范围（决策 4）：私密 + 物品类（整理语义是挪位置，信息类不参与）
+// 注意：rowToItem 只输出 visibility，private 是列表展示层派生字段，故两种口径都要认
 function organizableItems(items) {
   return (items || []).filter(function (it) {
-    return it && it.private && (it.type || 'item') !== 'info';
+    const isPrivate = it && (it.private === true || it.visibility === 'only_me');
+    return isPrivate && (it.type || 'item') !== 'info';
   });
 }
 

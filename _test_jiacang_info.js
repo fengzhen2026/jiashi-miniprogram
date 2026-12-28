@@ -139,6 +139,14 @@ store.create({ title: 'WiFi 密码', location: '', space: '书房', category: '�
     { id: 3, private: false, type: 'item' },
   ]);
   ok(org.length === 1 && org[0].id === 1, 'I8 整理只含私密物品');
+  // I8b 真实 rowToItem 形状（无 private、仅 visibility）必须可被整理，防止展示层字段与数据层脱节
+  const org2 = home.organizableItems([
+    { id: 11, visibility: 'only_me', type: 'item' },
+    { id: 12, visibility: 'only_me', type: 'info' },
+    { id: 13, visibility: 'family', type: 'item' },
+    { id: 14, visibility: 'core_family', type: 'item' },
+  ]);
+  ok(org2.length === 1 && org2[0].id === 11, 'I8b 真实数据层形状仅私密物品可整理', org2);
   // I12 换设备模拟
   ok(home.getSecretValue(99999) === '', 'I12 陌生 id 返回空值不报错');
   // I11 WXML：信息模式无拍照入口（当前无拍照 UI；断言 info 模式块不含 chooseMedia/photoKey 输入）
