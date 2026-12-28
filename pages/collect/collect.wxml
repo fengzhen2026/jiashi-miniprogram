@@ -1,10 +1,17 @@
 <view class="page">
   <view class="hero">
-    <!-- 与眉标同行两端对齐，不额外占高度。二级页无法渲染原生 tabBar，
-         此处给一个明确的「回今日」出口，避免用户只能依赖左上角系统返回。 -->
+    <!-- A1 头部：左侧眉标 + 轻量「今日 ›」回今日出口（二级页无原生 tabBar）；
+         右侧复刻首页日期星期天气胶囊（点按选城市，与首页行为一致）。 -->
     <view class="hero-top">
-      <text class="hero-eyebrow">一句话收集</text>
-      <view class="today-chip" hover-class="today-chip-hover" bindtap="goHome">今日 ›</view>
+      <view class="hero-left">
+        <text class="hero-eyebrow">一句话收集</text>
+        <view class="today-chip" hover-class="today-chip-hover" bindtap="goHome">今日 ›</view>
+      </view>
+      <picker mode="region" value="{{cityArr}}" bindchange="onCityChange">
+        <view class="date-chip {{hasCity ? '' : 'date-chip-empty'}}">
+          <text class="date-chip-text">{{chipMain}}<text wx:if="{{chipTip}}" class="date-chip-tip" space="nbsp"> · {{chipTip}}</text></text>
+        </view>
+      </picker>
     </view>
     <text class="hero-title">记下一件事</text>
     <text class="hero-sub">说一句人话，家事回声帮你拆成可执行的事务。AI 只生成草稿，确认后才生效。</text>
@@ -35,8 +42,19 @@
     </block>
   </view>
 
-  <!-- 输入区 -->
-  <view class="card">
+  <!-- 草稿干净态：输入卡折叠为一行原话摘要；点「修改 ›」才展开完整输入区 -->
+  <view wx:if="{{draft && !inputExpanded}}" class="raw-collapsed-bar" hover-class="raw-collapsed-hover" bindtap="expandInput">
+    <text class="raw-collapsed-icon">📝</text>
+    <text class="raw-collapsed-text">{{draft.rawText || rawText}}</text>
+    <text class="raw-collapsed-edit">修改 ›</text>
+  </view>
+
+  <!-- 输入区：无草稿或手动展开时显示（草稿态与草稿卡互斥折叠，消除两个蓝色主按钮同屏） -->
+  <view class="card" wx:if="{{!draft || inputExpanded}}">
+    <view wx:if="{{draft}}" class="input-card-bar">
+      <text class="input-card-bar-tip">改原话后需重新整理</text>
+      <text class="input-collapse-link" bindtap="collapseInput">收起</text>
+    </view>
     <view class="raw-input-wrap">
       <textarea class="input" placeholder="例如：{{collectHint}}" value="{{rawText}}" bindinput="onInput" maxlength="200" auto-height focus="{{autoFocus}}" />
       <text wx:if="{{rawText}}" class="raw-clear" bindtap="clearRawText">清空</text>
@@ -46,14 +64,17 @@
     </view>
     <button class="primary-button parse-btn" bindtap="parse" disabled="{{parsing}}">{{parsing ? '整理中…' : '帮我整理'}}</button>
   </view>
+  <view wx:if="{{rawDirty && draft}}" class="raw-dirty-tip">原文已改，请重新整理后再创建</view>
 
   <!-- 草稿确认 -->
   <view wx:if="{{draft}}" class="card draft-card">
     <view class="draft-head">
       <text class="card-title">待确认草稿</text>
       <text wx:if="{{draft.isTrip}}" class="tag tag-green">已识别行程</text>
+      <text wx:if="{{draft.viewType === 'follow_up'}}" class="tag tag-amber">需跟进</text>
       <text wx:if="{{!demoMode}}" class="engine-tag {{draft.engine === 'llm' ? 'engine-llm' : ''}}">{{engineLabel || '快速整理'}}</text>
       <view class="ai-refine-btn {{demoMode ? 'refine-static' : ''}} {{aiBusy || parsing ? 'refine-busy' : ''}}" hover-class="{{demoMode || aiBusy || parsing ? 'none' : 'ai-refine-btn-hover'}}" bindtap="refineWithLLM"><text>{{demoMode ? '仅本地·不上传' : (aiBusy ? '整理中…' : '让 AI 再优化')}}</text></view>
+      <text class="draft-drop-link" hover-class="draft-drop-hover" bindtap="cancelDraft">放弃</text>
     </view>
 
     <view wx:if="{{draft.negated}}" class="negation-tip">
@@ -62,17 +83,23 @@
 
     <view wx:if="{{draft.degradeTip}}" class="degrade-tip">{{draft.degradeTip}}</view>
 
-    <!-- 归属条：草稿首屏前置，先说清「我来做」还是「派给家人」 -->
-    <view class="owner-bar {{ownerMode === 'other' ? 'other' : ''}}">
+    <!-- 归属：成员头像小胶囊平铺，1 次点击直达目标家人；记忆默认只记手动点选 -->
+    <view class="owner-bar">
       <text class="owner-label">这件事谁来做？</text>
-      <view class="owner-opts">
-        <view class="owner-opt {{ownerMode === 'self' ? 'sel' : ''}}" data-mode="self" bindtap="onOwnerModeChange">我来做（默认）</view>
-        <view class="owner-opt {{ownerMode === 'other' ? 'sel' : ''}}" data-mode="other" bindtap="onOwnerModeChange">派给家人 ›</view>
+      <view class="owner-chips">
+        <view wx:for="{{ownerMembers}}" wx:key="name" class="owner-chip {{!draft.assigneeUnknown && assigneeIndex === index ? 'sel' : ''}}" hover-class="owner-chip-hover" data-idx="{{index}}" bindtap="onOwnerChipTap">
+          <view class="owner-ava" style="background:{{item.color}}">
+            <image wx:if="{{item.avatarUrl}}" class="owner-ava-img" src="{{item.avatarUrl}}" mode="aspectFill" data-idx="{{index}}" binderror="onOwnerAvatarError"></image>
+            <text wx:else class="owner-ava-initial">{{item.initial}}</text>
+          </view>
+          <text class="owner-chip-name">{{item.name}}</text>
+        </view>
+        <view wx:if="{{draft.assigneeUnknown}}" class="owner-chip unknown">
+          <view class="owner-ava" style="background:#98a2b3"><text class="owner-ava-initial">{{unknownInitial}}</text></view>
+          <text class="owner-chip-name">待指定：{{draft.assignee}}</text>
+        </view>
       </view>
-      <picker wx:if="{{ownerMode === 'other'}}" class="owner-member" mode="selector" range="{{memberNames}}" value="{{assigneeIndex}}" bindchange="onAssigneeChange">
-        <view class="field-value-wrap"><view class="field-value">{{draft.assignee || '选择家人'}} ›</view></view>
-      </picker>
-      <view wx:if="{{draft.assigneeUnknown}}" class="owner-unknown">负责人「{{draft.assignee}}」不在当前家庭成员中，请在上方选择具体家人</view>
+      <view wx:if="{{draft.assigneeUnknown}}" class="owner-unknown">负责人「{{draft.assignee}}」不在当前家庭成员中，请点上方成员指定</view>
       <view class="owner-result">{{ownerResultText}}</view>
     </view>
     <view wx:if="{{draft.featureHit && draft.hitBits.length > 0}}" class="hit-tags">
@@ -102,7 +129,7 @@
         <picker wx:else mode="time" value="09:00" bindchange="onDueTimeChange">
           <view class="due-pill due-empty">+ 时刻</view>
         </picker>
-        <text wx:if="{{draft.dueAt}}" class="due-clear" bindtap="clearDue">清除</text>
+        <text wx:if="{{draft.dueAt}}" class="due-clear" bindtap="clearDue">×</text>
       </view>
     </view>
     <view class="field">
@@ -120,10 +147,6 @@
         <view class="field-value">{{draft.visibilityLabel}} ›</view>
       </picker>
     </view>
-    <view class="field">
-      <text class="field-label">分类</text>
-      <view class="field-value">{{draft.viewLabel}}</view>
-    </view>
 
     <view wx:if="{{draft.needsConfirm.length > 0}}" class="confirm-tip">
       请确认：{{draft.needsConfirmText}}
@@ -132,12 +155,11 @@
   </view>
 </view>
 
-<!-- 吸底操作栏：草稿出现时常驻屏幕底部，主操作不被长表单挤出首屏。
-     z-index 低于 dup-mask(1000)/exit-mask(999)，不遮挡弹层；安全区由 wxss 处理。 -->
+<!-- 吸底操作栏：草稿出现时常驻屏幕底部。去取消大按钮改单主按钮全宽（保留归属后缀防误派）；
+     原话脏态变橙色「重新整理」，防止未重解析直接保存旧草稿。 -->
 <view wx:if="{{draft}}" class="dock-bar">
   <view class="dock-inner">
-    <button class="ghost-button dock-btn" bindtap="cancelDraft">取消</button>
-    <button class="primary-button dock-btn" bindtap="confirmSave">{{saveButtonText || (draft.negated ? '仍要创建' : '确认创建')}}</button>
+    <button class="primary-button dock-btn {{rawDirty ? 'dock-primary-dirty' : ''}}" bindtap="onMainAction">{{rawDirty ? '重新整理' : (saveButtonText || (draft.negated ? '仍要创建' : '确认创建'))}}</button>
   </view>
 </view>
 

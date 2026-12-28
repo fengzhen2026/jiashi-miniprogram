@@ -7,6 +7,9 @@ const push = require('../../utils/push');
 const remind = require('../../utils/remind');
 const p2Client = require('../../utils/p2-client');
 const lunar = require('../../utils/lunar');
+const solar = require('../../utils/solar');
+const weather = require('../../utils/weather');
+const config = require('../../utils/config');
 const taskStore = store.createTaskStore();
 
 // 生日关系 → 提醒强度 + 默认可见性（方案 §4.4：隐私随关系亲疏分级）
@@ -59,6 +62,28 @@ const FEATURE_CANDIDATES = [
 // 原位轮询周期：每 6 次进页出现 1 次「记一个生日」，其余 5 次为能力卡。
 const PROMO_CYCLE = 6;
 
+// 显式自称守卫：解析器对「我自己去体检」「我明天去拔牙」同样返回空 assignee，
+// 若不区分会把自称任务错派给上次记忆成员。保守匹配，避开「我爸生日」「把发票给我」。
+const SELF_GUARD_RE = /我自己|(?:^|[\s，。,])我(?:明天|后天|今天|今晚|明晚|周|星期|下|要|来|去|得|负责|亲自|晚上|中午|早上|上午|下午|一会|马上|打算|准备|抽空|回头)/;
+const OWNER_MEMORY_KEY_PREFIX = 'jiashi_collect_assignee_';
+const OWNER_AVATAR_FALLBACK_COLOR = '#98a2b3';
+
+// 归属头像小胶囊视图模型：与 memberNames 同序同索引，保证 _assignMember(idx) 索引契约不变。
+function buildOwnerMembers(list) {
+  return (list || []).map(function (m) {
+    m = m || {};
+    const name = m.name || '';
+    return {
+      id: m.id || '',
+      name: name,
+      color: m.color || OWNER_AVATAR_FALLBACK_COLOR,
+      initial: name.charAt(0) || '人',
+      avatarUrl: m.avatarUrl || '',
+      isMe: !!m.isMe,
+    };
+  });
+}
+
 // 与 onboarding 能力卡同一口径：语义型能力位排在 location 之前，最多取 3 位。
 function featureBits(d) {
   const bits = [];
@@ -92,6 +117,17 @@ Page({
     autoFocus: false,
     memberNames: [],
     memberIds: [],
+    ownerMembers: [],
+    unknownInitial: '',
+    inputExpanded: false,
+    rawDirty: false,
+    // 顶部日期天气胶囊（与首页同口径：日期星期常驻，节日＞节气＞天气＞农历兜底）
+    cityArr: [],
+    hasCity: false,
+    weatherText: '',
+    chipMain: '',
+    chipTip: '',
+    chipText: '',
     assigneeIndex: 0,
     visibilityLabels: ['仅自己', '家人可见'],
     visibilityIndex: 1,
@@ -126,11 +162,13 @@ Page({
     this._inputVersion = 1;
     this._p2DraftId = draftId;
     this._p2UnionId = '';
+    this._lastParsedRaw = '';
     this.setData({
       demoMode: store.isDemoMode(),
       rawText: prefill,
       autoFocus: !!prefill || !!draftId,
     });
+    this.refreshHeaderDate();
     // 聚合成员 + 历史两个异步源，一次写入；期间保留中性兜底，不闪空白。
     // 版本捕获：若用户此刻清空/输入/卸载，旧结果不得覆盖。
     const version = this._inputVersion;
@@ -185,6 +223,7 @@ Page({
       self.setData({
         memberNames: list.map(function (m) { return m.name; }),
         memberIds: list.map(function (m) { return m.id; }),
+        ownerMembers: buildOwnerMembers(list),
         examples: examples,
         collectHint: collectHint,
       });
@@ -192,6 +231,11 @@ Page({
       if (draftId) self._loadP2Draft(draftId);
       // 成员上下文就绪后再做现场门禁，避免空上下文把所有能力卡误剔除。
       self._refreshFeature();
+      // 首页「试试」带 ?text= 跳入：成员 aiCtx 就绪后自动整理出草稿，省一次「帮我整理」。
+      // 上方已校验 _inputVersion === version（异步期间用户未改字/清空），再核对原文与无草稿。
+      if (prefill && !draftId && !self.data.draft && self.data.rawText === prefill) {
+        self.parse();
+      }
     });
   },
 
@@ -201,6 +245,91 @@ Page({
     this._swapOffset = 0;
     this._advanceFeatureCursor();
     this._refreshFeature();
+    this.loadHeaderCityWeather();
+  },
+
+  // ---------- 顶部日期星期天气胶囊（复用首页口径与 30 分钟共享缓存，无网络失败不阻塞） ----------
+  refreshHeaderDate() {
+    const now = new Date();
+    const ts = now.getTime();
+    const y = now.getFullYear();
+    const m = now.getMonth() + 1;
+    const d = now.getDate();
+    const city = typeof store.getCity === 'function' ? store.getCity() : null;
+    // 测试桩的 due/lunar/solar 可能只提供部分函数：缺失时本地基础计算兜底，不影响解析主流程。
+    const weekLabels = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    const dateLine = typeof due.toDateLine === 'function'
+      ? due.toDateLine(ts) : (m + '月' + d + '日 ' + weekLabels[now.getDay()]);
+    let festLabel = '';
+    try {
+      if (typeof lunar.festivalOf === 'function' && typeof lunar.solar2lunar === 'function') {
+        festLabel = lunar.festivalOf(lunar.solar2lunar(y, m, d)) || '';
+      }
+    } catch (e) {}
+    const termLabel = (typeof solar.termOfDay === 'function' ? solar.termOfDay(ts) : '') || '';
+    const lunarLabel = (typeof lunar.dayLabel === 'function' ? lunar.dayLabel(y, m, d, !!config.LUNAR_ALWAYS) : '') || '';
+    this.setData({
+      dateLine: dateLine,
+      festLabel: festLabel,
+      termLabel: termLabel,
+      lunarLabel: lunarLabel,
+      hasCity: !!city,
+      cityArr: city ? [city.province || city.city, city.city, city.district || ''] : [],
+    });
+    this.renderHeaderChip();
+  },
+
+  renderHeaderChip() {
+    const parts = [this.data.dateLine];
+    const addon = this.data.festLabel || this.data.termLabel
+      || this.data.weatherText || this.data.lunarLabel;
+    let tip = '';
+    if (addon) {
+      const sp = typeof weather.splitWeather === 'function'
+        ? weather.splitWeather(addon) : { main: addon, tip: '' };
+      if (sp.main) parts.push(sp.main);
+      tip = sp.tip;
+    } else if (!this.data.hasCity) {
+      parts.push('设置城市');
+    }
+    const main = parts.filter(Boolean).join(' · ');
+    this.setData({
+      chipMain: main,
+      chipTip: tip,
+      chipText: main + (tip ? ' · ' + tip : ''),
+    });
+  },
+
+  loadHeaderCityWeather() {
+    this.refreshHeaderDate();
+    const city = typeof store.getCity === 'function' ? store.getCity() : null;
+    if (!city || !city.city || typeof weather.getWeather !== 'function') {
+      if (this.data.weatherText) {
+        this.setData({ weatherText: '' });
+        this.renderHeaderChip();
+      }
+      return;
+    }
+    const self = this;
+    Promise.resolve(weather.getWeather(city.city)).then(function (text) {
+      if (self._unloaded) return;
+      self.setData({ weatherText: text || '' });
+      self.renderHeaderChip();
+    }).catch(function () {});
+  },
+
+  onCityChange(e) {
+    const arr = (e.detail && e.detail.value) || [];
+    if (!arr[1]) return;
+    const city = { province: arr[0] || '', city: arr[1], district: arr[2] || '' };
+    if (typeof store.setCity === 'function') store.setCity(city);
+    if (typeof weather.clearCache === 'function' && typeof weather.shortName === 'function') {
+      weather.clearCache(weather.shortName(city.city));
+    }
+    this.setData({ hasCity: true, cityArr: arr, weatherText: '' });
+    this.renderHeaderChip();
+    this.loadHeaderCityWeather();
+    wx.showToast({ title: '已记录所在城市', icon: 'none' });
   },
 
   _featureKey() {
@@ -298,7 +427,8 @@ Page({
       const ver = self._inputVersion;
       self.setData({ rawText: res.raw_text || '' }, function () {
         if (ver !== self._inputVersion) return;
-        self._applyDraft(Object.assign({}, res.parsed_json, { rawText: res.raw_text || '' }));
+        // P2 服务号云端草稿尊重服务端解析归属，不套用本机归属记忆。
+        self._applyDraft(Object.assign({}, res.parsed_json, { rawText: res.raw_text || '' }), { applyMemory: false });
       });
     }).catch(function () { wx.showToast({ title: '草稿加载失败', icon: 'none' }); });
   },
@@ -306,12 +436,47 @@ Page({
   onInput(e) {
     this._inputVersion = (this._inputVersion || 0) + 1;
     this._featureDraftTrigger = false;
-    this.setData({ rawText: e.detail.value });
+    const val = e.detail.value;
+    // 防丢稿：已有草稿时改原话未重新整理 → 标脏，底部主按钮切为「重新整理」拦截旧草稿保存。
+    const rawDirty = this.data.draft
+      ? String(val).trim() !== String(this._lastParsedRaw || '').trim()
+      : false;
+    this.setData({ rawText: val, rawDirty: rawDirty });
+  },
+
+  expandInput() {
+    if (!this.data.draft) return;
+    this.setData({ inputExpanded: true, autoFocus: true });
+  },
+
+  collapseInput() {
+    if (!this.data.draft) return;
+    // 收起即放弃尚未重新整理的原文修改：避免折叠条显示旧原话、底部却卡在「重新整理」且脏文本藏在内存。
+    if (this.data.rawDirty) {
+      this._inputVersion = (this._inputVersion || 0) + 1;
+      if (this._parseTimer) { clearTimeout(this._parseTimer); this._parseTimer = null; }
+      this._aiRequestVersion = null;
+      this.setData({
+        inputExpanded: false, autoFocus: false, rawText: this._lastParsedRaw || '',
+        rawDirty: false, parsing: false, aiBusy: false,
+      });
+      wx.showToast({ title: '已还原未整理的修改', icon: 'none', duration: 1200 });
+      return;
+    }
+    this.setData({ inputExpanded: false, autoFocus: false });
   },
 
   useExample(e) {
     this._inputVersion = (this._inputVersion || 0) + 1;
     const text = e.currentTarget.dataset.text || '';
+    // 草稿展开态点示例：直接填入并重新整理、收起输入卡；初始无草稿态保持「填入 + toast」。
+    if (this.data.draft) {
+      this._featureDraftTrigger = false;
+      this.setData({ rawText: text, inputExpanded: false, autoFocus: false, rawDirty: true }, () => {
+        this.parse();
+      });
+      return;
+    }
     this.setData({ rawText: text }, function () {
       wx.showToast({ title: '已填入，点「帮我整理」即可', icon: 'none', duration: 1500 });
     });
@@ -326,6 +491,7 @@ Page({
       this._parseTimer = null;
     }
     this._featureDraftTrigger = false;
+    this._lastParsedRaw = '';
     this.setData({
       rawText: '',
       draft: null,
@@ -334,6 +500,8 @@ Page({
       engineLabel: '',
       parsing: false,
       aiBusy: false,
+      inputExpanded: false,
+      rawDirty: false,
       ownerMode: 'self',
       ownerResultText: '记在我名下，确认后直接进入「进行中」',
       saveButtonText: '',
@@ -365,8 +533,11 @@ Page({
   },
 
   // 草稿回填统一入口：规则结果与模型结果走同一条渲染链路。
-  _applyDraft(d) {
+  // options.applyMemory=false 用于服务号 P2 直达草稿：尊重服务端归属，不套本机记忆。
+  _applyDraft(d, options) {
     if (!d) return;
+    const opts = options || {};
+    const applyMemory = opts.applyMemory !== false;
     const self = this;
     // 统一推断出口：规则结果与 LLM 结果都经过这里，且都在置信度计算之后，
     // 推断值不会抬高 confidence、也不会误触发/关闭 LLM 纠错。
@@ -375,19 +546,28 @@ Page({
     // 新草稿落地后，旧 AI 请求不再拥有 loading 状态。
     self._aiRequestVersion = null;
     const me = self.meName || '我';
+    const names = self.data.memberNames || [];
     if (!d.assignee) {
-      d.assignee = me;
+      // 归属优先级：文本明确人(d.assignee 非空) > 自称「我」守卫 > 上次手动点选记忆 > 我。
+      // 文本自动识别出的负责人不写记忆，只有手动点胶囊才写。
+      let target = me;
+      const rawForGuard = d.rawText || self.data.rawText || '';
+      if (applyMemory && !SELF_GUARD_RE.test(rawForGuard)) {
+        const memo = self._readOwnerMemory(names, me);
+        if (memo) target = memo;
+      }
+      d.assignee = target;
       d.needsConfirm = (d.needsConfirm || []).filter(function (x) { return x !== '负责人'; });
     }
     const visIdx = VISIBILITY.findIndex(function (v) { return v.key === d.visibility; });
     // 历史草稿里的第三档 family 归一为 core_family，与全站「仅自己 / 家人可见」两档口径一致。
     if (visIdx < 0) d.visibility = VISIBILITY[1].key;
-    const names = self.data.memberNames || [];
     let assigneeIdx = 0;
     const idx = names.indexOf(d.assignee);
     if (idx !== -1) assigneeIdx = idx;
     // 云端草稿的负责人可能不在当前家庭中：不得静默回退到「我」并伪装一致。
-    d.assigneeUnknown = idx === -1;
+    // 但「我」是兜底归属人本身（弱网成员列表暂空时 names 不含 me 属正常），绝不能把「我」误判未知阻断创建。
+    d.assigneeUnknown = idx === -1 && d.assignee !== me;
     const ownerMode = (!d.assigneeUnknown && d.assignee === me) ? 'self' : 'other';
     // viewType 与 state 双轨口径：指派他人时同步「等对方」，保留「需跟进」人工标记。
     if (d.viewType === 'follow_up') {
@@ -426,6 +606,7 @@ Page({
       ? 'AI 整理未成功（' + failReason + '），已用本地结果。核对无误可直接创建，或点「让 AI 再优化」重试。'
       : '';
     const ownerText = self._ownerText(d, ownerMode);
+    self._lastParsedRaw = String(d.rawText || self.data.rawText || '');
     self.setData({
       parsing: false, aiBusy: false, engineLabel: label, draft: d,
       visibilityIndex: visIdx < 0 ? 1 : visIdx,
@@ -434,12 +615,64 @@ Page({
       ownerMode: ownerMode,
       ownerResultText: ownerText.result,
       saveButtonText: ownerText.button,
+      unknownInitial: String(d.assignee || '人').charAt(0),
+      inputExpanded: false,
+      autoFocus: false,
+      rawDirty: false,
     }, function () { self._refreshSimilar(); });
+  },
+
+  // ---------- 归属记忆：只记手动点选，按 正式/演示 + familyId 隔离；失效成员忽略不报错 ----------
+  _ownerMemoryKey() {
+    let familyId = 'none';
+    try {
+      const famCtx = typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
+      familyId = famCtx.familyId || 'none';
+    } catch (e) {}
+    return OWNER_MEMORY_KEY_PREFIX + (this.data.demoMode ? 'demo' : 'live') + '_' + familyId;
+  },
+
+  _readOwnerMemory(names, me) {
+    try {
+      const val = wx.getStorageSync(this._ownerMemoryKey());
+      if (!val || typeof val !== 'string') return null;
+      // 成员退群/删成员/改名后记忆失效属常态边界：静默忽略回退默认「我」，绝不置 assigneeUnknown。
+      if ((names || []).indexOf(val) === -1) return null;
+      return val || me || null;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  _writeOwnerMemory(name) {
+    if (!name) return;
+    try { wx.setStorageSync(this._ownerMemoryKey(), name); } catch (e) {}
+  },
+
+  onOwnerChipTap(e) {
+    const idx = parseInt(e.currentTarget.dataset.idx, 10);
+    if (isNaN(idx)) return;
+    const name = (this.data.memberNames || [])[idx];
+    if (!name || !this.data.draft) return;
+    const self = this;
+    // 直达目标成员：_assignMember 处理归属同步与 only_me 隐私确认；改派实际生效后写记忆。
+    this._assignMember(idx, true, function (assignedName) {
+      self._writeOwnerMemory(assignedName);
+    });
+  },
+
+  onOwnerAvatarError(e) {
+    const idx = parseInt(e.currentTarget.dataset.idx, 10);
+    const list = this.data.ownerMembers || [];
+    if (isNaN(idx) || !list[idx] || !list[idx].avatarUrl) return;
+    // 签名 URL 过期或对象已删：清掉该项 avatarUrl，自动回落首字色块。
+    this.setData({ ['ownerMembers[' + idx + '].avatarUrl']: '' });
   },
 
   async _runLLM(draft, options) {
     const self = this;
     const version = this._inputVersion || 0;
+    const ownerVer = this._ownerManualVersion || 0;
     const base = Object.assign({}, draft, { rawText: this.data.rawText || draft.rawText });
     if (!base.rawText) return;
     this._aiRequestVersion = version;
@@ -458,6 +691,11 @@ Page({
         self.setData({ aiBusy: false });
       }
       return;
+    }
+    if ((self._ownerManualVersion || 0) !== ownerVer && refined) {
+      // 模型请求期间用户已手动改派：手动归属优先，保留负责人与流转桶不被模型覆盖。
+      refined.assignee = self.data.draft.assignee;
+      refined.viewType = self.data.draft.viewType;
     }
     self._applyDraft(refined);
   },
@@ -610,7 +848,8 @@ Page({
   },
 
   // 归属变更统一入口：同步 assigneeId / viewType / 归属条回显，隐私红线不静默改可见范围。
-  _assignMember(idx, allowVisibilityPrompt) {
+  // onApplied(name)：改派实际生效后回调（用于胶囊手动点选时写入归属记忆）。
+  _assignMember(idx, allowVisibilityPrompt, onApplied) {
     const self = this;
     const names = this.data.memberNames || [];
     const ids = this.data.memberIds || [];
@@ -620,6 +859,8 @@ Page({
     const me = this.meName || '我';
     const isSelf = name === me;
     const apply = function () {
+      // 手动归属版本号：使在途 LLM 返回时能让位于用户刚手动改派的负责人。
+      self._ownerManualVersion = (self._ownerManualVersion || 0) + 1;
       const cur = self.data.draft;
       const keepFollow = cur && cur.viewType === 'follow_up';
       const vt = keepFollow ? 'follow_up' : (isSelf ? 'todo' : 'wait_other');
@@ -633,7 +874,11 @@ Page({
         'draft.viewType': vt,
         viewIndex: vi < 0 ? 0 : vi,
         'draft.viewLabel': VIEWS[vi < 0 ? 0 : vi].label,
-      }, function () { self._syncOwnerDisplay(); });
+        unknownInitial: String(name || '人').charAt(0),
+      }, function () {
+        self._syncOwnerDisplay();
+        if (typeof onApplied === 'function') onApplied(name);
+      });
     };
     if (!isSelf && allowVisibilityPrompt && d.visibility === 'only_me') {
       wx.showModal({
@@ -866,11 +1111,31 @@ Page({
   },
 
   cancelDraft() {
+    // 放弃草稿：保留原话带回展开输入态；作废未完成的解析定时器，避免旧解析把放弃的草稿复活。
     this._featureDraftTrigger = false;
+    this._inputVersion = (this._inputVersion || 0) + 1;
+    this._aiRequestVersion = null;
+    if (this._parseTimer) {
+      clearTimeout(this._parseTimer);
+      this._parseTimer = null;
+    }
+    const raw = this.data.rawText || (this.data.draft && this.data.draft.rawText) || '';
+    this._lastParsedRaw = '';
     this.setData({
       draft: null, similarHint: null, dupExisting: null,
+      rawText: raw, inputExpanded: true, rawDirty: false, autoFocus: false,
+      parsing: false, aiBusy: false, engineLabel: '',
       ownerMode: 'self', ownerResultText: '记在我名下，确认后直接进入「进行中」', saveButtonText: '',
     });
+  },
+
+  // 底部吸底唯一主按钮：脏原话只重整理不保存（不触发订阅授权与写库），干净态走原 confirmSave。
+  onMainAction() {
+    if (this.data.rawDirty) {
+      this.parse();
+      return;
+    }
+    this.confirmSave();
   },
 
   confirmSave() {
@@ -970,6 +1235,7 @@ Page({
       self._featureDraftTrigger = false;
       self.setData({
         draft: null, similarHint: null, dupExisting: null, rawText: '',
+        inputExpanded: false, rawDirty: false,
         ownerMode: 'self', ownerResultText: '记在我名下，确认后直接进入「进行中」', saveButtonText: '',
       });
       wx.showToast({
@@ -1033,6 +1299,7 @@ Page({
   // 用户在 500ms 跳转窗口内手动返回时，创建页已卸载但定时器仍会执行，
   // 会在来源 tab 页上凭空再压一层详情页。此处必须清掉。
   onUnload() {
+    this._unloaded = true;
     this._inputVersion = (this._inputVersion || 0) + 1;
     this._aiRequestVersion = null;
     if (this._parseTimer) {
