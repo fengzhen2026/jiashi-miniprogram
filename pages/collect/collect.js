@@ -196,6 +196,8 @@ Page({
 
   onShow() {
     // 游标只在 onShow 推进（onLoad 不递增），避免首次进入连跳两张。
+    // 「换一个」的页内偏移每次进页归零，不影响 6 次恒定周期。
+    this._swapOffset = 0;
     this._advanceFeatureCursor();
     this._refreshFeature();
   },
@@ -237,7 +239,8 @@ Page({
       this.setData({ featureCard: { kind: 'birth', title: '记一个生日', icon: '🎂', sample: '', result: '' } });
       return;
     }
-    const item = pool[(k * (PROMO_CYCLE - 1) + (r - 1)) % pool.length];
+    const off = Math.max(0, this._swapOffset || 0);
+    const item = pool[(k * (PROMO_CYCLE - 1) + (r - 1) + off) % pool.length];
     let parsed = null;
     try { parsed = ai.parseText(item.sample, ctx); } catch (e) {}
     const bits = featureBits(parsed);
@@ -253,7 +256,8 @@ Page({
   },
 
   swapFeature() {
-    this._advanceFeatureCursor();
+    // 「换一个」仅在当前周期的能力卡内轮换，不推进主游标，避免打乱生日每 6 次 1 次的周期。
+    this._swapOffset = (this._swapOffset || 0) + 1;
     this._refreshFeature();
   },
 

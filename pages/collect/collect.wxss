@@ -257,11 +257,17 @@
 .birthday-entry-text { flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
 .birthday-entry-title { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
 .birthday-entry-sub { font-size: var(--fs-footnote); color: var(--label-3); line-height: 1.5; }
-.birthday-entry-result {
-  align-self: flex-start; font-size: var(--fs-caption); color: var(--success);
-  background: var(--success-subtle); border-radius: 8rpx; padding: 4rpx 12rpx; margin-top: 4rpx;
-}
 .birthday-entry-arrow { font-size: 40rpx; color: var(--label-3); }
+/* 能力态弱化：沿用生日卡外壳与位置，降为「引导试试」两行，能力证明移至草稿卡回显 */
+.promo-light { padding: 16rpx 24rpx; min-height: 104rpx; }
+.promo-text { flex: 1; display: flex; flex-direction: column; gap: 6rpx; }
+.promo-head { display: flex; align-items: center; justify-content: space-between; }
+.promo-eyebrow { font-size: var(--fs-caption); color: var(--label-3); }
+.promo-swap {
+  font-size: var(--fs-caption); color: var(--brand);
+  background: var(--brand-subtle); border-radius: 8rpx; padding: 2rpx 12rpx;
+}
+.promo-sample { font-size: var(--fs-footnote); color: var(--label-1); line-height: 1.5; }
 
 /* 生日录入弹层 */
 .birthday-mask {
