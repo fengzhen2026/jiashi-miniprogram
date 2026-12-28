@@ -36,6 +36,7 @@ const cloudMock = {
   createFamily() { return Promise.resolve({ data: {}, error: null }); },
   joinFamily() { return Promise.resolve({ data: {}, error: null }); },
   restoreFamily() { return Promise.resolve({ data: {}, error: null }); },
+  regenerateInviteCode() { cloudCalls.push('cloud.regenerateInviteCode'); return Promise.resolve({ data: 'NEWCODE12', error: null }); },
   signOut() { cloudCalls.push('cloud.signOut'); return Promise.resolve({ data: null, error: null }); },
   guardError() { cloudCalls.push('cloud.guardError'); return true; },
   dueTextOf() { return ''; },
@@ -157,6 +158,17 @@ function isPromise(v) { return !!v && typeof v.then === 'function'; }
   store.setMode('demo');
   const demoDetail = await store.listMembersDetail();
   ok(demoDetail && Array.isArray(demoDetail.data) && demoDetail.error === null, 'FAC-41 演示 listMembersDetail 返回 {data, error:null}');
+
+  // ---------- regenerateInviteCode：重置邀请码门面透传 ----------
+  reset();
+  store.setMode('live');
+  const regRes = store.regenerateInviteCode();
+  ok(isPromise(regRes), 'FAC-42 正式 regenerateInviteCode 返回 Promise');
+  const reg = await regRes;
+  ok(reg && reg.data === 'NEWCODE12' && reg.error === null, 'FAC-43 正式 regenerate 透传云端新码');
+  store.setMode('demo');
+  const demoReg = await store.regenerateInviteCode();
+  ok(demoReg && demoReg.error && demoReg.error.code === 'DEMO_MODE', 'FAC-44 演示 regenerate 降级拒绝');
 
   console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');
   if (fail) process.exitCode = 1;

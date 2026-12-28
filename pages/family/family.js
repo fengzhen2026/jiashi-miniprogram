@@ -13,6 +13,8 @@ Page({
     // ready 正常展示 / noFamily 未创建也未加入家庭（给出路，不再展示无效邀请码卡）
     pageState: 'ready',
     membersError: '',
+    // 仅创建者（管理员）可重置邀请码
+    myRoleIsAdmin: false,
   },
 
   // 只保留 onShow：首次进入时 onLoad 与 onShow 必然连续触发，双入口会让成员查询重复发两次。
@@ -53,6 +55,7 @@ Page({
         activeName: me ? me.name : (list[0] ? list[0].name : '我'),
         // 正式模式操作者恒为登录用户，不提供视角切换。
         canSwitch: demo,
+        myRoleIsAdmin: !demo && !!me && me.role === '管理员',
       });
     });
     if (!demo && typeof store.getInviteCode === 'function') {
@@ -64,6 +67,29 @@ Page({
 
   retryMembers() { this.load(); },
   goSetup() { wx.navigateTo({ url: '/pages/setup/setup' }); },
+
+  // 重置邀请码：旧码立即作废（服务端换新码），需管理员二次确认。
+  resetInvite() {
+    const self = this;
+    wx.showModal({
+      title: '重置邀请码',
+      content: '旧邀请码会立即作废，之前发给家人的码将无法加入，需要把新码重新发给他们。确定重置？',
+      confirmText: '重置',
+      success(res) {
+        if (!res.confirm) return;
+        store.regenerateInviteCode().then(function (r) {
+          if (r && r.error) {
+            wx.showToast({ title: (r.error && r.error.message) || '重置失败', icon: 'none' });
+            return;
+          }
+          if (r && r.data) {
+            self.setData({ inviteCode: r.data });
+            wx.showToast({ title: '已重置，旧码已作废', icon: 'none' });
+          }
+        });
+      },
+    });
+  },
 
   // 头像地址失效时回落首字色块，不显示破图。
   onAvatarError(e) {

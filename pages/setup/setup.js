@@ -238,7 +238,8 @@ Page({
   },
 
   onFamilyName(e) { this.setData({ familyName: e.detail.value }); },
-  onInviteCode(e) { this.setData({ inviteCode: e.detail.value.trim().toUpperCase() }); },
+  // 邀请码改为服务端一致的随机码，去掉自选输入：简单自选码（如 AAAAAA）可被穷举猜中。
+  shuffleInvite() { this.setData({ inviteCode: randomInvite() }); },
   onJoinCode(e) { this.setData({ joinCode: e.detail.value.trim().toUpperCase() }); },
   onDisplayName(e) { this.setData({ displayName: e.detail.value }); },
   onFamilyMembers(e) { this.setData({ familyMembersText: e.detail.value }); },

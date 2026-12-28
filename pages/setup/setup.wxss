@@ -44,3 +44,8 @@
 }
 /* 弹层在有/无进度两种状态间切换，锁定最小高度避免整体跳动 */
 .exit-sheet { min-height: 320rpx; }
+
+/* 自动生成邀请码展示条（替代自选输入，防弱码） */
+.invite-auto { display: flex; justify-content: space-between; align-items: center; }
+.invite-auto-code { font-weight: var(--fw-bold); letter-spacing: 4rpx; color: var(--brand); }
+.invite-auto-shuffle { font-size: var(--fs-caption); color: var(--brand); }

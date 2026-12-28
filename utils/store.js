@@ -189,6 +189,10 @@ function getInviteCode() {
   }
   return cloudStore.getInviteCode();
 }
+// 重置邀请码（仅创建者）：演示模式降级拒绝。
+function regenerateInviteCode() {
+  return isDemo() ? demoReject() : cloudStore.regenerateInviteCode();
+}
 function restoreFamily() {
   return isDemo() ? demoReject() : cloudStore.restoreFamily();
 }
@@ -227,6 +231,7 @@ module.exports = {
   claimGuestMember,
   getInviteInfo,
   getInviteCode,
+  regenerateInviteCode,
   countAssigneeTasks,
   listMemory,
   findSimilar,

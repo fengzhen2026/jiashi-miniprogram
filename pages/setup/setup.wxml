@@ -31,7 +31,11 @@
         <input class="field-input" placeholder="家人怎么称呼你，如「妈妈」" value="{{displayName}}" bindinput="onDisplayName" />
         <input class="field-input" placeholder="家里还有谁？选填，如「爸爸、朵朵」" value="{{familyMembersText}}" bindinput="onFamilyMembers" />
         <text class="field-tip">只记为待邀请名单；创建后把邀请码发给他们，各自用微信加入即可。</text>
-        <input class="field-input" placeholder="邀请码（字母数字，6–12 位）" value="{{inviteCode}}" bindinput="onInviteCode" />
+        <view class="field-input invite-auto">
+          <text class="invite-auto-code">{{inviteCode}}</text>
+          <text class="invite-auto-shuffle" bindtap="shuffleInvite">换一个</text>
+        </view>
+        <text class="field-tip">邀请码自动生成（排除易混字符），不建议手改——简单码可能被他人猜中。</text>
         <button class="primary-button" bindtap="createFamily" loading="{{busy}}" disabled="{{busy}}">创建并进入</button>
       </block>
 

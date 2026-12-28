@@ -929,6 +929,20 @@ function getInviteCode() {
     })).then(function (code) { return typeof code === 'string' ? code : ''; });
 }
 
+// 重置邀请码（仅创建者）：服务端 SECURITY DEFINER 校验 owner 并换新码，旧码立即作废。
+function regenerateInviteCode() {
+  return safe(cloud.database.rpc('regenerate_invite_code', {}).then(function (r) {
+    if (r.error) return { data: null, error: r.error };
+    const code = r.data ? String(r.data) : '';
+    if (code) {
+      const cur = getFamilyContext() || {};
+      cur.inviteCode = code;
+      setFamilyContext(cur);
+    }
+    return { data: code, error: null };
+  }));
+}
+
 // 邀请卡落地页专用：被邀请人此时还没有家庭上下文，只校验登录会话，绝不走 requireIdentity。
 function getInviteInfo(inviteCode) {
   const code = String(inviteCode || '').trim().toUpperCase();
@@ -1026,6 +1040,7 @@ module.exports = {
   claimGuestMember,
   getInviteInfo,
   getInviteCode,
+  regenerateInviteCode,
   countAssigneeTasks,
   listMemory,
   addMemory,

@@ -2,7 +2,7 @@
   <view class="hero">
     <text class="hero-eyebrow">家庭空间</text>
     <text class="hero-title">{{familyName}}</text>
-    <text class="hero-sub">默认私密，权限先于分享。每个人只看到该看的内容。</text>
+    <text class="hero-sub">默认仅自己可见；标记「家人可见」的内容，家人都能看到。</text>
   </view>
 
   <view class="card">
@@ -55,6 +55,7 @@
     <text class="invite-hint">发微信卡片给家人，对方点开填称呼即可加入；也可以复制邀请码让对方手动输入。</text>
     <button class="invite-share-btn" open-type="share" disabled="{{!inviteCode}}">发微信邀请卡片</button>
     <button class="primary-button invite-btn" bindtap="copyInvite" disabled="{{!inviteCode}}">复制邀请码</button>
+    <button wx:if="{{myRoleIsAdmin}}" class="secondary-button invite-btn" bindtap="resetInvite">重置邀请码</button>
   </view>
 
   <view class="card">

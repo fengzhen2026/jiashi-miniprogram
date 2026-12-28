@@ -83,6 +83,15 @@ const REAL_ROWS = [
   const jr2 = await cloudStore.joinFamily('AB12CD34', '妈妈');
   ok('FP-04 档案查询失败降级为「我们的家」', !jr2.error && jr2.data.familyName === '我们的家', JSON.stringify(jr2.error));
 
+  // ---------- 1.5 regenerateInviteCode：换新码并写回上下文 ----------
+  rpcResults.regenerate_invite_code = function () { return { data: 'NEWCODE12', error: null }; };
+  const rr = await cloudStore.regenerateInviteCode();
+  ok('FP-18 重置成功回新码', !rr.error && rr.data === 'NEWCODE12');
+  ok('FP-19 新码写回家庭上下文', (mem[FAMILY_KEY] || {}).inviteCode === 'NEWCODE12');
+  rpcResults.regenerate_invite_code = function () { return { data: null, error: { code: 'FORBIDDEN', message: '仅创建者可重置' } }; };
+  const rr2 = await cloudStore.regenerateInviteCode();
+  ok('FP-20 重置失败透传 error', rr2 && rr2.error && rr2.error.message === '仅创建者可重置');
+
   // ---------- 2. 成员 nameFirst 与虚拟成员标记 ----------
   mem[FAMILY_KEY] = { familyId: 42, meId: 'u1', meName: '爸爸', familyName: '王小明的家', inviteCode: 'AB12CD34' };
   dbResults.family_members = function () { return { data: REAL_ROWS, error: null }; };
@@ -114,6 +123,14 @@ const REAL_ROWS = [
   ok('FP-15 family.wxml 含成员失败态与重试', fwxml.indexOf('membersError') !== -1 && fwxml.indexOf('retryMembers') !== -1);
   ok('FP-16 family.wxml 含未建家庭引导卡', fwxml.indexOf("pageState === 'noFamily'") !== -1 && fwxml.indexOf('goSetup') !== -1);
   ok('FP-17 family.js 含失败/引导处理逻辑', fjs.indexOf('listMembersDetail') !== -1 && fjs.indexOf('retryMembers') !== -1 && fjs.indexOf('goSetup') !== -1);
+
+  // ---------- 5. 邀请码安全加固静态约束 ----------
+  const swxml = fs.readFileSync(path.resolve(__dirname, 'pages/setup/setup.wxml'), 'utf8');
+  const sjs = fs.readFileSync(path.resolve(__dirname, 'pages/setup/setup.js'), 'utf8');
+  ok('FP-21 family 页含管理员专属重置入口', fwxml.indexOf('myRoleIsAdmin') !== -1 && fwxml.indexOf('resetInvite') !== -1);
+  ok('FP-22 family.js 含重置确认弹窗逻辑', fjs.indexOf('regenerateInviteCode') !== -1 && fjs.indexOf('旧邀请码会立即作废') !== -1);
+  ok('FP-23 setup 页不再提供自选邀请码输入', swxml.indexOf('onInviteCode') === -1 && swxml.indexOf('shuffleInvite') !== -1);
+  ok('FP-24 setup.js 自选输入处理器已移除', sjs.indexOf('onInviteCode') === -1 && sjs.indexOf('shuffleInvite') !== -1);
 
   console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');
   if (fail) process.exitCode = 1;
