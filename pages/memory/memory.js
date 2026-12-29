@@ -1,10 +1,16 @@
 const store = require('../../utils/store');
+const relationStore = require('../../utils/relation-store');
+const metrics = require('../../utils/memory-metrics');
 
-const KIND = {
-  person: { label: '人物', cls: 'tag-blue' },
-  place: { label: '地点', cls: 'tag-green' },
-  prefer: { label: '偏好', cls: 'tag-purple' },
+const TAG_CLASS = {
+  person: 'tag-blue',
+  place: 'tag-green',
+  prefer: 'tag-purple',
 };
+
+function safeMetrics(fn) {
+  try { fn(metrics); } catch (e) { /* 指标永不阻塞主流程 */ }
+}
 
 Page({
   data: {
@@ -15,42 +21,250 @@ Page({
       { key: 'prefer', label: '偏好' },
     ],
     activeFilter: 'all',
+    mainTab: 'mem',
     all: [],
     items: [],
+    memoryRows: [],
+    relRows: [],
+    weakRows: [],
+    weakExpanded: false,
+    relTotal: 0,
+    weakTotal: 0,
+    unlinked: [],
+    viewSheetOpen: false,
+    p1Unlocked: false,
+    p2Unlocked: false,
+    lockedTip: '',
+    drawer: null,
+    trail: [],
+    memEmpty: false,
   },
 
-  onLoad() { this.load(); },
-  onShow() { this.load(); },
+  _memAll: [],
+  _relAll: [],
+  _weakAll: [],
+  _unlinkedAll: [],
+  _graph: null,
+  _trailKeys: [],
+  _tabInited: false,
+
+  onLoad() {
+    this._skipNextShow = true;
+    this.load();
+  },
+  onShow() {
+    if (this._skipNextShow) { this._skipNextShow = false; return; }
+    this.load();
+  },
 
   load() {
     const self = this;
-    store.listMemory().then(function (rows) {
-      const all = (rows || []).map(function (m) {
-        const k = KIND[m.kind] || KIND.person;
-        return {
-          id: m.id, name: m.name, detail: m.detail, refs: m.refs || 0,
-          kindLabel: k.label, kindClass: k.cls, demo: !!m.demo,
-        };
+    const deps = {
+      store: store,
+      meId: '',
+      timeoutMs: 2500,
+    };
+    if (this._homeStoreOverride !== undefined) deps.homeStore = this._homeStoreOverride;
+    if (typeof store !== 'undefined' && store) {
+      try {
+        const ctx = typeof store.getFamilyContext === 'function' ? store.getFamilyContext() : null;
+        if (ctx && ctx.meId) deps.meId = String(ctx.meId);
+      } catch (e) { /* ignore */ }
+    }
+
+    return relationStore.loadSources(deps).then(function (sources) {
+      const graph = relationStore.computeGraph(sources, { meId: sources.meId });
+      self._graph = graph;
+
+      const memRows = graph.memoryRows.map(function (r) {
+        return Object.assign({}, r, {
+          tagClass: TAG_CLASS[r.kind] || 'tag-purple',
+          nameFirst: (r.name || '记').charAt(0),
+        });
       });
-      self.setData({ all: all }, function () { self.applyFilter(); });
+      self._memAll = memRows;
+      self._relAll = graph.relRows || [];
+      self._weakAll = graph.weakRows || [];
+      self._unlinkedAll = graph.unlinked || [];
+
+      const patch = {
+        relTotal: graph.relTotal || 0,
+        weakTotal: graph.weakRows ? graph.weakRows.length : 0,
+      };
+      if (!self._tabInited) {
+        patch.mainTab = graph.defaultTab;
+        self._tabInited = true;
+      } else {
+        patch.mainTab = self.data.mainTab;
+      }
+      self._applyFilterTo(patch);
+      safeMetrics(function (m) {
+        m.recordPageView();
+        m.recordTabView(patch.mainTab);
+      });
+      self.setData(patch);
+      return graph;
+    }).catch(function () {
+      // 极端兜底：保持空列表可用，不抛异常
+      self._graph = null;
+      self.setData({ all: [], items: [], memoryRows: [], relRows: [], weakRows: [], unlinked: [], relTotal: 0, memEmpty: true });
+      return null;
     });
   },
 
+  _applyFilterTo(base) {
+    const key = this.data.activeFilter;
+    const memFiltered = key === 'all'
+      ? this._memAll.slice()
+      : this._memAll.filter(function (m) { return m.kind === key; });
+    const relFiltered = key === 'all'
+      ? this._relAll.slice()
+      : this._relAll.filter(function (r) { return r.aKind === key || r.bKind === key; });
+    const weakFiltered = key === 'all'
+      ? this._weakAll.slice()
+      : this._weakAll.filter(function (r) { return r.aKind === key || r.bKind === key; });
+    const unlinkedFiltered = key === 'all'
+      ? this._unlinkedAll.slice()
+      : this._unlinkedAll.filter(function (u) { return u.kind === key; });
+
+    base.all = this._memAll;
+    base.memoryRows = memFiltered;
+    base.items = memFiltered;
+    base.relRows = relFiltered;
+    base.weakRows = weakFiltered;
+    base.unlinked = unlinkedFiltered;
+    base.memEmpty = this._memAll.length === 0;
+    return base;
+  },
+
+  switchMainTab(e) {
+    const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const tab = ds.tab || ds.key || 'mem';
+    if (tab !== 'mem' && tab !== 'rel') return;
+    if (tab === this.data.mainTab && !this.data.viewSheetOpen && !this.data.drawer) return;
+    this._tabInited = true;
+    const patch = this._applyFilterTo({
+      mainTab: tab,
+      viewSheetOpen: false,
+      drawer: null,
+      trail: [],
+      lockedTip: '',
+    });
+    this._trailKeys = [];
+    this.setData(patch);
+    safeMetrics(function (m) { m.recordTabView(tab); });
+  },
+
   switchFilter(e) {
-    this.setData({ activeFilter: e.currentTarget.dataset.key });
+    const key = e.currentTarget.dataset.key;
+    this.setData({ activeFilter: key });
     this.applyFilter();
   },
 
   applyFilter() {
-    const key = this.data.activeFilter;
-    const items = key === 'all'
-      ? this.data.all
-      : this.data.all.filter(function (m) {
-          const origin = m.kindClass;
-          return (key === 'person' && origin === 'tag-blue') ||
-                 (key === 'place' && origin === 'tag-green') ||
-                 (key === 'prefer' && origin === 'tag-purple');
-        });
-    this.setData({ items: items });
+    this.setData(this._applyFilterTo({}));
+  },
+
+  openViewSheet() {
+    this.setData({ viewSheetOpen: true, lockedTip: '' });
+  },
+
+  closeViewSheet() {
+    this.setData({ viewSheetOpen: false, lockedTip: '' });
+  },
+
+  selectSheetView(e) {
+    const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const view = ds.view || ds.key || '';
+    if (view === 'mem' || view === 'rel') {
+      this._tabInited = true;
+      const patch = this._applyFilterTo({
+        mainTab: view,
+        viewSheetOpen: false,
+        drawer: null,
+        trail: [],
+        lockedTip: '',
+      });
+      this._trailKeys = [];
+      this.setData(patch);
+      safeMetrics(function (m) { m.recordTabView(view); });
+      return;
+    }
+    if (view === 'cluster') {
+      if (this.data.p1Unlocked) {
+        this.setData({ viewSheetOpen: false, lockedTip: '' });
+        return;
+      }
+      this.setData({ lockedTip: '场景关系簇 P1 开放条件：关系 tab 占比 ≥25%、平均跳数 ≥1.8，且记忆 ≥15 条、关系边 ≥10 条。' });
+      return;
+    }
+    if (view === 'graph') {
+      if (this.data.p2Unlocked) {
+        this.setData({ viewSheetOpen: false, lockedTip: '' });
+        return;
+      }
+      this.setData({ lockedTip: '关系全景图谱 P2 开放条件：记忆满 30 条、关系边 ≥20 条，且关系簇使用率 ≥15%。' });
+    }
+  },
+
+  openNode(e) {
+    const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const key = ds.key || ds.aKey || '';
+    if (!key || !this._graph) return;
+    const cur = this._graph.nodes.get(key);
+    if (!cur) return;
+
+    const drawerData = relationStore.buildDrawer(this._graph, key);
+    const prev = this.data.drawer;
+    let trail = this.data.trail.slice();
+    let keys = this._trailKeys.slice();
+
+    if (prev && prev.key !== key) {
+      if (trail[trail.length - 1] !== prev.title) trail.push(prev.title);
+      keys.push(prev.key);
+      while (trail.length > 4) { trail.shift(); keys.shift(); }
+      safeMetrics((m) => m.recordJump(this.data.mainTab === 'rel'));
+    } else if (!prev || prev.key === key) {
+      if (!prev) safeMetrics((m) => m.recordDrawerOpen());
+    }
+    this._trailKeys = keys;
+    this.setData({ drawer: drawerData, trail: trail });
+  },
+
+  closeDrawer() {
+    this._trailKeys = [];
+    this.setData({ drawer: null, trail: [] });
+  },
+
+  backToTrail(e) {
+    const idx = Number(e.currentTarget.dataset.index);
+    if (isNaN(idx) || idx < 0 || idx >= this.data.trail.length) return;
+    const targetKey = this._trailKeys[idx];
+    if (!targetKey || !this._graph) return;
+    const nextTrail = this.data.trail.slice(0, idx);
+    this._trailKeys = this._trailKeys.slice(0, idx);
+    this.setData({
+      drawer: relationStore.buildDrawer(this._graph, targetKey),
+      trail: nextTrail,
+    });
+  },
+
+  toggleWeak() {
+    this.setData({ weakExpanded: !this.data.weakExpanded });
+  },
+
+  toggleDrawerItem(e) {
+    if (!this.data.drawer) return;
+    const key = e.currentTarget.dataset.key;
+    const items = this.data.drawer.items.map(function (it) {
+      return it.key === key ? Object.assign({}, it, { expanded: !it.expanded }) : it;
+    });
+    this.setData({ 'drawer.items': items });
+  },
+
+  openTask(e) {
+    const id = e.currentTarget.dataset.id;
+    if (!id || typeof wx === 'undefined' || typeof wx.navigateTo !== 'function') return;
+    wx.navigateTo({ url: '/pages/detail/detail?id=' + encodeURIComponent(String(id)) });
   },
 });

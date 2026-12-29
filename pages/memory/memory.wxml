@@ -5,29 +5,222 @@
     <text class="hero-sub">家事回声记住人物、地点与偏好，下次安排时自动引用。每条都可查看、修改、删除。</text>
   </view>
 
+  <view class="view-bar">
+    <view class="main-tabs">
+      <view class="main-tab {{mainTab === 'mem' ? 'active' : ''}}" bindtap="switchMainTab" data-tab="mem">记忆列表</view>
+      <view class="main-tab {{mainTab === 'rel' ? 'active' : ''}}" bindtap="switchMainTab" data-tab="rel">关系列表<text wx:if="{{relTotal}}" class="tab-cnt">{{relTotal}}</text></view>
+    </view>
+    <view class="view-entry" bindtap="openViewSheet">视图 ⌄</view>
+  </view>
+
   <view class="tabs">
     <text wx:for="{{filters}}" wx:key="key" class="tab {{item.key === activeFilter ? 'active' : ''}}" bindtap="switchFilter" data-key="{{item.key}}">{{item.label}}</text>
   </view>
 
-  <view wx:if="{{items.length === 0}}" class="state-card">
-    <text class="state-icon">○</text>
-    <text class="state-title">这里会沉淀你说过的人、地点与偏好</text>
-    <text class="state-desc">随着事务积累，反复出现的人物、地点和习惯会自动记在这里。现在是空的，很正常。</text>
-  </view>
-  <view wx:else>
-    <view wx:for="{{items}}" wx:key="id" class="mem-card">
-      <view class="mem-head">
-        <text class="tag {{item.kindClass}}">{{item.kindLabel}}</text>
-        <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
-        <text class="mem-refs">被引用 {{item.refs}} 次</text>
-      </view>
-      <text class="mem-name">{{item.name}}</text>
-      <text class="mem-detail">{{item.detail}}</text>
+  <!-- 记忆列表：紧凑行 -->
+  <block wx:if="{{mainTab === 'mem'}}">
+    <view wx:if="{{items.length === 0}}" class="state-card">
+      <text class="state-icon">○</text>
+      <text class="state-title">这里会沉淀你说过的人、地点与偏好</text>
+      <text class="state-desc">随着事务积累，反复出现的人物、地点和习惯会自动记在这里。现在是空的，很正常。</text>
     </view>
-  </view>
+    <view wx:else>
+      <view wx:for="{{items}}" wx:key="id" class="mem-row" bindtap="openNode" data-key="{{item.key}}">
+        <view class="mem-avatar {{item.kindClass}}">{{item.nameFirst}}</view>
+        <view class="mem-body">
+          <view class="mem-line">
+            <text class="mem-title">{{item.name}}</text>
+            <text class="tag {{item.tagClass}}">{{item.kindLabel}}</text>
+            <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
+          </view>
+          <text class="mem-sub">{{item.detail || item.kindLabel}}</text>
+        </view>
+        <text class="mem-link-count">关联 {{item.linkCount}} 条 ›</text>
+      </view>
+    </view>
+  </block>
+
+  <!-- 关系列表：按边平铺 + 可能相关折叠 + 未关联区 -->
+  <block wx:elif="{{mainTab === 'rel'}}">
+    <view class="rel-summary">强关联 {{relRows.length}} · 可能相关 {{weakRows.length}}</view>
+
+    <view wx:for="{{relRows}}" wx:key="id" class="rel-row" bindtap="openNode" data-key="{{item.aKey}}">
+      <view class="rel-endpoints">
+        <view class="rel-end">
+          <text class="tag tag-gray">{{item.aKindLabel}}</text>
+          <text class="rel-name">{{item.aLabel}}</text>
+        </view>
+        <text class="rel-sep">—</text>
+        <view class="rel-end">
+          <text class="tag tag-gray">{{item.bKindLabel}}</text>
+          <text class="rel-name">{{item.bLabel}}</text>
+        </view>
+      </view>
+      <view class="rel-mid">
+        <view class="rel-line"></view>
+        <text class="rel-weight">{{item.weightText}} · {{item.kindEdgeLabel}}</text>
+      </view>
+      <text class="rel-src">{{item.srcText}}</text>
+    </view>
+
+    <block wx:if="{{weakRows.length}}">
+      <view class="weak-toggle" bindtap="toggleWeak">
+        <text>可能相关（{{weakRows.length}}）</text>
+        <text>{{weakExpanded ? '收起 ∧' : '展开 ∨'}}</text>
+      </view>
+      <block wx:if="{{weakExpanded}}">
+        <view wx:for="{{weakRows}}" wx:key="id" class="rel-row weak" bindtap="openNode" data-key="{{item.aKey}}">
+          <view class="rel-endpoints">
+            <view class="rel-end">
+              <text class="tag tag-gray">{{item.aKindLabel}}</text>
+              <text class="rel-name">{{item.aLabel}}</text>
+            </view>
+            <text class="rel-sep">- -</text>
+            <view class="rel-end">
+              <text class="tag tag-gray">{{item.bKindLabel}}</text>
+              <text class="rel-name">{{item.bLabel}}</text>
+            </view>
+          </view>
+          <view class="rel-mid">
+            <view class="rel-line weak-line"></view>
+            <text class="rel-weight">{{item.weightText}} · {{item.kindEdgeLabel}}</text>
+          </view>
+          <text class="rel-src">{{item.srcText}}</text>
+        </view>
+      </block>
+    </block>
+
+    <view wx:if="{{relRows.length === 0 && weakRows.length === 0}}" class="state-card">
+      <text class="state-icon">○</text>
+      <text class="state-title">还没有可展示的关系</text>
+      <text class="state-desc">记录几件事务或家记后，人物、地点与物品的联系会出现在这里。</text>
+      <view class="empty-switch" bindtap="switchMainTab" data-tab="mem">去记忆列表</view>
+    </view>
+
+    <view wx:if="{{unlinked.length}}" class="unlinked-box">
+      <text class="unlinked-title">未关联记忆（{{unlinked.length}}）</text>
+      <view class="unlinked-wrap">
+        <text wx:for="{{unlinked}}" wx:key="key" class="unlinked-chip" bindtap="openNode" data-key="{{item.key}}">{{item.name}}</text>
+      </view>
+    </view>
+  </block>
 
   <view class="note-card">
     <text class="note-title">关于记忆</text>
     <text class="note-text">记忆只服务于你的家庭事务，默认私密、可导出、可删除。删除前会提示影响范围。</text>
   </view>
+
+  <!-- 右上角「视图」底部面板 -->
+  <block wx:if="{{viewSheetOpen}}">
+    <view class="sheet-mask" bindtap="closeViewSheet"></view>
+    <view class="sheet-panel">
+      <view class="sheet-head">
+        <text class="sheet-title">选择视图</text>
+        <text class="sheet-close" bindtap="closeViewSheet">收起 ✕</text>
+      </view>
+      <view class="sheet-item" bindtap="selectSheetView" data-view="mem">
+        <view class="sheet-item-main">
+          <text class="sheet-item-title">记忆列表</text>
+          <text class="sheet-item-sub">按节点浏览 · 单屏 8–10 条</text>
+        </view>
+        <text class="sheet-status {{mainTab === 'mem' ? 'on' : ''}}">{{mainTab === 'mem' ? '当前' : '切换'}}</text>
+      </view>
+      <view class="sheet-item" bindtap="selectSheetView" data-view="rel">
+        <view class="sheet-item-main">
+          <text class="sheet-item-title">关系列表</text>
+          <text class="sheet-item-sub">按关系浏览 · 顺藤摸瓜</text>
+        </view>
+        <text class="sheet-status {{mainTab === 'rel' ? 'on' : ''}}">{{mainTab === 'rel' ? '当前' : '切换'}}</text>
+      </view>
+      <view class="sheet-item {{p1Unlocked ? '' : 'locked'}}" bindtap="selectSheetView" data-view="cluster">
+        <view class="sheet-item-main">
+          <text class="sheet-item-title">场景关系簇</text>
+          <text class="sheet-item-sub">按事务场景分组 · 跨簇枢纽标记</text>
+        </view>
+        <text class="sheet-status {{p1Unlocked ? 'on' : ''}}">{{p1Unlocked ? '可用' : 'P1 解锁'}}</text>
+      </view>
+      <view class="sheet-item {{p2Unlocked ? '' : 'locked'}}" bindtap="selectSheetView" data-view="graph">
+        <view class="sheet-item-main">
+          <text class="sheet-item-title">关系全景图谱</text>
+          <text class="sheet-item-sub">记忆满 30 条 · 边 ≥20 条开放</text>
+        </view>
+        <text class="sheet-status {{p2Unlocked ? 'on' : ''}}">{{p2Unlocked ? '可用' : 'P2 解锁'}}</text>
+      </view>
+      <view wx:if="{{lockedTip}}" class="sheet-tip">{{lockedTip}}</view>
+    </view>
+  </block>
+
+  <!-- 一跳抽屉：连续跳 + 面包屑回退 + 家记白名单 -->
+  <block wx:if="{{drawer}}">
+    <view class="drawer-mask" bindtap="closeDrawer"></view>
+    <view class="drawer-panel">
+      <view class="drawer-head">
+        <view class="drawer-head-main">
+          <text class="tag tag-blue">{{drawer.typeLabel}}</text>
+          <text class="drawer-title">{{drawer.title}}</text>
+        </view>
+        <text class="drawer-close" bindtap="closeDrawer">✕</text>
+      </view>
+
+      <view wx:if="{{trail.length}}" class="crumbs">
+        <text wx:for="{{trail}}" wx:key="index" class="crumb" bindtap="backToTrail" data-index="{{index}}">{{item}} › </text>
+        <text class="crumb-cur">{{drawer.title}}</text>
+      </view>
+
+      <scroll-view scroll-y class="drawer-scroll">
+        <view wx:if="{{drawer.sub && !drawer.selfItem}}" class="drawer-subline">{{drawer.sub}}</view>
+
+        <!-- 家记自身白名单信息 -->
+        <view wx:if="{{drawer.selfItem}}" class="d-card">
+          <text class="d-title">{{drawer.selfItem.title}}</text>
+          <text wx:if="{{drawer.selfItem.category}}" class="d-line">分类：{{drawer.selfItem.category}}</text>
+          <text wx:if="{{drawer.selfItem.space}}" class="d-line">空间：{{drawer.selfItem.space}}</text>
+          <text wx:if="{{drawer.selfItem.location}}" class="d-line">位置：{{drawer.selfItem.location}}</text>
+        </view>
+
+        <!-- 中心为事务时可跳详情 -->
+        <view wx:if="{{drawer.canOpenTask}}" class="d-task-self" bindtap="openTask" data-id="{{drawer.selfTaskId}}">
+          <text>查看这条事务详情 ›</text>
+        </view>
+
+        <!-- 关联记忆（继续跳） -->
+        <view wx:if="{{drawer.rels.length}}" class="d-group">
+          <text class="d-group-title">关联记忆（{{drawer.rels.length}}）</text>
+          <view wx:for="{{drawer.rels}}" wx:key="key" class="d-rel-row" bindtap="openNode" data-key="{{item.key}}">
+            <view class="d-row-main">
+              <text class="d-name">{{item.title}}</text>
+              <text class="tag tag-gray">{{item.kindLabel}}</text>
+            </view>
+            <text class="d-meta">{{item.weightText}} ›</text>
+          </view>
+        </view>
+
+        <!-- 关联事务（跳详情页） -->
+        <view wx:if="{{drawer.tasks.length}}" class="d-group">
+          <text class="d-group-title">关联事务（{{drawer.tasks.length}}）</text>
+          <view wx:for="{{drawer.tasks}}" wx:key="key" class="d-task-row" bindtap="openTask" data-id="{{item.id}}">
+            <text class="d-name">{{item.title}}</text>
+            <text class="d-meta">查看 ›</text>
+          </view>
+        </view>
+
+        <!-- 家记（就地白名单展示，不跳转详情） -->
+        <view wx:if="{{drawer.items.length}}" class="d-group">
+          <text class="d-group-title">相关家记（{{drawer.items.length}}）</text>
+          <view wx:for="{{drawer.items}}" wx:key="key" class="d-card" bindtap="toggleDrawerItem" data-key="{{item.key}}">
+            <text class="d-title">{{item.title}}</text>
+            <text wx:if="{{item.category}}" class="d-line">分类：{{item.category}}</text>
+            <text wx:if="{{item.space}}" class="d-line">空间：{{item.space}}</text>
+            <text wx:if="{{item.location}}" class="d-line">位置：{{item.location}}</text>
+            <text wx:if="{{item.expanded}}" class="d-line d-accent">关联：{{item.weightText}}</text>
+          </view>
+        </view>
+
+        <view wx:if="{{!drawer.rels.length && !drawer.tasks.length && !drawer.items.length}}" class="d-empty">
+          暂时没有一度关联，记录相关事务后会自动连上。
+        </view>
+        <view wx:elif="{{drawer.totalLinks > 6}}" class="d-more">共 {{drawer.totalLinks}} 条一度关联，以上展示权重最高的 6 条</view>
+      </scroll-view>
+    </view>
+  </block>
 </view>
