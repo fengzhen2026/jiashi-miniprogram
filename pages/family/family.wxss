@@ -60,3 +60,45 @@
 .guest-avatar { opacity: 0.82; filter: saturate(0.35); }
 .invite-share-btn { width: 100%; margin: var(--sp-1) 0 var(--sp-3); background: var(--brand-subtle); color: var(--brand); border-radius: var(--r-block); font-weight: var(--fw-bold); }
 .invite-share-btn::after { border: none; }
+
+/* ===== 批次一改版新增：摘要卡 / 成员横排 / 邀请两态 / 半屏邀请层 ===== */
+
+/* 本周家事摘要卡 */
+.digest-card { cursor: pointer; }
+.digest-more { font-size: var(--fs-caption); color: var(--brand); }
+.digest-stats { display: flex; text-align: center; }
+.digest-stat { flex: 1; display: flex; flex-direction: column; }
+.digest-stat + .digest-stat { border-left: 1rpx solid var(--separator); }
+.digest-num { font-size: 44rpx; font-weight: var(--fw-bold); color: var(--brand); }
+.digest-label { font-size: var(--fs-caption); color: var(--label-3); margin-top: 4rpx; }
+
+/* 成员横排小卡（scroll-x，超 5 人横向滚动，高度恒定） */
+.members-h { white-space: nowrap; padding: var(--sp-3) 0 var(--sp-2); }
+.mcard { display: inline-flex; flex-direction: column; align-items: center; width: 112rpx; margin-right: 30rpx; vertical-align: top; }
+.mcard:last-child { margin-right: 0; }
+.h-avatar { width: 84rpx; height: 84rpx; border-radius: 50%; color: #fff; font-size: 30rpx; display: flex; align-items: center; justify-content: center; position: relative; overflow: visible; }
+.h-avatar-guest { opacity: 0.82; filter: saturate(0.35); }
+.h-avatar-char { line-height: 84rpx; }
+.avatar-img { width: 84rpx; height: 84rpx; border-radius: 50%; display: block; }
+.me-badge { position: absolute; right: -8rpx; bottom: -4rpx; background: var(--brand); color: #fff; font-size: 18rpx; border-radius: 99rpx; padding: 2rpx 10rpx; font-weight: var(--fw-bold); }
+.h-name { display: block; max-width: 112rpx; font-size: var(--fs-caption); font-weight: var(--fw-bold); margin-top: 8rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-role { display: block; font-size: 20rpx; color: var(--label-3); margin-top: 2rpx; } /* 角色小字：非正文字号，FS_EXEMPT */
+.h-role-admin { color: var(--brand); }
+.dup-hint { display: block; font-size: var(--fs-caption); color: var(--label-3); margin-top: var(--sp-2); line-height: 1.6; }
+
+/* ＋邀请入口（收纳态，成员卡标题右侧） */
+.add-invite { font-size: var(--fs-caption); color: var(--brand); font-weight: var(--fw-bold); }
+
+/* 邀请码点码复制（展开态与弹层共用） */
+.code-box { background: var(--fill-1, #f7f8fb); border: 1rpx dashed #c7d2ee; border-radius: 16rpx; text-align: center; padding: 24rpx 16rpx; margin: var(--sp-3) 0; }
+.code-hint { display: block; font-size: var(--fs-caption); color: var(--label-3); margin-top: 8rpx; }
+
+/* 重置邀请码：降级为小字链接（仅管理员可见） */
+.reset-link { display: block; text-align: right; font-size: var(--fs-caption); color: var(--label-3); margin-top: var(--sp-3); text-decoration: underline; }
+
+/* 半屏邀请层 */
+.sheet-mask { position: fixed; inset: 0; background: rgba(16, 24, 40, 0.35); z-index: 60; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg-card, #fff); border-radius: 28rpx 28rpx 0 0; padding: var(--sp-5) var(--sp-5) calc(var(--sp-5) + env(safe-area-inset-bottom)); z-index: 61; box-shadow: 0 -8rpx 32rpx rgba(16, 24, 40, 0.18); }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; }
+.sheet-title { font-size: var(--fs-h2); font-weight: var(--fw-bold); }
+.sheet-close { font-size: 32rpx; color: var(--label-4); padding: 8rpx; } /* 关闭符号：非正文字号，FS_EXEMPT */

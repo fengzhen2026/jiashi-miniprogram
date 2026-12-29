@@ -24,6 +24,7 @@
 
     <view class="join-field-label">家人怎么称呼你</view>
     <input class="join-input" value="{{displayName}}" bindinput="onDisplayName" maxlength="12" placeholder="如：妈妈 / 老婆" placeholder-class="join-ph" />
+    <view class="join-hint">一人多号请用可区分的称呼（如「爸爸-工作号」）；换手机号在微信里换绑即可，数据跟账号走。</view>
 
     <view wx:if="{{errorMsg}}" class="join-error">{{errorMsg}}</view>
     <button class="primary-button join-btn" loading="{{busy}}" disabled="{{busy}}" bindtap="submitJoin">{{busy ? '正在加入…' : '加入家庭'}}</button>

@@ -16,3 +16,6 @@
 .join-btn { width: 100%; margin-top: 8rpx; }
 .join-error { font-size: var(--fs-caption); color: #b42318; line-height: 1.5; margin-bottom: 16rpx; }
 .join-note { font-size: var(--fs-caption); color: var(--label-3); line-height: 1.6; margin-top: 20rpx; text-align: center; }
+
+/* 一人多号口径引导 */
+.join-hint { font-size: 22rpx; color: var(--label-3); line-height: 1.6; margin-top: 12rpx; } /* 口径提示：非正文字号，FS_EXEMPT */

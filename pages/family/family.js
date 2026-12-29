@@ -15,6 +15,14 @@ Page({
     membersError: '',
     // 仅创建者（管理员）可重置邀请码
     myRoleIsAdmin: false,
+    // 邀请卡收纳：≥2 真实成员（虚拟占位不计）后卡片隐藏，入口移到成员卡「＋邀请」
+    inviteFolded: false,
+    membersLoaded: false,
+    inviteSheetOpen: false,
+    // 本周家事摘要（任务拉取失败时保持 null → 卡片整体隐藏，避免「完成 0 件」误导）
+    digest: null,
+    // 一人多号：检测到重复称呼时提示区分
+    dupHint: false,
   },
 
   // 只保留 onShow：首次进入时 onLoad 与 onShow 必然连续触发，双入口会让成员查询重复发两次。
@@ -38,24 +46,32 @@ Page({
       demoMode: demo,
       membersError: '',
       pageState: 'ready',
+      membersLoaded: false,
+      inviteSheetOpen: false,
     });
     store.listMembersDetail().then(function (r) {
       const list = (r && Array.isArray(r.data)) ? r.data : [];
       if (r && r.error) {
         // 失败态与空态分开：弱网/会话失效时不再伪装成「还没有家庭成员」。
-        self.setData({ members: [], realCount: 0, virtualCount: 0, membersError: (r.error && r.error.message) || '成员加载失败' });
+        self.setData({ members: [], realCount: 0, virtualCount: 0, membersError: (r.error && r.error.message) || '成员加载失败', membersLoaded: true, inviteFolded: false });
         return;
       }
       const me = list.filter(function (m) { return m.isMe; })[0];
+      const realNames = list.filter(function (m) { return !m.isVirtual; }).map(function (m) { return m.name; });
+      const realCount = list.filter(function (m) { return !m.isVirtual; }).length;
       self.setData({
         members: list,
-        realCount: list.filter(function (m) { return !m.isVirtual; }).length,
+        realCount: realCount,
         virtualCount: list.filter(function (m) { return m.isVirtual; }).length,
         membersError: '',
         activeName: me ? me.name : (list[0] ? list[0].name : '我'),
         // 正式模式操作者恒为登录用户，不提供视角切换。
         canSwitch: demo,
         myRoleIsAdmin: !demo && !!me && me.role === '管理员',
+        // 待认领虚拟成员不算「有成员」：还没真正进来，邀请仍是高频动作。
+        inviteFolded: realCount >= 2,
+        membersLoaded: true,
+        dupHint: new Set(realNames).size !== realNames.length,
       });
     });
     if (!demo && typeof store.getInviteCode === 'function') {
@@ -63,7 +79,48 @@ Page({
         if (code) self.setData({ inviteCode: code });
       }).catch(function () {});
     }
+    this.loadDigest();
   },
+
+  // 本周家事摘要：纯前端聚合（周一为周起点）。任务失败→摘要卡隐藏；家藏失败→该项计 0。
+  loadDigest() {
+    const self = this;
+    // 摘要是增强能力：环境缺 API（如旧测试桩）时静默跳过，绝不影响页面主功能。
+    if (typeof store.createTaskStore !== 'function') return;
+    const now = new Date();
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)).getTime();
+    const tasksP = store.createTaskStore().list().then(function (r) {
+      if (r && r.error) return { error: r.error };
+      const ts = (r && r.data) || [];
+      return {
+        // done_at 列尚未上线（批次二），完成时间以 updated_at 近似；口径偏差已知可接受。
+        done: ts.filter(function (t) { return t.viewType === 'done' && (t.updatedAt || t.dueAt || 0) >= monday; }).length,
+        pending: ts.filter(function (t) { return t.state !== 'done'; }).length,
+      };
+    });
+    let homeP;
+    try {
+      const hs = require('../../utils/home-store').createStore();
+      homeP = (hs && typeof hs.list === 'function')
+        ? hs.list().then(function (r) {
+            const items = (r && !r.error && Array.isArray(r.data)) ? r.data : [];
+            return items.filter(function (it) {
+              const c = it && it.createdAt ? Date.parse(it.createdAt) : 0;
+              return c >= monday;
+            }).length;
+          })
+        : Promise.resolve(0);
+    } catch (e) { homeP = Promise.resolve(0); }
+    Promise.all([tasksP, homeP]).then(function (pair) {
+      if (!pair[0] || pair[0].error) return;
+      self.setData({ digest: { done: pair[0].done, homeNew: Math.max(pair[1] || 0, 0), pending: pair[0].pending } });
+    }).catch(function () {});
+  },
+
+  goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
+  openInviteSheet() { this.setData({ inviteSheetOpen: true }); },
+  closeInviteSheet() { this.setData({ inviteSheetOpen: false }); },
+  noop() {},
 
   retryMembers() { this.load(); },
   goSetup() { wx.navigateTo({ url: '/pages/setup/setup' }); },

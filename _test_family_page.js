@@ -132,6 +132,19 @@ const REAL_ROWS = [
   ok('FP-23 setup 页不再提供自选邀请码输入', swxml.indexOf('onInviteCode') === -1 && swxml.indexOf('shuffleInvite') !== -1);
   ok('FP-24 setup.js 自选输入处理器已移除', sjs.indexOf('onInviteCode') === -1 && sjs.indexOf('shuffleInvite') !== -1);
 
+  // ---------- 6. 批次一改版：摘要卡 / 成员横排 / 邀请两态 / 半屏邀请层 ----------
+  const jwxml = fs.readFileSync(path.resolve(__dirname, 'pages/join/join.wxml'), 'utf8');
+  ok('FP-25 hero 文案一行内且不含收口禁词', fwxml.indexOf('内容默认仅自己可见，标记后家人可见。') !== -1 && fwxml.indexOf('全家可见') === -1);
+  ok('FP-26 摘要卡与周报跳转', fwxml.indexOf('digest-card') !== -1 && fwxml.indexOf('goReport') !== -1 && fjs.indexOf("'/pages/report/report'") !== -1);
+  ok('FP-27 摘要卡失败降级（任务失败不显示 0）', fjs.indexOf('pair[0].error') !== -1 && fjs.indexOf('digest: null') !== -1);
+  ok('FP-28 邀请折叠判据：真实成员数≥2，虚拟不计', fjs.indexOf('inviteFolded: realCount >= 2') !== -1 && fjs.indexOf('realCount >= 2') !== -1);
+  ok('FP-29 收纳态入口在成员卡右上（＋邀请）', fwxml.indexOf('add-invite') !== -1 && fwxml.indexOf('openInviteSheet') !== -1);
+  ok('FP-30 半屏邀请层含滚动穿透防护', fwxml.indexOf('inviteSheetOpen') !== -1 && fwxml.indexOf('catchtouchmove="noop"') !== -1 && fjs.indexOf('noop()') !== -1);
+  ok('FP-31 弹层内重置入口按管理员裁剪', (fwxml.match(/wx:if="\{\{myRoleIsAdmin\}\}" class="reset-link"/g) || []).length === 2);
+  ok('FP-32 「复制邀请码」按钮已移除（点码即复制）', fwxml.indexOf('>复制邀请码<') === -1 && fwxml.indexOf('bindtap="copyInvite"') !== -1);
+  ok('FP-33 成员横排：scroll-x + 头像我角标', fwxml.indexOf('scroll-x class="members-h"') !== -1 && fwxml.indexOf('me-badge') !== -1);
+  ok('FP-34 一人多号：重复称呼检测与口径提示', fjs.indexOf('dupHint') !== -1 && fwxml.indexOf('dup-hint') !== -1 && jwxml.indexOf('一人多号') !== -1);
+
   console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');
   if (fail) process.exitCode = 1;
 })().catch(function (e) {
