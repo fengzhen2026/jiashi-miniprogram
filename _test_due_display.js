@@ -21,7 +21,8 @@ const now = at(2026, 12, 12, 17, 30);
 
 console.log('[1] 周几衰减窗口边界（week 字段）');
 eq(due.toDueDisplay(at(2026, 12, 4, 9, 0), now, 'todo').week, '', '过去第 8 天（-8）不显示周几');
-eq(due.toDueDisplay(at(2026, 12, 5, 9, 0), now, 'todo').week, '周六', '过去第 7 天（-7）显示周几');
+eq(due.toDueDisplay(at(2026, 12, 5, 9, 0), now, 'todo').week, '上周六', '过去第 7 天（-7）跨周用上周X消歧');
+eq(due.toDueDisplay(at(2026, 12, 11, 9, 0), now, 'todo').week, '周五', '过去同周逾期保持裸周几不加限定');
 eq(due.toDueDisplay(at(2026, 12, 26, 9, 0), now, 'todo').week, '下下周六', '未来第 14 天（+14，rel空）显示跨周限定「下下周六」');
 eq(due.toDueDisplay(at(2026, 12, 27, 9, 0), now, 'todo').week, '', '未来第 15 天（+15）不显示周几');
 

@@ -39,21 +39,22 @@ eq(due.toRelativeDay(at(2026, 12, 8, 9, 0), now, 'done', true), '今天', '已�
 eq(due.toRelativeDay(at(2026, 12, 8, 9, 0), now, 'todo', false), '今天', '不含具体时刻的事项不算超时（09:00 是占位值）');
 eq(due.toRelativeDay(at(2026, 12, 8, 9, 0), now, 'todo'), '今天', '缺省 hasClock 视为不含时刻');
 
-console.log('[2b] 跨天未满 24 小时：仍按滚动时长');
-eq(due.toRelativeDay(at(2026, 12, 7, 20, 0), now, 'todo', true), '超时21小时', '昨天 20:00 = 21.5 小时');
-eq(due.toRelativeDay(at(2026, 12, 7, 18, 0), now, 'todo', true), '超时23小时', '昨天 18:00 = 23.5 小时，边界前');
-eq(due.toRelativeDay(at(2026, 12, 7, 17, 35), now, 'todo', true), '超时23小时', '跨零点仅 25 分钟不再跳「逾期1天」');
-eq(due.toRelativeDay(at(2026, 12, 7, 23, 50), at(2026, 12, 8, 0, 20), 'todo', true), '超时30分钟', '昨夜 23:50 到现在 00:20 = 30 分钟');
-eq(due.toRelativeDay(at(2026, 12, 7, 17, 30), now, 'todo', true), '逾期1天', '满 24 小时转「逾期1天」');
-eq(due.toRelativeDay(at(2026, 12, 7, 17, 0), now, 'todo', true), '逾期1天', '24.5 小时 = 逾期1天');
-eq(due.toRelativeDay(at(2026, 12, 7, 20, 0), now, 'todo', false), '逾期1天', '未写时刻按自然日直接逾期');
+console.log('[2b] 跨天一律「昨天」（含未满 24 小时，超时仅保留当天过点）');
+eq(due.toRelativeDay(at(2026, 12, 7, 20, 0), now, 'todo', true), '昨天', '昨天 20:00（21.5h）也直接说昨天');
+eq(due.toRelativeDay(at(2026, 12, 7, 18, 0), now, 'todo', true), '昨天', '昨天 18:00（23.5h）直接说昨天');
+eq(due.toRelativeDay(at(2026, 12, 7, 17, 35), now, 'todo', true), '昨天', '昨天 17:35 跨天说昨天');
+eq(due.toRelativeDay(at(2026, 12, 7, 23, 50), at(2026, 12, 8, 0, 20), 'todo', true), '昨天', '昨夜 23:50 到今 00:20 说昨天，不说超时30分钟');
+eq(due.toRelativeDay(at(2026, 12, 7, 17, 30), now, 'todo', true), '昨天', '满 24h 昨天也说昨天');
+eq(due.toRelativeDay(at(2026, 12, 7, 17, 0), now, 'todo', true), '昨天', '24.5h 昨天说昨天');
+eq(due.toRelativeDay(at(2026, 12, 7, 20, 0), now, 'todo', false), '昨天', '未写时刻昨天直接说昨天');
 
-console.log('[3] 过去：逾期项说「逾期N天」');
-eq(due.toRelativeDay(at(2026, 12, 7, 10, 0), now, 'todo'), '逾期1天', '昨天 → 逾期1天');
+console.log('[3] 过去：昨天说「昨天」，更早说「逾期N天」');
+eq(due.toRelativeDay(at(2026, 12, 7, 10, 0), now, 'todo'), '昨天', '昨天 → 昨天');
+eq(due.toRelativeDay(at(2026, 12, 6, 9, 0), now, 'todo'), '逾期2天', '12-06 → 逾期2天');
 eq(due.toRelativeDay(at(2026, 12, 5, 9, 0), now, 'wait_other'), '逾期3天', '12-05 → 逾期3天');
 eq(due.toRelativeDay(at(2026, 11, 8, 9, 0), now, 'follow_up'), '逾期30天', '第 30 天仍给前缀');
 eq(due.toRelativeDay(at(2026, 11, 7, 9, 0), now, 'todo'), '长期未处理', '第 31 天改说长期未处理');
-eq(due.toRelativeDay(at(2026, 12, 7, 10, 0), now), '逾期1天', '缺省 state 视为未完成');
+eq(due.toRelativeDay(at(2026, 12, 7, 10, 0), now), '昨天', '缺省 state 视为未完成');
 eq(due.toRelativeDay(at(2026, 12, 7, 10, 0), now, 'done'), '昨天', '已完成的昨天不说「逾期」');
 
 console.log('[4] 过去：已完成项说「昨天/前天/N天前」');
@@ -76,7 +77,7 @@ eq(due.toRelativeDay(at(2027, 1, 1, 9, 0), at(2026, 12, 31, 20, 0)), '明天', '
 eq(due.toRelativeDay(at(2027, 1, 2, 0, 10), at(2026, 12, 31, 23, 50)), '后天', '跨年零点和时刻差无关');
 eq(due.toRelativeDay(at(2026, 3, 1, 9, 0), at(2026, 2, 28, 22, 0)), '明天', '平年 2-28 → 3-01 = 明天');
 eq(due.toRelativeDay(at(2028, 2, 29, 9, 0), at(2028, 2, 28, 22, 0)), '明天', '闰年 2-28 → 2-29 = 明天');
-eq(due.toRelativeDay(at(2025, 12, 31, 9, 0), at(2026, 1, 1, 8, 0), 'todo'), '逾期1天', '跨年逾期也按自然日算');
+eq(due.toRelativeDay(at(2025, 12, 31, 9, 0), at(2026, 1, 1, 8, 0), 'todo'), '昨天', '跨年昨天也按自然日说昨天');
 
 console.log('[7] 与绝对日期同时可用');
 const t = at(2026, 12, 10, 9, 0);

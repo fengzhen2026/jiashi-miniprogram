@@ -1,22 +1,154 @@
-.tabs {
-  display: flex;
-  background: var(--bg-elevated);
-  border: 1rpx solid var(--hairline);
-  border-radius: var(--r-control);
-  padding: var(--sp-2);
-  margin-bottom: var(--sp-6);
-}
-.tab {
-  flex: 1;
-  text-align: center;
-  font-size: var(--fs-footnote);
-  color: var(--label-2);
-  padding: var(--sp-4) var(--sp-1);
-  border-radius: var(--r-block);
-}
-.tab.active { background: var(--brand-subtle); color: var(--brand); font-weight: var(--fw-bold); }
+/* 跟进页专属样式：全部使用 fu- 前缀独立类，不改 app.wxss 共用 .task-card */
 
-/* 事务卡与分组样式已统一至 app.wxss（首页 / 跟进 / 清单共用） */
+.fu-page { padding-top: 12rpx; }
+
+/* 汇总三格 */
+.fu-sum {
+  background: var(--bg-elevated);
+  border-radius: 28rpx;
+  box-shadow: 0 4rpx 20rpx rgba(23, 32, 51, 0.04);
+  display: flex;
+  padding: 22rpx 0;
+  margin-bottom: 20rpx;
+}
+.fu-sum-cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-right: 1rpx solid var(--hairline);
+}
+.fu-sum-cell:last-child { border-right: none; }
+.fu-sum-v { font-size: 40rpx; font-weight: 700; line-height: 1.2; color: var(--label-1); }
+.fu-sum-k { font-size: 22rpx; color: var(--label-2); margin-top: 6rpx; }
+.fu-sum-od .fu-sum-v, .fu-sum-od .fu-sum-k { color: var(--danger); }
+.fu-cell-hover { opacity: 0.65; }
+
+/* 方案 A 筛选白卡：无框轻胶囊 */
+.fu-filter {
+  background: var(--bg-elevated);
+  border-radius: 28rpx;
+  box-shadow: 0 4rpx 20rpx rgba(23, 32, 51, 0.04);
+  padding: 20rpx;
+  margin-bottom: 16rpx;
+}
+.fu-frow { display: flex; align-items: center; margin-bottom: 16rpx; }
+.fu-frow-last { margin-bottom: 0; }
+.fu-fic { width: 30rpx; height: 30rpx; flex: none; margin-right: 12rpx; }
+.fu-caps { flex: 1; width: 100%; white-space: nowrap; }
+.fu-caps-in { display: inline-flex; align-items: center; }
+.fu-cap {
+  flex: none;
+  padding: 10rpx 20rpx;
+  margin-right: 10rpx;
+  border-radius: 999rpx;
+  font-size: 23rpx;
+  line-height: 1.25;
+  background: #f2f4f8;
+  color: #475467;
+  white-space: nowrap;
+}
+.fu-cap.on { background: var(--brand); color: #ffffff; font-weight: 600; }
+.fu-cap.zero { color: #b8c0d0; }
+
+/* 状态细字行（降权保留） */
+.fu-sbar { display: flex; align-items: center; height: 64rpx; padding: 0 8rpx; margin-bottom: 4rpx; }
+.fu-st {
+  position: relative;
+  font-size: 25rpx;
+  line-height: 64rpx;
+  color: var(--label-2);
+  margin-right: 32rpx;
+}
+.fu-st.zero { color: var(--label-4); }
+.fu-st.done { color: var(--label-2); }
+.fu-st.on { color: var(--brand); font-weight: 600; }
+.fu-st.on::after {
+  content: '';
+  position: absolute;
+  bottom: 2rpx;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44rpx;
+  height: 5rpx;
+  border-radius: 3rpx;
+  background: var(--brand);
+}
+
+/* 首个可见分组右侧日期；折叠箭头在日期之后时不重复推右 */
+.fu-date { margin-left: auto; font-size: 23rpx; color: var(--label-3); font-weight: 400; }
+.fu-date + .group-fold-arrow { margin-left: 16rpx; }
+
+/* 紧凑事务行（2 行，约 96~104rpx） */
+.fu-row {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border-radius: 24rpx;
+  padding: 18rpx 22rpx 18rpx 24rpx;
+  margin-bottom: 16rpx;
+  box-shadow: 0 2rpx 8rpx rgba(23, 32, 51, 0.035);
+}
+.fu-row-od::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 7rpx;
+  background: var(--danger);
+}
+.fu-row-hover { background: #f8f9fc; }
+.fu-r1 { display: flex; justify-content: space-between; align-items: center; }
+.fu-title-wrap { flex: 1; min-width: 0; display: flex; align-items: center; margin-right: 16rpx; }
+.fu-title {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: var(--label-1);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fu-demo {
+  flex: none;
+  font-size: 20rpx;
+  color: var(--label-2);
+  background: #f2f4f7;
+  padding: 2rpx 8rpx;
+  border-radius: 8rpx;
+  margin-left: 10rpx;
+}
+.fu-qacts { display: flex; flex: none; }
+.fu-qb {
+  font-size: 22rpx;
+  line-height: 1.3;
+  padding: 6rpx 18rpx;
+  border-radius: 12rpx;
+  margin-left: 12rpx;
+}
+.fu-qb-ok { background: var(--brand-subtle); color: var(--brand); font-weight: 600; }
+.fu-qb-rs { background: #f5f7fa; color: #475467; }
+.fu-who-p {
+  flex: none;
+  font-size: 22rpx;
+  color: var(--label-2);
+  background: #f2f4f7;
+  padding: 4rpx 14rpx;
+  border-radius: 10rpx;
+}
+.fu-r2 {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: var(--label-2);
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fu-rel { color: var(--brand); font-weight: 500; }
+.fu-rel.od { color: var(--danger); }
+.fu-due { color: var(--label-2); }
 
 /* 折叠组（更早未处理 / 已婉拒）：默认收起，点组头或提示展开 */
 .group-head-fold { display: flex; align-items: center; }

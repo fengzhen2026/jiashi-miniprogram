@@ -63,9 +63,8 @@ function dayIndex(d) {
 
 // 相对日前缀。
 // 未来按自然日 0 点对齐求差（今天/明天/后天/N天后），跨月与跨年正确。
-// 过去按**滚动时长**分两段：不足 24 小时说「超时N小时/N分钟」，满 24 小时转「逾期N天」。
-// 用滚动时长而非自然日，是为了修掉「昨天 23:50 的事今天 00:10 就显示逾期1天」的荒谬；
-// 逾期天数仍用自然日差，口语里「前天的事」就说逾期 2 天。
+// 未完成逾期：跨天一律按自然日说「昨天 / 逾期N天」，与 overdueUtil.overdueDays 同源一致；
+// 「超时N小时/分钟」仅保留在当天过时刻（diff === 0）且含具体时刻的事项，避免「昨天的事显示超时20分钟」。
 // 8 天以外的未来事项返回空串，保留绝对日期更有用。
 function toRelativeDay(dueAt, now, state, hasClock) {
   if (!dueAt) return '';
@@ -85,9 +84,9 @@ function toRelativeDay(dueAt, now, state, hasClock) {
     return '';
   }
 
-  // 未完成且已过时刻：24 小时内用小时/分钟，跨天后仍按实际耽误时长表述。
+  // 未完成且当天已过具体时刻：用「超时N分钟/小时」表达当天紧急度。
   // 只对含具体时刻的事项生效——未写时刻的按 09:00 占位（见 compose），据此判超时会给出错误信息。
-  if (hasClock && ms >= 60000 && ms < 86400000) {
+  if (hasClock && diff === 0 && ms >= 60000) {
     if (ms < 3600000) return '超时' + Math.floor(ms / 60000) + '分钟';
     return '超时' + Math.floor(ms / 3600000) + '小时';
   }
@@ -95,6 +94,7 @@ function toRelativeDay(dueAt, now, state, hasClock) {
   if (diff === 0) return '今天';
   if (diff < 0) {
     const n = -diff;
+    if (n === 1) return '昨天';
     // 超过 30 天不再逐日累加「逾期N天」（数字失真），统一说「长期未处理」，与绝对日期配合展示。
     if (n > 30) return '长期未处理';
     return '逾期' + n + '天';
@@ -171,7 +171,12 @@ function toDueDisplay(dueAt, now, state, hasClock) {
   const date = toDateLabel(dueAt);
   let week = '';
   const diff = dayIndex(a) - dayIndex(b);
-  if (diff >= -7 && diff <= 14) week = rel ? toWeekLabel(dueAt) : toWeekScopedLabel(dueAt, now);
+  // 逾期相对词在 -7 天内跨周时用「上周X」消歧（如「逾期7天 · 上周二」）；同周自动回落裸「周X」。
+  // 未来与 done 态保持裸「周X」，避免「昨天 · 上周二」式冗余或改动已完成口径。
+  const isOdRel = diff < 0 && state !== 'done' && /^(逾期|超时)/.test(rel);
+  if (diff >= -7 && diff <= 14) {
+    week = (rel && !isOdRel) ? toWeekLabel(dueAt) : toWeekScopedLabel(dueAt, now);
+  }
   const combo = (rel && week) ? (rel + ' · ' + week)
     : (rel || week || '');
   return { rel: rel, week: week, date: date, combo: combo };

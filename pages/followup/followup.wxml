@@ -1,13 +1,46 @@
-<view class="page">
-  <view class="hero">
-    <text class="hero-eyebrow">跟进</text>
-    <text class="hero-title">每件事都有下一步</text>
-    <text class="hero-sub">待我处理、等对方、需跟进——不让事情忘在某个角落。</text>
-  </view>
+<view class="page fu-page">
+  <block wx:if="{{viewState === 'ready'}}">
+    <!-- 汇总三格（T1：去掉页内大标题，首块即汇总；日期放首个可见分组组头右侧） -->
+    <view class="fu-sum">
+      <view class="fu-sum-cell" bindtap="tapSummary" data-k="total" hover-class="fu-cell-hover">
+        <text class="fu-sum-v">{{summary.total}}</text>
+        <text class="fu-sum-k">待处理</text>
+      </view>
+      <view class="fu-sum-cell fu-sum-od" bindtap="tapSummary" data-k="overdue" hover-class="fu-cell-hover">
+        <text class="fu-sum-v">{{summary.overdue}}</text>
+        <text class="fu-sum-k">已逾期</text>
+      </view>
+      <view class="fu-sum-cell">
+        <text class="fu-sum-v">{{summary.maxText}}</text>
+        <text class="fu-sum-k">最久</text>
+      </view>
+    </view>
 
-  <view class="tabs">
-    <text wx:for="{{tabs}}" wx:key="key" class="tab {{item.key === activeTab ? 'active' : ''}}" bindtap="switchTab" data-key="{{item.key}}">{{item.label}} {{item.count}}</text>
-  </view>
+    <!-- 方案 A 筛选卡：无框轻胶囊，左侧小图标区分维度，首项均为「全部 N」 -->
+    <view class="fu-filter">
+      <view class="fu-frow">
+        <image class="fu-fic" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNjY3MDg1IiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cmVjdCB4PSIzIiB5PSI1IiB3aWR0aD0iMTgiIGhlaWdodD0iMTYiIHJ4PSIzIi8+PHBhdGggZD0iTTE2IDN2NE04IDN2NE0zIDExaDE4Ii8+PC9zdmc+" mode="aspectFit"></image>
+        <scroll-view scroll-x class="fu-caps" enhanced show-scrollbar="{{false}}">
+          <view class="fu-caps-in">
+            <view wx:for="{{timeChips}}" wx:key="key" class="fu-cap {{timeChip === item.key ? 'on' : ''}} {{item.count === 0 && timeChip !== item.key ? 'zero' : ''}}" bindtap="tapTimeChip" data-key="{{item.key}}">{{item.label}} {{item.count}}</view>
+          </view>
+        </scroll-view>
+      </view>
+      <view class="fu-frow fu-frow-last">
+        <image class="fu-fic" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNjY3MDg1IiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjgiIHI9IjMuNiIvPjxwYXRoIGQ9Ik01IDIwYzAtMy44IDMuMi02IDctNnM3IDIuMiA3IDYiLz48L3N2Zz4=" mode="aspectFit"></image>
+        <scroll-view scroll-x class="fu-caps" enhanced show-scrollbar="{{false}}">
+          <view class="fu-caps-in">
+            <view wx:for="{{whoChips}}" wx:key="key" class="fu-cap {{whoChip === item.key ? 'on' : ''}} {{item.count === 0 && whoChip !== item.key ? 'zero' : ''}}" bindtap="tapWhoChip" data-key="{{item.key}}">{{item.label}} {{item.count}}</view>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+
+    <!-- 状态细字行（① 降权保留：去容器、0 项灰显仍可点） -->
+    <view class="fu-sbar">
+      <text wx:for="{{tabs}}" wx:key="key" class="fu-st {{item.key === activeTab ? 'on' : ''}} {{item.count === 0 && item.key !== activeTab ? 'zero' : ''}} {{item.key === 'done' && item.key !== activeTab ? 'done' : ''}}" bindtap="switchTab" data-key="{{item.key}}">{{item.label}} {{item.count}}</text>
+    </view>
+  </block>
 
   <view wx:if="{{viewState === 'loading'}}" class="state-card">
     <view class="spinner"></view>
@@ -19,40 +52,45 @@
     <button class="ghost-button" bindtap="load">重新加载</button>
   </view>
   <view wx:elif="{{groups.length === 0}}" class="state-card">
-    <text class="state-icon">○</text>
-    <text class="state-title">这一类还没有事务</text>
-    <text class="state-desc">用一句话记下的事，会按负责人和进度自动分到这里。</text>
-    <button class="ghost-button" bindtap="goCollect">去记一件</button>
+    <block wx:if="{{timeChip !== 'all' || whoChip !== 'all'}}">
+      <text class="state-icon">○</text>
+      <text class="state-title">当前筛选下没有事务</text>
+      <text class="state-desc">换个时间或负责人条件看看，或一键恢复全部。</text>
+      <button class="ghost-button" bindtap="resetFilter">清除筛选</button>
+    </block>
+    <block wx:else>
+      <text class="state-icon">○</text>
+      <text class="state-title">这一类还没有事务</text>
+      <text class="state-desc">用一句话记下的事，会按负责人和进度自动分到这里。</text>
+      <button class="ghost-button" bindtap="goCollect">去记一件</button>
+    </block>
   </view>
   <view wx:else>
     <block wx:for="{{groups}}" wx:key="key" wx:for-item="group" wx:for-index="gi">
       <view class="group-head {{group.foldable ? 'group-head-fold' : ''}}" bindtap="toggleGroup" data-key="{{group.key}}">
         <text class="group-title">{{group.label}}</text>
         <text class="group-count">{{group.items.length}}</text>
+        <text wx:if="{{gi === 0}}" class="fu-date">{{todayLine}}</text>
         <text wx:if="{{group.foldable}}" class="group-fold-arrow">{{group.collapsed ? '展开 ›' : '收起 ⌃'}}</text>
       </view>
       <view wx:if="{{group.foldable && group.collapsed}}" class="group-fold-hint" bindtap="toggleGroup" data-key="{{group.key}}">
         <text class="group-fold-text">{{group.foldHint}}</text>
       </view>
       <block wx:if="{{!group.foldable || !group.collapsed}}">
-        <view wx:for="{{group.items}}" wx:key="id" wx:for-item="item" wx:for-index="ii" class="task-card" bindtap="goDetail" data-id="{{item.id}}">
-          <view class="task-top">
-            <text class="tag {{item.stateClass}}">{{item.stateLabel}}</text>
-            <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
-            <view class="task-assignee-wrap">
-              <view class="assignee-avatar" style="background:{{item.avatarColor || '#98a2b3'}}">
-                <image wx:if="{{item.avatarUrl}}" class="assignee-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-gi="{{gi}}" data-idx="{{ii}}" data-key="{{item.avatarKey}}" binderror="onAssigneeAvatarError"></image>
-                <text wx:else>{{item.avatarInitial}}</text>
-              </view>
-              <text class="task-assignee">{{item.assignee}}</text>
+        <view wx:for="{{group.items}}" wx:key="id" wx:for-item="item" wx:for-index="ii" class="fu-row {{item.overdue ? 'fu-row-od' : ''}}" bindtap="goDetail" data-id="{{item.id}}" hover-class="fu-row-hover">
+          <view class="fu-r1">
+            <view class="fu-title-wrap">
+              <text class="fu-title">{{item.title}}</text>
+              <text wx:if="{{item.demo}}" class="fu-demo">示例</text>
             </view>
+            <view wx:if="{{item.overdue}}" class="fu-qacts">
+              <text class="fu-qb fu-qb-ok" catchtap="tapQuickComplete" data-id="{{item.id}}" hover-class="none">完成</text>
+              <text class="fu-qb fu-qb-rs" catchtap="tapQuickReschedule" data-id="{{item.id}}" hover-class="none">改期</text>
+            </view>
+            <text wx:else class="fu-who-p">{{item.assignee}}</text>
           </view>
-          <text class="task-title">{{item.title}}</text>
-          <view class="task-meta">
-            <text wx:if="{{item.relLabel}}" class="task-rel {{item.overdue ? 'task-rel-overdue' : ''}}">{{item.relLabel}}</text>
-            <text wx:if="{{item.dueText}}" class="task-due {{item.overdue ? 'task-overdue' : ''}}">{{item.dueText}}</text>
-            <text wx:if="{{item.location}}" class="task-loc">{{item.location}}</text>
-            <text wx:if="{{item.repeat}}" class="task-repeat">{{item.repeat}}</text>
+          <view class="fu-r2">
+            <text wx:if="{{item.relLabel}}" class="fu-rel {{item.overdue ? 'od' : ''}}">{{item.relLabel}} · </text><text wx:if="{{item.dueText}}" class="fu-due">{{item.dueText}}</text><text wx:if="{{item.location}}"> · {{item.location}}</text><text wx:if="{{item.repeat}}"> · {{item.repeat}}</text><text wx:if="{{item.overdue}}"> · {{item.assignee}}</text>
           </view>
         </view>
       </block>

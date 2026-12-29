@@ -318,7 +318,8 @@ Page({
     if (action !== 'complete' && action !== 'reschedule') return;
     this._p2ActionApplied = true;
     if (action === 'complete') {
-      this._completeWithRepeat('已完成（微信对话确认）');
+      // 统一走完成回执弹层（跟进页「完成」快捷入口与 P2 文字链同口径），用户确认后再落库。
+      this.complete();
     } else if (this._p2Due) {
       this._setDue(this._p2Due, true);
     } else {

@@ -58,7 +58,9 @@ ok(idx.indexOf('assignee-avatar') !== -1, 'UI-05 首页任务卡有头像节点'
 ok(!/wx:if="\{\{item\.avatarColor\}\}"/.test(idx), 'UI-05a 首页头像不再被 avatarColor 条件关掉');
 
 const fu = fs.readFileSync(path.join(__dirname, 'pages/followup/followup.wxml'), 'utf8');
-ok(fu.indexOf('onAssigneeAvatarError') !== -1, 'UI-06 跟进页头像失败兜底已绑定');
+const fuJs = fs.readFileSync(path.join(__dirname, 'pages/followup/followup.js'), 'utf8');
+// 跟进页紧凑行负责人改为文字胶囊/行尾文字（不渲染头像 image），校验负责人降级文本与容错函数保留。
+ok(fu.indexOf('{{item.assignee}}') !== -1 && fuJs.indexOf('onAssigneeAvatarError') !== -1, 'UI-06 跟进页负责人降级展示与容错处理已保留');
 ok(!/wx:if="\{\{item\.avatarColor\}\}"/.test(fu), 'UI-06a 跟进页头像不再被条件关掉');
 const tk = fs.readFileSync(path.join(__dirname, 'pages/tasks/tasks.wxml'), 'utf8');
 ok(tk.indexOf('onAssigneeAvatarError') !== -1, 'UI-07 清单页头像失败兜底已绑定');
