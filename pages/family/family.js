@@ -22,6 +22,13 @@ Page({
     renameDraftCount: 0,
     renameError: '',
     renameBusy: false,
+    // 占位（待加入）成员改名：本家正式成员可用，RPC 同步更新名下任务冗余称呼
+    guestRenameOpen: false,
+    guestRenameRowId: 0,
+    guestRenameDraft: '',
+    guestRenameDraftCount: 0,
+    guestRenameError: '',
+    guestRenameBusy: false,
     // 邀请卡收纳：≥2 真实成员（虚拟占位不计）后卡片隐藏，入口移到成员卡「＋邀请」
     inviteFolded: false,
     membersLoaded: false,
@@ -53,6 +60,7 @@ Page({
         inviteCode: '', canSwitch: false, membersError: '', pageState: 'noFamily',
         familyList: [], multiFamily: false, familySwitchOpen: false,
         canRenameFamily: false, renameOpen: false, renameBusy: false, renameError: '',
+        guestRenameOpen: false, guestRenameBusy: false, guestRenameError: '',
       });
       return;
     }
@@ -69,6 +77,7 @@ Page({
       familySwitchOpen: false,
       currentFamilyId: ctx.familyId || '',
       canRenameFamily: false, renameOpen: false, renameBusy: false, renameError: '',
+      guestRenameOpen: false, guestRenameBusy: false, guestRenameError: '',
     });
     store.listMembersDetail().then(function (r) {
       if (self._epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== self._epoch) return;
@@ -299,21 +308,93 @@ Page({
     });
   },
 
-  // 占位成员管理：邀请本人微信加入 / 合并给已加入成员 / 移除占位。
+  // 占位成员管理：修改称呼 / 邀请本人微信加入 / 合并给已加入成员 / 移除占位。
   manageVirtual(m) {
     const self = this;
     if (!m || !m.isVirtual) return;
     wx.showActionSheet({
-      itemList: ['邀请本人微信加入', '合并给已加入成员', '移除这个占位'],
+      itemList: ['修改称呼', '邀请本人微信加入', '合并给已加入成员', '移除这个占位'],
       success: function (res) {
         if (!res || res.tapIndex === undefined) return;
-        if (res.tapIndex === 0) {
+        if (res.tapIndex === 0) { self.openGuestRename(m); return; }
+        if (res.tapIndex === 1) {
           self.copyInvite();
           return;
         }
-        if (res.tapIndex === 1) self.mergeVirtual(m);
-        if (res.tapIndex === 2) self.removeVirtual(m);
+        if (res.tapIndex === 2) self.mergeVirtual(m);
+        if (res.tapIndex === 3) self.removeVirtual(m);
       },
+    });
+  },
+
+  openGuestRename(m) {
+    if (!m || !m.isVirtual || !m.memberRowId) return;
+    if (this.data.demoMode) {
+      wx.showToast({ title: '演示模式不支持修改称呼', icon: 'none' });
+      return;
+    }
+    const cur = String(m.name || '');
+    this.setData({
+      guestRenameOpen: true,
+      guestRenameRowId: m.memberRowId,
+      guestRenameDraft: cur,
+      guestRenameDraftCount: Array.from(cur).length,
+      guestRenameError: '',
+      guestRenameBusy: false,
+    });
+  },
+
+  closeGuestRename() {
+    if (this.data.guestRenameBusy) return;
+    this.setData({ guestRenameOpen: false, guestRenameError: '' });
+  },
+
+  onGuestRenameInput(e) {
+    const v = (e && e.detail && typeof e.detail.value === 'string') ? e.detail.value : '';
+    this.setData({ guestRenameDraft: v, guestRenameDraftCount: Array.from(v).length, guestRenameError: '' });
+  },
+
+  submitGuestRename() {
+    const self = this;
+    if (this.data.guestRenameBusy || !this.data.guestRenameOpen) return;
+    if (this.data.demoMode) { this.setData({ guestRenameError: '演示模式不支持修改称呼' }); return; }
+    const name = String(this.data.guestRenameDraft || '').trim();
+    const len = Array.from(name).length;
+    if (!name || len > 12) {
+      this.setData({ guestRenameError: '称呼需为 1–12 个字' + (len > 12 ? '（当前 ' + len + ' 字）' : '') });
+      return;
+    }
+    const rowId = Number(this.data.guestRenameRowId);
+    const current = (this.data.members || []).filter(function (m) { return Number(m.memberRowId) === rowId; })[0];
+    if (current && String(current.name || '').trim() === name) {
+      this.setData({ guestRenameOpen: false, guestRenameError: '' });
+      return;
+    }
+    // 前端预检同名（排除自身），云端 RPC 仍为最终裁决
+    const dup = (this.data.members || []).some(function (m) {
+      return Number(m.memberRowId) !== rowId && String(m.name || '').trim() === name;
+    });
+    if (dup) {
+      this.setData({ guestRenameError: '本家已有同名成员「' + name + '」，请换一个称呼' });
+      return;
+    }
+    const epoch = this._epoch;
+    this.setData({ guestRenameBusy: true, guestRenameError: '' });
+    store.renameGuestMember(rowId, name).then(function (r) {
+      // 保存期间切过家：丢弃回写并关闭弹层，防止旧家目标在新家触发刷新覆盖
+      if (epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== epoch) {
+        self.setData({ guestRenameBusy: false, guestRenameOpen: false });
+        return;
+      }
+      if (!r || r.error) {
+        self.setData({ guestRenameBusy: false, guestRenameError: (r && r.error && r.error.message) || '修改失败，请稍后重试' });
+        return;
+      }
+      self.setData({ guestRenameOpen: false, guestRenameBusy: false, guestRenameRowId: 0, guestRenameError: '' });
+      wx.showToast({ title: '称呼已修改', icon: 'success' });
+      self.load();
+    }).catch(function () {
+      self.setData({ guestRenameBusy: false, guestRenameError: '修改失败，请检查网络后重试' });
     });
   },
 

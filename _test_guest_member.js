@@ -554,19 +554,25 @@ Module._load = function (req, parent) {
   await wait(15);
   ok(fp.data.realCount === 2 && fp.data.virtualCount === 1 && fp.data.members.length === 3, 'FM-01 家庭页已加入/待加入计数分离');
 
-  // 点击虚拟成员弹出 3 项管理菜单，不走旧「不能代替家人」文案
+  // 点击虚拟成员弹出 4 项管理菜单（修改称呼/邀请/合并/移除），不走旧「不能代替家人」文案
+  // 菜单选择按文案定位 tapIndex，避免新增菜单项后固定下标静默失效
   wxCalls.modals.length = 0;
-  let sheetStep = 0;
-  actionSheetResponder = () => { sheetStep += 1; return { tapIndex: sheetStep === 1 ? 1 : 0 }; };
+  const tapByLabel = (label) => (o) => {
+    const idx = o.itemList.indexOf(label);
+    return { tapIndex: idx !== -1 ? idx : 0 };
+  };
+  actionSheetResponder = (o) => {
+    if (o.itemList.indexOf('合并给已加入成员') !== -1) return tapByLabel('合并给已加入成员')(o);
+    return { tapIndex: 0 };
+  };
   modalResponder = () => ({ confirm: true });
   fp.switchPerspective({ currentTarget: { dataset: { id: 'guest_mom' } } });
   await wait(20);
-  ok(wxCalls.actionSheets.length === 2 && wxCalls.actionSheets[0].itemList.length === 3 && !wxCalls.modals.some((m) => m.content && String(m.content).indexOf('不能代替家人') !== -1), 'FM-02 点占位成员弹邀请/合并/移除菜单，不走真人拦截文案');
+  ok(wxCalls.actionSheets.length === 2 && wxCalls.actionSheets[0].itemList.length === 4 && wxCalls.actionSheets[0].itemList[0] === '修改称呼' && !wxCalls.modals.some((m) => m.content && String(m.content).indexOf('不能代替家人') !== -1), 'FM-02 点占位成员弹修改称呼/邀请/合并/移除菜单，不走真人拦截文案');
   ok(fCalls.claim.length === 1 && fCalls.claim[0][0] === 31 && fCalls.claim[0][1] === 'wx:u1', 'FM-03 手动合并调 claimGuestMember(占位行主键, 目标真实owner_id)', fCalls.claim);
 
   // 移除流程
-  sheetStep = 0;
-  actionSheetResponder = () => ({ tapIndex: 2 });
+  actionSheetResponder = tapByLabel('移除这个占位');
   fp.removeVirtual(fMembers[1]);
   await wait(15);
   ok(fCalls.remove.indexOf(31) !== -1, 'FM-04 removeVirtual 确认后调 removeGuestMember(行主键)');

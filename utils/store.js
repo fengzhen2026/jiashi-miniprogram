@@ -171,6 +171,9 @@ function removeGuestMember(memberRowId) {
 function claimGuestMember(memberRowId, targetOwnerId) {
   return isDemo() ? demoReject() : cloudStore.claimGuestMember(memberRowId, targetOwnerId);
 }
+function renameGuestMember(memberRowId, newName) {
+  return isDemo() ? demoReject() : cloudStore.renameGuestMember(memberRowId, newName);
+}
 function getInviteInfo(inviteCode) {
   return isDemo() ? demoReject() : cloudStore.getInviteInfo(inviteCode);
 }
@@ -240,6 +243,7 @@ module.exports = {
   isVirtualOwnerId,
   addGuestMember,
   removeGuestMember,
+  renameGuestMember,
   claimGuestMember,
   getInviteInfo,
   getInviteCode,

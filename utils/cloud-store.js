@@ -1078,6 +1078,27 @@ function removeGuestMember(memberRowId) {
   });
 }
 
+// 修改占位（待加入）成员称呼：本家正式成员均可改，RPC 内同步 tasks.assignee_name，不动 owner_id
+function renameGuestMember(memberRowId, newName) {
+  const rowId = Number(memberRowId);
+  if (!rowId) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+  // 与 add_guest_member / 触发器一致只做 trim，按 Unicode 码点计 1–12 字
+  const name = String(newName || '').trim();
+  if (!name || Array.from(name).length > 12) {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_NAME', message: '称呼需为 1–12 个字' } });
+  }
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    return safe(cloud.database.rpc('rename_guest_member', {
+      p_member_id: rowId,
+      p_new_name: name,
+    }).then(function (r) {
+      if (r.error) return { data: null, error: r.error };
+      return { data: r.data || { renamed: true, name: name }, error: null };
+    }));
+  });
+}
+
 function claimGuestMember(memberRowId, targetOwnerId) {
   const rowId = Number(memberRowId);
   if (!rowId) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
@@ -1222,6 +1243,7 @@ module.exports = {
   isVirtualOwnerId,
   addGuestMember,
   removeGuestMember,
+  renameGuestMember,
   claimGuestMember,
   getInviteInfo,
   getInviteCode,

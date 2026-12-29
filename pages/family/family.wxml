@@ -144,4 +144,21 @@
       <button class="primary-button rename-save-btn" loading="{{renameBusy}}" disabled="{{renameBusy}}" bindtap="submitRenameFamily">保存</button>
     </view>
   </view>
+
+  <!-- 修改占位（待加入）成员称呼半屏层：本家正式成员可用，名下任务称呼同步更新 -->
+  <view wx:if="{{guestRenameOpen}}" class="sheet-mask" catchtouchmove="noop" bindtap="closeGuestRename">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">修改称呼</text>
+        <text class="sheet-close" bindtap="closeGuestRename">✕</text>
+      </view>
+      <text class="switch-tip">1–12 个字。改名后该待加入成员名下任务的负责人称呼同步更新，无需重新派活。</text>
+      <view class="rename-input-wrap">
+        <input class="rename-input" value="{{guestRenameDraft}}" bindinput="onGuestRenameInput" maxlength="-1" focus="{{guestRenameOpen}}" confirm-type="done" bindconfirm="submitGuestRename" placeholder="输入称呼，如：大宝、姥姥" placeholder-class="rename-placeholder" />
+        <text class="rename-count">{{guestRenameDraftCount}}/12</text>
+      </view>
+      <view wx:if="{{guestRenameError}}" class="rename-error">{{guestRenameError}}</view>
+      <button class="primary-button rename-save-btn" loading="{{guestRenameBusy}}" disabled="{{guestRenameBusy}}" bindtap="submitGuestRename">保存</button>
+    </view>
+  </view>
 </view>
