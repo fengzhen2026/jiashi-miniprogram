@@ -1,6 +1,7 @@
 const store = require('../../utils/cloud-store');
 // 只读设备本地状态（模式 / 是否已引导），不触发任何云端请求。
 const facade = require('../../utils/store');
+const fkeys = require('../../utils/family-keys');
 
 function randomInvite() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -11,7 +12,6 @@ function randomInvite() {
 
 // 正式模式的成员表由「对方用微信加入」产生，不能由管理员凭空插入。
 // 因此建家庭时的「家里还有谁？」只记成待邀请名单（设备本地），不是已加入成员。
-const PENDING_INVITE_KEY = 'jiashi_pending_members_v1';
 function parseInviteNames(text, selfName) {
   const out = [];
   String(text || '').split(/[，,、;；\s]+/).forEach(function (part) {
@@ -21,12 +21,8 @@ function parseInviteNames(text, selfName) {
   });
   return out;
 }
-function readPendingInvites() {
-  try { return wx.getStorageSync(PENDING_INVITE_KEY) || []; } catch (e) { return []; }
-}
-function savePendingInvites(names) {
-  try { wx.setStorageSync(PENDING_INVITE_KEY, names); } catch (e) { /* 存储不可用不影响建家庭 */ }
-}
+function readPendingInvites(familyId) { return fkeys.readPending(familyId); }
+function savePendingInvites(familyId, names) { fkeys.writePending(familyId, names); }
 
 Page({
   data: {
@@ -45,6 +41,9 @@ Page({
     pendingInviteText: '',
     loginError: '',
     familyError: '',
+    // 换设备/清缓存且查出 ≥2 个家庭时强制选一次，禁止静默进任一家
+    needPickFamily: false,
+    familyPicker: [],
     importOpen: false,
     importCount: 0,
     importTarget: '',
@@ -173,9 +172,10 @@ Page({
       }
       const ctx = store.getFamilyContext();
       if (ctx && ctx.familyId) {
-        const pending = readPendingInvites();
+        const pending = readPendingInvites(ctx.familyId);
         self.setData({
           loading: false, session: session, ctx: ctx,
+          needPickFamily: false, familyPicker: [],
           pendingInviteNames: pending,
           pendingInviteText: pending.join('、'),
         });
@@ -189,13 +189,20 @@ Page({
       }
       // 本地无家庭上下文，尝试从云端恢复
       store.restoreFamily().then(function (r) {
+        if (r && r.error && r.error.code === 'NEED_FAMILY_SELECT' && Array.isArray(r.families) && r.families.length) {
+          self.setData({
+            loading: false, session: session, ctx: null, familyError: '',
+            needPickFamily: true, familyPicker: r.families,
+          });
+          return;
+        }
+        const ctx2 = r && r.data ? r.data : null;
         self.setData({
-          loading: false,
-          session: session,
-          ctx: r.data || null,
-          familyError: r.error && r.error.code !== 'NO_FAMILY' ? r.error.message : '',
+          loading: false, session: session, ctx: ctx2,
+          needPickFamily: false, familyPicker: [],
+          familyError: r && r.error && r.error.code !== 'NO_FAMILY' && r.error.code !== 'NEED_FAMILY_SELECT' ? r.error.message : '',
         });
-        if (r.data) self.maybeImportPending(r.data);
+        if (ctx2) self.maybeImportPending(ctx2);
       }).catch(function () {
         self.setData({ loading: false, session: session, ctx: null, familyError: '' });
       });
@@ -237,6 +244,10 @@ Page({
     this.setData({ tab: e.currentTarget.dataset.tab, familyError: '' });
   },
 
+  openAddFamily() {
+    this.setData({ needPickFamily: false, familyPicker: [], familyError: '' });
+  },
+
   onFamilyName(e) { this.setData({ familyName: e.detail.value }); },
   // 邀请码改为服务端一致的随机码，去掉自选输入：简单自选码（如 AAAAAA）可被穷举猜中。
   shuffleInvite() { this.setData({ inviteCode: randomInvite() }); },
@@ -244,9 +255,27 @@ Page({
   onDisplayName(e) { this.setData({ displayName: e.detail.value }); },
   onFamilyMembers(e) { this.setData({ familyMembersText: e.detail.value }); },
 
+  // 多家庭下创建/加入均为「追加并切换」，先显式确认，避免覆盖用户对当前家的心理预期
+  _confirmAddFamily(action) {
+    const cur = store.getFamilyContext() || {};
+    if (!cur.familyId) { action(); return; }
+    wx.showModal({
+      title: '添加另一个家庭',
+      content: '将新增「' + (cur.familyName || '当前家庭') + '」之外的家庭并切换过去。原有家庭的数据仍保留，可在「家庭」页随时切回。',
+      confirmText: '继续',
+      confirmColor: '#3157d5',
+      success: function (r) { if (r && r.confirm) action(); },
+    });
+  },
+
   createFamily() {
     const self = this;
-    let code = this.data.inviteCode;
+    this._confirmAddFamily(function () { self._doCreateFamily(); });
+  },
+
+  _doCreateFamily() {
+    const self = this;
+    const code = this.data.inviteCode;
     const who = (this.data.displayName || '').trim();
     if (!who) {
       this.setData({ familyError: '请先填写家人怎么称呼你，例如「妈妈」' });
@@ -263,15 +292,20 @@ Page({
         self.setData({ familyError: r.error.message || '创建失败，邀请码可能已被占用' });
         return;
       }
-      // 待邀请名单只存本地：成员必须由对方用邀请码加入，不能代替对方写成员表。
+      // 待邀请名单按家庭分键，只存本地：成员必须由对方用邀请码加入，不能代替对方写成员表。
       const names = parseInviteNames(self.data.familyMembersText, who);
-      savePendingInvites(names);
-      self.setData({ ctx: r.data, pendingInviteNames: names, pendingInviteText: names.join('、') });
+      savePendingInvites(r.data.familyId, names);
+      self.setData({ ctx: r.data, needPickFamily: false, familyPicker: [], pendingInviteNames: names, pendingInviteText: names.join('、') });
       self.maybeImportPending(r.data);
     });
   },
 
   joinFamily() {
+    const self = this;
+    this._confirmAddFamily(function () { self._doJoinFamily(); });
+  },
+
+  _doJoinFamily() {
     const self = this;
     const code = this.data.joinCode;
     if (!code) {
@@ -285,8 +319,21 @@ Page({
         self.setData({ familyError: r.error.message || '加入失败，请核对邀请码' });
         return;
       }
-      self.setData({ ctx: r.data });
+      self.setData({ ctx: r.data, needPickFamily: false, familyPicker: [] });
       self.maybeImportPending(r.data);
+    });
+  },
+
+  // 换设备/清缓存且属于多个家庭：显式选一次，选中后原子写双 key 并回首页
+  pickFamily(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    if (id == null || String(id) === '') return;
+    store.switchFamily(id).then(function (r) {
+      if (r && r.error) {
+        wx.showToast({ title: (r.error && r.error.message) || '切换失败', icon: 'none' });
+        return;
+      }
+      wx.reLaunch({ url: '/pages/index/index' });
     });
   },
 

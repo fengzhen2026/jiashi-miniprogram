@@ -196,6 +196,18 @@ function regenerateInviteCode() {
 function restoreFamily() {
   return isDemo() ? demoReject() : cloudStore.restoreFamily();
 }
+function getFamilyList() {
+  return isDemo() ? [Object.assign({}, DEMO_CTX, { displayName: '我', role: '管理员', memberCount: 1 })] : cloudStore.getFamilyList();
+}
+function getFamilyEpoch() {
+  return isDemo() ? 0 : (typeof cloudStore.getFamilyEpoch === 'function' ? cloudStore.getFamilyEpoch() : 0);
+}
+function switchFamily(familyId) {
+  return isDemo() ? demoReject() : cloudStore.switchFamily(familyId);
+}
+function renameFamily(newName) {
+  return isDemo() ? demoReject() : cloudStore.renameFamily(newName);
+}
 
 // 演示模式下「退出」等价退出演示：清 demo_* 并切回 live，引导卡保留。
 // 注意：调用方需在调用前捕获 isDemoMode()，因为 clearDemo() 会把模式切回 live。
@@ -273,6 +285,10 @@ module.exports = {
   createFamily,
   joinFamily,
   restoreFamily,
+  getFamilyList,
+  getFamilyEpoch,
+  switchFamily,
+  renameFamily,
   signOut,
   guardError,
   // 纯工具

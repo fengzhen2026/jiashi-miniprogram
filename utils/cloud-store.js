@@ -9,7 +9,8 @@ const avatarCache = require('./avatar-cache');
 // 提醒分发（P0）：纯函数模块，负责 remind_json 的生成/联动/解析。
 const remind = require('./remind');
 
-const FAMILY_KEY = 'jiashi_family_ctx_v1';
+const fkeys = require('./family-keys');
+const FAMILY_KEY = fkeys.FAMILY_KEY;
 const ERR = {
   NO_SESSION: { code: 'NO_SESSION', message: '请先登录后再使用' },
   NO_FAMILY: { code: 'NO_FAMILY', message: '请先创建或加入家庭' },
@@ -115,21 +116,17 @@ function requireIdentity() {
 }
 
 function getFamilyContext() {
-  try {
-    const v = wx.getStorageSync(FAMILY_KEY);
-    return v && typeof v === 'object' ? v : null;
-  } catch (e) {
-    return null;
-  }
+  return fkeys.readCtx();
 }
 function setFamilyContext(ctx) {
-  try { wx.setStorageSync(FAMILY_KEY, ctx); } catch (e) {}
+  fkeys.updateCurrent(ctx);
 }
 function clearFamilyContext() {
-  try { wx.removeStorageSync(FAMILY_KEY); } catch (e) {}
+  fkeys.clearAll();
 }
 
-// 创建家庭：RPC 内部同时建成员记录；display 是创建者在本家庭的称呼
+// 创建家庭：RPC 内部同时建成员记录；display 是创建者在本家庭的称呼。
+// 多家庭下是「追加并切换」，FAMILY_KEY 与 FAMILY_LIST_KEY 原子同批写。
 function createFamily(name, inviteCode, display) {
   const who = normalizeTitle(display) || '管理员';
   return safe(cloud.database.rpc('create_family', {
@@ -145,14 +142,15 @@ function createFamily(name, inviteCode, display) {
         familyName: name,
         meId: session ? session.user.id : '',
         meName: who,
+        role: '管理员',
       };
-      setFamilyContext(ctx);
+      fkeys.commitFamily(ctx, { role: '管理员', displayName: who, memberCount: 1 });
       return { data: ctx, error: null };
     });
   }));
 }
 
-// 用邀请码加入家庭
+// 用邀请码加入家庭：meName/role 以本家 family_members.display_name 为准，不拿微信昵称跨家复用。
 function joinFamily(inviteCode, displayName) {
   return safe(cloud.database.rpc('join_family', {
     invite: inviteCode,
@@ -160,48 +158,183 @@ function joinFamily(inviteCode, displayName) {
   }).then(function (r) {
     if (r.error) return { data: null, error: r.error };
     return getSession().then(function (session) {
+      const uid = session ? session.user.id : '';
       // 家庭名以云端档案为准（families_read RLS 允许成员读）；查询失败才退回默认名。
-      // 原实现硬编码「我们的家」，创建者起的家庭名对加入者不可见。
       return safe(cloud.database.from('families')
         .select('invite_code, name')
         .eq('id', r.data)
         .limit(1)
         .then(function (fr) {
-          const row = fr && !fr.error && Array.isArray(fr.data) && fr.data.length ? fr.data[0] : null;
-          const ctx = {
-            familyId: r.data,
-            inviteCode: inviteCode,
-            familyName: row && row.name ? row.name : '我们的家',
-            meId: session ? session.user.id : '',
-            meName: session && session.user.name ? session.user.name : (displayName || '家人'),
-          };
-          setFamilyContext(ctx);
-          return { data: ctx, error: null };
+          const famArr = (fr && !fr.error && Array.isArray(fr.data)) ? fr.data : [];
+          const row = famArr.filter(function (x) {
+            return x && (x.id == null || String(x.id) === String(r.data));
+          })[0] || null;
+          return safe(cloud.database.from('family_members')
+            .select('display_name, role')
+            .eq('family_id', r.data)
+            .eq('owner_id', uid)
+            .limit(1)
+            .then(function (mr) {
+              const me = mr && !mr.error && Array.isArray(mr.data)
+                ? mr.data.filter(function (x) {
+                    return x && (x.family_id == null || String(x.family_id) === String(r.data))
+                      && (!x.owner_id || (uid && String(x.owner_id) === String(uid)));
+                  })[0]
+                : null;
+              const who = (me && me.display_name) || (session && session.user.name) || displayName || '家人';
+              const role = (me && (me.role === 'admin' ? '管理员' : '成员')) || '成员';
+              const ctx = {
+                familyId: r.data,
+                inviteCode: (row && row.invite_code) || inviteCode,
+                familyName: row && row.name ? row.name : '我们的家',
+                meId: uid,
+                meName: who,
+                role: role,
+              };
+              fkeys.commitFamily(ctx, { role: role, displayName: who });
+              return { data: ctx, error: null };
+            }));
         }));
     });
   }));
 }
 
-// 冷启动时从云端恢复家庭上下文（换设备/清缓存后）
+// 冷启动从云端恢复我所属的全部家庭；本地为空且 ≥2 家时强制选一次，不静默进任一家。
+// 返回 { data: ctx|null, error, families: [...] }；families 供强制选家页与 join 页消费。
 function restoreFamily() {
   return getSession().then(function (session) {
-    if (!session) return { data: null, error: ERR.NO_SESSION };
+    if (!session) return { data: null, error: ERR.NO_SESSION, families: [] };
     const uid = session.user.id;
-    return safe(cloud.database.from('family_members')
-      .select('family_id')
-      .eq('owner_id', uid)
-      .limit(1)
-      .then(function (r) {
-        if (r.error) return { data: null, error: r.error };
-        if (!r.data || !r.data.length) return { data: null, error: ERR.NO_FAMILY };
-        const ctx = getFamilyContext() || {};
-        ctx.familyId = r.data[0].family_id;
-        ctx.meId = uid;
-        ctx.meName = session.user.name ? session.user.name : (ctx.meName || '我');
-        setFamilyContext(ctx);
-        return { data: ctx, error: null };
-      }));
+    return safe(Promise.all([
+      cloud.database.from('family_members').select('*').eq('owner_id', uid),
+      cloud.database.from('families').select('id, name, invite_code'),
+    ]).then(function (pair) {
+      const mr = pair[0], fr = pair[1];
+      if (mr && mr.error) return { data: null, error: mr.error, families: [] };
+      const allRows = (mr && Array.isArray(mr.data)) ? mr.data : [];
+      // 双层防御：服务端 .eq('owner_id', uid) + 客户端过滤，避免任何行级串号
+      const rows = allRows.filter(function (m) {
+        return m && (!m.owner_id || String(m.owner_id) === String(uid));
+      });
+      if (!rows.length) {
+        fkeys.writeList([]);
+        return { data: null, error: ERR.NO_FAMILY, families: [] };
+      }
+      const famRows = (fr && !fr.error && Array.isArray(fr.data)) ? fr.data : [];
+      const famById = {};
+      famRows.forEach(function (f) { if (f && f.id != null) famById[String(f.id)] = f; });
+      // 成员数按全量行统计（含虚拟占位与其他成员）；所属家庭仍只取本人行
+      const countByFam = {};
+      allRows.forEach(function (m) {
+        const k = String(m.family_id);
+        countByFam[k] = (countByFam[k] || 0) + 1;
+      });
+      const known = {};
+      fkeys.readList().forEach(function (x) { if (x && x.familyId != null) known[String(x.familyId)] = x; });
+      const now = Date.now();
+      const families = rows.filter(function (m) { return m && m.family_id != null; }).map(function (m) {
+        const fid = String(m.family_id);
+        const f = famById[fid] || {};
+        const prev = known[fid] || {};
+        return fkeys.listEntry({
+          familyId: m.family_id,
+          familyName: f.name || prev.familyName || '',
+          inviteCode: f.invite_code || prev.inviteCode || '',
+          meId: uid,
+          meName: m.display_name || prev.meName || '',
+          displayName: m.display_name || prev.displayName || '',
+          role: m.role === 'admin' ? '管理员' : '成员',
+          memberCount: countByFam[fid] || 1,
+          joinedAt: prev.joinedAt || now,
+          lastUsedAt: prev.lastUsedAt || 0,
+        });
+      });
+      families.sort(function (a, b) { return (b.lastUsedAt || 0) - (a.lastUsedAt || 0); });
+      fkeys.writeList(families);
+
+      const cur = getFamilyContext() || {};
+      const keep = families.filter(function (x) { return fkeys.sameFamily(x.familyId, cur.familyId); })[0];
+      if (keep) {
+        const ctx = {
+          familyId: keep.familyId, familyName: keep.familyName, inviteCode: keep.inviteCode,
+          meId: uid, meName: keep.meName, role: keep.role,
+        };
+        fkeys.updateCurrent(ctx);
+        return { data: ctx, error: null, families: families };
+      }
+      if (families.length === 1) {
+        const only = families[0];
+        const ctx = {
+          familyId: only.familyId, familyName: only.familyName, inviteCode: only.inviteCode,
+          meId: uid, meName: only.meName, role: only.role,
+        };
+        fkeys.commitFamily(ctx, { role: only.role, displayName: only.meName, memberCount: only.memberCount, joinedAt: only.joinedAt });
+        return { data: ctx, error: null, families: families };
+      }
+      if (families.length > 1) {
+        // 不写 FAMILY_KEY：让启动层弹出选家页，避免静默进入其中一家
+        return {
+          data: null,
+          error: { code: 'NEED_FAMILY_SELECT', message: '请选择要进入的家庭' },
+          families: families,
+        };
+      }
+      return { data: null, error: ERR.NO_FAMILY, families: [] };
+    }));
   });
+}
+
+// 当前切家代数：页面发起异步请求时记录，回调返回时不等即丢弃，防旧家数据闪现
+function getFamilyEpoch() { return fkeys.currentEpoch(); }
+
+// 本机已知的我所属家庭列表（按最近使用倒序）
+function getFamilyList() {
+  const list = fkeys.readList();
+  const cur = getFamilyContext();
+  if (!list.length && cur && cur.familyId) return [fkeys.listEntry(cur)];
+  return list;
+}
+
+// 显式切换到指定家庭：刷新 ctx（家庭名/邀请码/本家称呼/角色）并 bump epoch
+function switchFamily(familyId) {
+  if (familyId == null || String(familyId) === '') {
+    return Promise.resolve({ data: null, error: ERR.NO_FAMILY });
+  }
+  let entry = getFamilyList().filter(function (x) { return fkeys.sameFamily(x.familyId, familyId); })[0];
+  const done = function (e) {
+    if (!e) return { data: null, error: ERR.NO_FAMILY };
+    const ctx = {
+      familyId: e.familyId, familyName: e.familyName || '我们的家', inviteCode: e.inviteCode || '',
+      meId: e.meId || '', meName: e.meName || '我', role: e.role || '',
+    };
+    fkeys.commitFamily(ctx, { role: e.role, displayName: e.meName, memberCount: e.memberCount, joinedAt: e.joinedAt });
+    return { data: ctx, error: null };
+  };
+  if (entry) return Promise.resolve(done(entry));
+  return restoreFamily().then(function (r) {
+    entry = (r.families || []).filter(function (x) { return fkeys.sameFamily(x.familyId, familyId); })[0];
+    return done(entry);
+  });
+}
+
+// 修改当前家庭名（仅本家管理员；云端 rename_family 带 p_family_id 校验 owner）
+function renameFamily(newName) {
+  const name = normalizeTitle(newName);
+  if (!name || name.length > 20) {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_NAME', message: '家庭名需为 1–20 个字' } });
+  }
+  const ctx = getFamilyContext() || {};
+  if (!ctx.familyId) return Promise.resolve({ data: null, error: ERR.NO_FAMILY });
+  return safe(cloud.database.rpc('rename_family', {
+    p_family_id: ctx.familyId,
+    p_new_name: name,
+  }).then(function (r) {
+    if (r.error) return { data: null, error: r.error };
+    const cur = getFamilyContext() || {};
+    cur.familyName = name;
+    fkeys.updateCurrent(cur);
+    return { data: { familyName: name }, error: null };
+  }));
 }
 
 // ---------- 行映射 ----------
@@ -929,15 +1062,16 @@ function getInviteCode() {
     })).then(function (code) { return typeof code === 'string' ? code : ''; });
 }
 
-// 重置邀请码（仅创建者）：服务端 SECURITY DEFINER 校验 owner 并换新码，旧码立即作废。
+// 重置当前家庭邀请码（仅本家创建者）：服务端 SECURITY DEFINER 校验 owner + 成员身份并换新码，旧码立即作废。
 function regenerateInviteCode() {
-  return safe(cloud.database.rpc('regenerate_invite_code', {}).then(function (r) {
+  const ctx = getFamilyContext() || {};
+  return safe(cloud.database.rpc('regenerate_invite_code', { p_family_id: ctx.familyId || null }).then(function (r) {
     if (r.error) return { data: null, error: r.error };
     const code = r.data ? String(r.data) : '';
     if (code) {
       const cur = getFamilyContext() || {};
       cur.inviteCode = code;
-      setFamilyContext(cur);
+      fkeys.updateCurrent(cur);
     }
     return { data: code, error: null };
   }));
@@ -1056,6 +1190,10 @@ module.exports = {
   createFamily,
   joinFamily,
   restoreFamily,
+  getFamilyList,
+  getFamilyEpoch,
+  switchFamily,
+  renameFamily,
   signOut,
   guardError,
   // 纯字段映射导出，供双轨一致性测试断言（不含网络调用）

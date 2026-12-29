@@ -10,6 +10,7 @@ const recommend = require('../../utils/recommend');
 // 轮换游标按模式 + 家庭隔离，避免演示↔正式切换或换家庭时串味
 const HINT_KEY_PREFIX = 'jiashi_hint_cursor_';
 const homeStore = require('../../utils/home-store');
+const fkeys = require('../../utils/family-keys');
 const remind = require('../../utils/remind');
 const overdueUtil = require('../../utils/overdue');
 const taskStore = store.createTaskStore();
@@ -642,13 +643,17 @@ Page({
   goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
   goJiacang() { wx.navigateTo({ url: '/pages/jiacang/jiacang' }); },
 
-  // 家记卡总数：失败静默（demo 模式 / 未登录时保持原副文案，不显示数字）。
+  // 家记卡总数：与家藏页「当前家」视图同口径（当前家共享 + 本人私密）；失败静默。
   loadHomeCount() {
     const self = this;
     try {
       const hs = homeStore.createStore();
       if (!hs || typeof hs.list !== 'function') return;
-      hs.list().then(function (r) {
+      const ctx = fkeys.readCtx() || {};
+      const epoch = fkeys.currentEpoch();
+      this._homeEpoch = epoch;
+      hs.list({ familyId: ctx.familyId }).then(function (r) {
+        if (self._homeEpoch !== epoch) return;
         const n = r && !r.error && Array.isArray(r.data) ? r.data.length : 0;
         self.setData({ homeCount: n });
       }).catch(function () {});

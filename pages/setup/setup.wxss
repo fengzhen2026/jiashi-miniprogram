@@ -49,3 +49,16 @@
 .invite-auto { display: flex; justify-content: space-between; align-items: center; }
 .invite-auto-code { font-weight: var(--fw-bold); letter-spacing: 4rpx; color: var(--brand); }
 .invite-auto-shuffle { font-size: var(--fs-caption); color: var(--brand); }
+
+/* 多家庭强制选家列表 */
+.family-pick-list { margin: var(--sp-6) 0 var(--sp-5); }
+.family-pick-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: var(--sp-4) var(--sp-5); margin-bottom: var(--sp-3);
+  border: 1rpx solid var(--line); border-radius: var(--r-card);
+  background: var(--bg-sunken);
+}
+.family-pick-main { display: flex; flex-direction: column; gap: 6rpx; }
+.family-pick-name { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
+.family-pick-me { font-size: var(--fs-caption); color: var(--label-2); }
+.family-pick-arrow { font-size: var(--fs-h2); color: var(--label-3); }

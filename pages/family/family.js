@@ -23,6 +23,11 @@ Page({
     digest: null,
     // 一人多号：检测到重复称呼时提示区分
     dupHint: false,
+    // 多家庭切换器
+    familyList: [],
+    multiFamily: false,
+    familySwitchOpen: false,
+    currentFamilyId: '',
   },
 
   // 只保留 onShow：首次进入时 onLoad 与 onShow 必然连续触发，双入口会让成员查询重复发两次。
@@ -32,11 +37,14 @@ Page({
     const self = this;
     const ctx = store.getFamilyContext() || {};
     const demo = store.isDemoMode();
+    this._epoch = typeof store.getFamilyEpoch === 'function' ? store.getFamilyEpoch() : 0;
+    const familyList = typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : [];
     if (!demo && !(ctx && ctx.familyId)) {
       // 未建家庭：引导去 setup 页，而不是展示永远为空的邀请码卡。
       this.setData({
         demoMode: false, familyName: '我的家', members: [], realCount: 0, virtualCount: 0,
         inviteCode: '', canSwitch: false, membersError: '', pageState: 'noFamily',
+        familyList: [], multiFamily: false, familySwitchOpen: false,
       });
       return;
     }
@@ -48,8 +56,13 @@ Page({
       pageState: 'ready',
       membersLoaded: false,
       inviteSheetOpen: false,
+      familyList: familyList,
+      multiFamily: familyList.length >= 2,
+      familySwitchOpen: false,
+      currentFamilyId: ctx.familyId || '',
     });
     store.listMembersDetail().then(function (r) {
+      if (self._epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== self._epoch) return;
       const list = (r && Array.isArray(r.data)) ? r.data : [];
       if (r && r.error) {
         // 失败态与空态分开：弱网/会话失效时不再伪装成「还没有家庭成员」。
@@ -76,7 +89,9 @@ Page({
     });
     if (!demo && typeof store.getInviteCode === 'function') {
       store.getInviteCode().then(function (code) {
-        if (code) self.setData({ inviteCode: code });
+        if (code && (typeof store.getFamilyEpoch !== 'function' || store.getFamilyEpoch() === self._epoch)) {
+          self.setData({ inviteCode: code });
+        }
       }).catch(function () {});
     }
     this.loadDigest();
@@ -101,8 +116,9 @@ Page({
     let homeP;
     try {
       const hs = require('../../utils/home-store').createStore();
+      const ctx = typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
       homeP = (hs && typeof hs.list === 'function')
-        ? hs.list().then(function (r) {
+        ? hs.list({ familyId: ctx.familyId }).then(function (r) {
             const items = (r && !r.error && Array.isArray(r.data)) ? r.data : [];
             return items.filter(function (it) {
               const c = it && it.createdAt ? Date.parse(it.createdAt) : 0;
@@ -113,6 +129,7 @@ Page({
     } catch (e) { homeP = Promise.resolve(0); }
     Promise.all([tasksP, homeP]).then(function (pair) {
       if (!pair[0] || pair[0].error) return;
+      if (typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== self._epoch) return;
       self.setData({ digest: { done: pair[0].done, homeNew: Math.max(pair[1] || 0, 0), pending: pair[0].pending } });
     }).catch(function () {});
   },
@@ -124,6 +141,28 @@ Page({
 
   retryMembers() { this.load(); },
   goSetup() { wx.navigateTo({ url: '/pages/setup/setup' }); },
+
+  // 家庭切换器：仅 ≥2 家时露出；列表项显示家庭名 + 本家称呼 + 角色 + 成员数
+  openFamilySwitch() {
+    const list = typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : [];
+    this.setData({ familyList: list, multiFamily: list.length >= 2, familySwitchOpen: true });
+  },
+  closeFamilySwitch() { this.setData({ familySwitchOpen: false }); },
+  switchFamily(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    if (id == null || String(id) === '') return;
+    const cur = store.getFamilyContext() || {};
+    if (String(cur.familyId) === String(id)) { this.closeFamilySwitch(); return; }
+    const self = this;
+    store.switchFamily(id).then(function (r) {
+      if (r && r.error) {
+        wx.showToast({ title: (r.error && r.error.message) || '切换失败', icon: 'none' });
+        return;
+      }
+      self.setData({ familySwitchOpen: false });
+      wx.reLaunch({ url: '/pages/index/index' });
+    });
+  },
 
   // 重置邀请码：旧码立即作废（服务端换新码），需管理员二次确认。
   resetInvite() {

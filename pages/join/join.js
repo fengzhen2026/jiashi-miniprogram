@@ -11,11 +11,12 @@ function safeDecode(v) {
 
 Page({
   data: {
-    view: 'loading', // loading | invalid | loginError | join | alreadyInThis | otherFamily
+    view: 'loading', // loading | invalid | loginError | join | alreadyInThis
     code: '',
     familyName: '',
     inviterName: '',
     currentFamilyName: '',
+    addingAnother: false,
     displayName: '',
     loggingIn: false,
     busy: false,
@@ -76,22 +77,26 @@ Page({
   checkMembership(info) {
     const self = this;
     store.restoreFamily().then(function (r) {
+      const list = (r && Array.isArray(r.families) && r.families.length)
+        ? r.families
+        : (typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : []);
       const ctx = (r && r.data) || null;
-      if (ctx && ctx.familyId != null && String(ctx.familyId) !== '') {
-        if (String(ctx.familyId) === String(info.familyId)) {
-          self.setData({ view: 'alreadyInThis' });
-        } else {
-          self.setData({
-            view: 'otherFamily',
-            currentFamilyName: ctx.familyName || '当前家庭',
-          });
-        }
+      const already = list.some(function (x) { return x && String(x.familyId) === String(info.familyId); });
+      if (already || (ctx && String(ctx.familyId) === String(info.familyId))) {
+        self.setData({ view: 'alreadyInThis', addingAnother: false });
         return;
       }
-      self.setData({ view: 'join' });
+      // 多家庭：已在其他家庭不再拦截，改为「追加并切换」显式确认
+      const cur = ctx || (typeof store.getFamilyContext === 'function' ? store.getFamilyContext() : null);
+      const patch = { view: 'join', addingAnother: false, currentFamilyName: '' };
+      if (cur && cur.familyId != null && String(cur.familyId) !== '') {
+        patch.addingAnother = true;
+        patch.currentFamilyName = cur.familyName || '当前家庭';
+      }
+      self.setData(patch);
     }).catch(function () {
       // restoreFamily 失败（如无家庭 NO_FAMILY）时仍允许尝试加入，join_family RPC 幂等兜底。
-      self.setData({ view: 'join' });
+      self.setData({ view: 'join', addingAnother: false, currentFamilyName: '' });
     });
   },
 

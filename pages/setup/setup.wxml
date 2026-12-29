@@ -17,6 +17,21 @@
       <text wx:if="{{loginError}}" class="error">{{loginError}}</text>
     </view>
 
+    <view wx:elif="{{needPickFamily}}" class="card">
+      <view class="card-title">选择要进入的家庭</view>
+      <text class="muted">共享内容按家切换，互不可见；标为「🔒 仅自己」的家藏不随家庭切换，在各家都能查到。</text>
+      <view class="family-pick-list">
+        <view wx:for="{{familyPicker}}" wx:key="familyId" class="family-pick-item" bindtap="pickFamily" data-id="{{item.familyId}}">
+          <view class="family-pick-main">
+            <text class="family-pick-name">{{item.familyName || '我的家'}}</text>
+            <text class="family-pick-me">{{item.meName || '我'}} · {{item.role || '成员'}} · {{item.memberCount}} 人</text>
+          </view>
+          <text class="family-pick-arrow">›</text>
+        </view>
+      </view>
+      <button class="secondary-button" bindtap="openAddFamily">创建或加入另一个家庭</button>
+    </view>
+
     <view wx:elif="{{!ctx || !ctx.familyId}}" class="card">
       <view class="card-title">第二步 · 进入家庭</view>
       <text class="muted">创建家庭后把邀请码发给家人；或输入家人给你的邀请码加入。</text>

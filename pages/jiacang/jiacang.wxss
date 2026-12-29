@@ -199,3 +199,12 @@
 .expire-tag.lv-warn { background: #fff4ed; color: #c2410c; }
 .expire-tag.lv-danger { background: #fef2f2; color: #b91c1c; }
 .expire-tag.lv-expired { background: #fef2f2; color: #b91c1c; font-weight: 600; }
+
+/* 切家说明条：仅 ≥2 家且本会话切过家时出现，可关闭 */
+.private-notice {
+  display: flex; align-items: center; justify-content: space-between; gap: 12rpx;
+  background: #fff9e8; border: 1rpx solid #f5e2a6; border-radius: 12rpx;
+  padding: 14rpx 18rpx; margin: var(--sp-3, 20rpx) 0;
+}
+.private-notice-text { flex: 1; font-size: var(--fs-caption, 22rpx); color: #8a5a00; line-height: 1.5; }
+.private-notice-close { flex-shrink: 0; font-size: 24rpx; color: #a37a2b; padding: 4rpx 8rpx; }

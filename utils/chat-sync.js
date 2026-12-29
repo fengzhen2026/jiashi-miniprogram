@@ -66,6 +66,20 @@ function buildSyncPayload(input) {
   return out;
 }
 
+// 服务号绑定的是「主家庭」（unionid_binding 单条 family_id）；
+// 主家庭取本机已知家庭列表中最早加入的一家（joinedAt 最小），无列表时退回当前 ctx。
+function primaryFamilyId(ctx) {
+  try {
+    const fkeys = require('./family-keys');
+    const list = fkeys.readList();
+    if (list.length) {
+      const sorted = list.slice().sort(function (a, b) { return (a.joinedAt || 0) - (b.joinedAt || 0); });
+      return String((sorted[0] && sorted[0].familyId) || '');
+    }
+  } catch (_) {}
+  return String((ctx && ctx.familyId) || '');
+}
+
 function setSyncState(state) {
   try {
     if (typeof wx !== 'undefined' && wx.setStorageSync) {
@@ -107,11 +121,15 @@ function createSyncer(opts) {
       setSyncState('syncing');
       const ctx = store && typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
       const familyId = String(ctx.familyId || '');
+      // 仅主家庭上下文允许全量回填；否则会把别家记录打上主家庭标签并先清空主家庭镜像
+      if (!familyId || familyId !== primaryFamilyId(ctx)) {
+        return { ok: false, error: 'non-primary family skipped' };
+      }
       const tasksP = taskStore && typeof taskStore.list === 'function'
-        ? Promise.resolve(taskStore.list()).then(function (r) { return (r && r.data) || []; }).catch(function () { return []; })
+        ? Promise.resolve(taskStore.list()).then(function (r) { return ((r && r.data) || []).filter(function (t) { return String((t && t.familyId) || familyId) === familyId; }); }).catch(function () { return []; })
         : Promise.resolve([]);
       const homeP = homeStore && typeof homeStore.list === 'function'
-        ? Promise.resolve(homeStore.list()).then(function (r) { return (r && r.data) || []; }).catch(function () { return []; })
+        ? Promise.resolve(homeStore.list()).then(function (r) { return ((r && r.data) || []).filter(function (h) { return String((h && h.familyId) || '') === familyId; }); }).catch(function () { return []; })
         : Promise.resolve([]);
       return Promise.all([tasksP, homeP]).then(function (arr) {
         const records = buildSyncPayload({ tasks: arr[0], homeItems: arr[1], familyId: familyId });
@@ -135,7 +153,11 @@ function createSyncer(opts) {
     return visibleUnionId().then(function (unionId) {
       if (!unionId || !record || !record.id) return { ok: false, error: 'missing params' };
       const ctx = store && typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
-      const familyId = String(record.familyId || ctx.familyId || '');
+      const curFamilyId = String(ctx.familyId || '');
+      const familyId = String(record.familyId || curFamilyId || '');
+      // 只同步主家庭上下文中的本家记录，杜绝跨家串入镜像
+      if (curFamilyId && curFamilyId !== primaryFamilyId(ctx)) return { ok: false, error: 'non-primary family skipped' };
+      if (familyId && curFamilyId && familyId !== curFamilyId) return { ok: false, error: 'cross-family record skipped' };
       const mapped = kind === 'homeItem'
         ? mapHomeItemToMirror(record, familyId)
         : mapTaskToMirror(record, familyId);

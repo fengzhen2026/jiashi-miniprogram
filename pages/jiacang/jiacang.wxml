@@ -13,6 +13,11 @@
     <text wx:if="{{keyword}}" class="search-clear" bindtap="clearKeyword">×</text>
   </view>
 
+  <view wx:if="{{privateNotice}}" class="private-notice">
+    <text class="private-notice-text">标为「🔒 仅自己」的记录不随家庭切换，在各家都能查到</text>
+    <text class="private-notice-close" bindtap="dismissPrivateNotice">✕</text>
+  </view>
+
   <scroll-view class="space-tabs" scroll-x>
     <view class="space-track">
       <text class="space-tab {{activeSpace === 'all' ? 'active' : ''}}" bindtap="switchSpace" data-space="all">全部</text>

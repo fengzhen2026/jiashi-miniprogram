@@ -445,15 +445,31 @@ Module._load = function (req, parent) {
   await wait(10);
   ok(jp.data.view === 'alreadyInThis', 'JN-04 已是本家庭成员显示「你已在该家庭中」');
 
-  // JN-05 已在其他家庭：拦截且 submitJoin 不执行
+  // JN-05 已在其他家庭：多家庭下改为「追加并切换」，不再拦截
   initJoinCalls();
   jState.restoreResult = { data: { familyId: 99, familyName: '隔壁老张家' }, error: null };
   jp = makePage(joinDef);
   jp.onLoad({ inviteCode: 'A7K9M2QX' });
   await wait(10);
+  ok(jp.data.view === 'join' && jp.data.addingAnother === true && jp.data.currentFamilyName === '隔壁老张家', 'JN-05 已在其他家庭转为追加并切换确认（原拦截已解除）', jp.data);
   jp.submitJoin();
   await wait(5);
-  ok(jp.data.view === 'otherFamily' && jCalls.joinFamily.length === 0, 'JN-05 已在其他家庭拦截，防一人多家庭串号', jp.data.view);
+  ok(jCalls.joinFamily.length === 1, 'JN-13 追加新家庭可执行 joinFamily', jCalls.joinFamily);
+
+  // JN-14 restoreFamily 返回 families 列表含目标家庭 → alreadyInThis（防重复加入）
+  initJoinCalls();
+  jp = makePage(joinDef);
+  facadeStub.restoreFamily = () => Promise.resolve({
+    data: null, error: { code: 'NEED_FAMILY_SELECT' },
+    families: [
+      { familyId: 7, familyName: '豆豆家' },
+      { familyId: 99, familyName: '隔壁老张家' },
+    ],
+  });
+  jp.onLoad({ inviteCode: 'A7K9M2QX' });
+  await wait(10);
+  ok(jp.data.view === 'alreadyInThis', 'JN-14 多家庭列表命中目标家庭时提示已加入');
+  facadeStub.restoreFamily = () => Promise.resolve(jState.restoreResult);
 
   // JN-06 未登录态展示微信登录按钮视图
   initJoinCalls();

@@ -6,7 +6,8 @@
 
 const { cloud } = require('./cloud');
 
-const FAMILY_KEY = 'jiashi_family_ctx_v1';
+const fkeys = require('./family-keys');
+const FAMILY_KEY = fkeys.FAMILY_KEY;
 const ERR = {
   NO_SESSION: { code: 'NO_SESSION', message: '请先登录后再使用家记' },
   NO_FAMILY: { code: 'NO_FAMILY', message: '共享给家人需要先创建或加入家庭' },
@@ -595,10 +596,7 @@ function requireSession() {
   });
 }
 function getFamilyContext() {
-  try {
-    const v = wx.getStorageSync(FAMILY_KEY);
-    return v && typeof v === 'object' ? v : null;
-  } catch (e) { return null; }
+  return fkeys.readCtx();
 }
 function newBatchId() {
   return 'jc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -726,8 +724,13 @@ function itemToRow(payload, ctx) {
 
 function createStore() {
   return require('./chat-sync').wrapStore({
-    // 全量可见条目：不带 family_id 过滤，由 RLS 返回「自己的 + 家庭共享的」
-    list() {
+    // 不带 familyId：RLS 全量可见集（本人私密 + 所属各家共享），供跨家只读搜索/镜像使用。
+    // 带 familyId：当前家视图 = 当前家共享（family_id = familyId）+ 本人私密（family_id IS NULL）。
+    // 权限始终由 RLS 承担，客户端过滤只做展示分组，不作为安全手段。
+    list(options) {
+      const o = (options && typeof options === 'object') ? options
+        : (options !== undefined && options !== null ? { familyId: options } : {});
+      const fid = o.familyId;
       return requireSession().then(function (ctx) {
         if (ctx.error) return { data: null, error: ctx.error };
         const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
@@ -736,10 +739,13 @@ function createStore() {
           .order('created_at', { ascending: false })
           .then(function (r) {
             if (r.error) return { data: null, error: r.error };
-            return {
-              data: (r.data || []).map(function (row) { return rowToItem(row, me); }),
-              error: null,
-            };
+            let items = (r.data || []).map(function (row) { return rowToItem(row, me); });
+            if (fid !== undefined && fid !== null && String(fid) !== '') {
+              items = items.filter(function (it) {
+                return !it.familyId || String(it.familyId) === String(fid);
+              });
+            }
+            return { data: items, error: null };
           }));
       });
     },

@@ -102,9 +102,10 @@ const setupWxml = fs.readFileSync(path.join(__dirname, 'pages/setup/setup.wxml')
 const setupJs = fs.readFileSync(path.join(__dirname, 'pages/setup/setup.js'), 'utf8');
 ok(setupWxml.indexOf('家里还有谁') !== -1 && setupWxml.indexOf('onFamilyMembers') !== -1,
   'AC-10 建家庭表单含一句话成员录入');
-ok(setupJs.indexOf("PENDING_INVITE_KEY = 'jiashi_pending_members_v1'") !== -1 &&
-  setupJs.indexOf('parseInviteNames') !== -1,
-  'AC-11 待邀请名单本地保存，不伪造云端成员');
+const familyKeysJs = fs.readFileSync(path.join(__dirname, 'utils/family-keys.js'), 'utf8');
+ok(familyKeysJs.indexOf("PENDING_INVITE_KEY = 'jiashi_pending_members_v1'") !== -1 &&
+  setupJs.indexOf('parseInviteNames') !== -1 && setupJs.indexOf('savePendingInvites') !== -1,
+  'AC-11 待邀请名单本地按家庭分键保存，不伪造云端成员');
 ok(setupWxml.indexOf('待邀请：{{pendingInviteText}}') !== -1,
   'AC-12 创建后提示待邀请名单与邀请码');
 

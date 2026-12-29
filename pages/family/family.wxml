@@ -3,6 +3,10 @@
     <text class="hero-eyebrow">家庭空间</text>
     <text class="hero-title">{{familyName}}</text>
     <text class="hero-sub">内容默认仅自己可见，标记后家人可见。</text>
+    <view wx:if="{{multiFamily}}" class="family-switch-entry" bindtap="openFamilySwitch">
+      <text>切换家庭 · {{familyList.length}} 个</text>
+      <text class="family-switch-arrow">›</text>
+    </view>
   </view>
 
   <!-- 本周家事摘要卡：任务拉取失败时整体隐藏（digest 为 null），避免「完成 0 件」误导 -->
@@ -96,6 +100,28 @@
       </view>
       <button class="invite-share-btn" open-type="share" disabled="{{!inviteCode}}">发微信邀请卡片</button>
       <text wx:if="{{myRoleIsAdmin}}" class="reset-link" bindtap="resetInvite">重置邀请码（旧码立即作废）</text>
+    </view>
+  </view>
+
+  <!-- 多家庭切换半屏层 -->
+  <view wx:if="{{familySwitchOpen}}" class="sheet-mask" catchtouchmove="noop" bindtap="closeFamilySwitch">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">切换家庭</text>
+        <text class="sheet-close" bindtap="closeFamilySwitch">✕</text>
+      </view>
+      <text class="switch-tip">共享内容按家切换，互不可见；标为「🔒 仅自己」的家藏不随家庭切换，在各家都能查到。</text>
+      <view class="switch-list">
+        <view wx:for="{{familyList}}" wx:key="familyId" class="switch-item" bindtap="switchFamily" data-id="{{item.familyId}}">
+          <view class="switch-main">
+            <text class="switch-name">{{item.familyName || '我的家'}}</text>
+            <text class="switch-meta">{{item.meName || '我'}} · {{item.role || '成员'}} · {{item.memberCount}} 人</text>
+          </view>
+          <text wx:if="{{item.familyId == currentFamilyId}}" class="switch-current">当前</text>
+          <text wx:else class="switch-arrow">›</text>
+        </view>
+      </view>
+      <button class="secondary-button" bindtap="goSetup">＋ 创建或加入另一个家庭</button>
     </view>
   </view>
 </view>

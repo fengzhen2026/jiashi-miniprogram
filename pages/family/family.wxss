@@ -102,3 +102,25 @@
 .sheet-head { display: flex; justify-content: space-between; align-items: center; }
 .sheet-title { font-size: var(--fs-h2); font-weight: var(--fw-bold); }
 .sheet-close { font-size: 32rpx; color: var(--label-4); padding: 8rpx; } /* 关闭符号：非正文字号，FS_EXEMPT */
+
+/* 多家庭切换入口与半屏层 */
+.family-switch-entry {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: var(--sp-4); padding: 12rpx 20rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.28); border-radius: 999rpx;
+  font-size: var(--fs-caption); color: #fff;
+}
+.family-switch-arrow { font-size: var(--fs-body); }
+.switch-tip { display: block; font-size: var(--fs-caption); color: var(--label-2); line-height: 1.6; margin: var(--sp-3) 0 var(--sp-4); }
+.switch-list { margin-bottom: var(--sp-5); }
+.switch-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: var(--sp-4) var(--sp-5); margin-bottom: var(--sp-3);
+  border: 1rpx solid var(--line); border-radius: var(--r-card);
+  background: var(--bg-sunken);
+}
+.switch-main { display: flex; flex-direction: column; gap: 6rpx; }
+.switch-name { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
+.switch-meta { font-size: var(--fs-caption); color: var(--label-2); }
+.switch-current { font-size: var(--fs-caption); color: var(--brand); font-weight: var(--fw-bold); }
+.switch-arrow { font-size: var(--fs-h2); color: var(--label-3); }

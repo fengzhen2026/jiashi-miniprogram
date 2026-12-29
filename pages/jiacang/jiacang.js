@@ -1,8 +1,12 @@
 // 家记页面：纯记录物品/信息放在哪里。非待办，无负责人、无截止。
 // 交互：搜索（含旧位置）、按空间浏览、录入（默认私密）、批量整理、整批撤销。
 const home = require('../../utils/home-store');
+const fkeys = require('../../utils/family-keys');
 
-const VIS_LABEL = { only_me: '仅自己', core_family: '家人可见', family: '家人可见' };
+const VIS_LABEL = { only_me: '🔒 仅自己', core_family: '家人可见', family: '家人可见' };
+// 切家说明条：仅「所属家庭 ≥2 且本会话切过家」出现，用户关闭后本机不再打扰
+const PRIVATE_NOTICE_DISMISSED_KEY = 'jiashi_private_notice_dismissed_v1';
+const SESSION_START_EPOCH = fkeys.currentEpoch();
 // 明文查看/复制二次确认的「已确认」标记（本机一次确认后不再打扰）
 const REVEAL_ACK_KEY = 'jiashi_jiacang_reveal_ack_v1';
 
@@ -205,6 +209,7 @@ Page({
     myName: '',
     loading: false,
     emptyReason: 'none',
+    privateNotice: false,
 
     // 录入弹层
     editorOpen: false,
@@ -255,6 +260,10 @@ Page({
   },
 
   onLoad() { this.resetForm(); },
+  dismissPrivateNotice() {
+    try { wx.setStorageSync(PRIVATE_NOTICE_DISMISSED_KEY, true); } catch (e) {}
+    this.setData({ privateNotice: false });
+  },
   onShow() {
     const recent = home.readRecentTags();
     const catOpts = home.orderByRecent(this._catBaseForMode(), recent.categories);
@@ -270,8 +279,16 @@ Page({
 
   load() {
     const self = this;
-    this.setData({ loading: true });
-    home.createStore().list().then(function (res) {
+    const ctx = fkeys.readCtx() || {};
+    const epoch = fkeys.currentEpoch();
+    this._epoch = epoch;
+    let dismissed = false;
+    try { dismissed = !!wx.getStorageSync(PRIVATE_NOTICE_DISMISSED_KEY); } catch (e) {}
+    // 说明条只在本会话切过家且 ≥2 家时给一次；与「当前家」视图对齐
+    const privateNotice = fkeys.readList().length >= 2 && epoch > SESSION_START_EPOCH && !dismissed;
+    this.setData({ loading: true, privateNotice: privateNotice });
+    home.createStore().list({ familyId: ctx.familyId }).then(function (res) {
+      if (self._epoch !== epoch) return;
       if (res.error) {
         self.setData({ loading: false, all: [], items: [], emptyReason: 'error', showRecommend: false });
         wx.showToast({ title: res.error.message || '加载失败', icon: 'none' });
@@ -292,6 +309,7 @@ Page({
       self.loadMembersBestEffort();
       return home.createStore().listOld();
     }).then(function (oldRes) {
+      if (self._epoch !== epoch) return;
       if (!oldRes || oldRes.error) return;
       self.setData({ oldRows: oldRes.data || [] });
       self.applyView();

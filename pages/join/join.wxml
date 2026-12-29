@@ -21,13 +21,14 @@
     <view class="join-eyebrow">家庭协作邀请</view>
     <view class="join-family">{{familyName}}</view>
     <view class="join-inviter">{{inviterName}} 邀请你加入，一起分担家事</view>
+    <view wx:if="{{addingAnother}}" class="join-hint">你当前在「{{currentFamilyName}}」，加入后将新增这个家庭并切换过去，原有家庭数据仍保留。</view>
 
     <view class="join-field-label">家人怎么称呼你</view>
     <input class="join-input" value="{{displayName}}" bindinput="onDisplayName" maxlength="12" placeholder="如：妈妈 / 老婆" placeholder-class="join-ph" />
     <view class="join-hint">一人多号请用可区分的称呼（如「爸爸-工作号」）；换手机号在微信里换绑即可，数据跟账号走。</view>
 
     <view wx:if="{{errorMsg}}" class="join-error">{{errorMsg}}</view>
-    <button class="primary-button join-btn" loading="{{busy}}" disabled="{{busy}}" bindtap="submitJoin">{{busy ? '正在加入…' : '加入家庭'}}</button>
+    <button class="primary-button join-btn" loading="{{busy}}" disabled="{{busy}}" bindtap="submitJoin">{{busy ? '正在加入…' : (addingAnother ? '加入并切换到这个家' : '加入家庭')}}</button>
     <view class="join-note">加入后，此前记在你称呼名下的「待加入」任务可一键转给你。</view>
   </view>
 
@@ -37,9 +38,4 @@
     <button class="primary-button join-btn" bindtap="enterHome">回到首页</button>
   </view>
 
-  <view wx:if="{{view === 'otherFamily'}}" class="card state-card">
-    <view class="state-title">你已加入其他家庭</view>
-    <view class="muted state-desc">你当前在「{{currentFamilyName}}」。暂不支持直接换绑加入其他家庭，以免任务与提醒串号。</view>
-    <button class="primary-button join-btn" bindtap="enterHome">回到我的家庭</button>
-  </view>
 </view>
