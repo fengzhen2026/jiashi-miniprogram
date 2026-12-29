@@ -210,6 +210,14 @@ Page({
     loading: false,
     emptyReason: 'none',
     privateNotice: false,
+    privateNoticeEligible: false,
+    // 跨家搜索作用域：current = 当前家视图（当前家共享 + 本人私密）；all = 全部（本人可见集合）
+    scope: 'current',
+    multiFamily: false,
+    filterDesc: '换个词，或切换空间分类看看。',
+    // 跨家共享条目只读详情弹层
+    roDetailOpen: false,
+    roItem: null,
 
     // 录入弹层
     editorOpen: false,
@@ -262,7 +270,7 @@ Page({
   onLoad() { this.resetForm(); },
   dismissPrivateNotice() {
     try { wx.setStorageSync(PRIVATE_NOTICE_DISMISSED_KEY, true); } catch (e) {}
-    this.setData({ privateNotice: false });
+    this.setData({ privateNotice: false, privateNoticeEligible: false });
   },
   onShow() {
     const recent = home.readRecentTags();
@@ -282,11 +290,18 @@ Page({
     const ctx = fkeys.readCtx() || {};
     const epoch = fkeys.currentEpoch();
     this._epoch = epoch;
+    this._allPool = null;
+    this._scopeReq = (this._scopeReq || 0) + 1;
+    const multiFamily = fkeys.readList().length >= 2;
     let dismissed = false;
     try { dismissed = !!wx.getStorageSync(PRIVATE_NOTICE_DISMISSED_KEY); } catch (e) {}
-    // 说明条只在本会话切过家且 ≥2 家时给一次；与「当前家」视图对齐
-    const privateNotice = fkeys.readList().length >= 2 && epoch > SESSION_START_EPOCH && !dismissed;
-    this.setData({ loading: true, privateNotice: privateNotice });
+    // 说明条只在本会话切过家且 ≥2 家时给一次；与「当前家」视图对齐（切到「全部」时隐藏）
+    const privateNoticeEligible = multiFamily && epoch > SESSION_START_EPOCH && !dismissed;
+    this.setData({
+      loading: true, multiFamily: multiFamily, scope: 'current',
+      privateNoticeEligible: privateNoticeEligible, privateNotice: privateNoticeEligible,
+      roDetailOpen: false, roItem: null, activeMenuId: null,
+    });
     home.createStore().list({ familyId: ctx.familyId }).then(function (res) {
       if (self._epoch !== epoch) return;
       if (res.error) {
@@ -295,6 +310,7 @@ Page({
         return null;
       }
       const items = res.data || [];
+      self._currentItems = items;
       const recent = home.readRecentTags();
       // 筛选 tab 与录入 chip 共用 spaces：词表 ∪ 条目实际空间，避免词表淘汰/换设备后 tab 缺项；最近使用置前。
       const spOpts2 = home.orderByRecent(home.withUsedSpaces(home.allSpaces(), items), recent.spaces);
@@ -305,21 +321,79 @@ Page({
         categoryIconMap: self._catIconMap(self._catBaseForMode()),
         spaceIconMap: self._spaceIconMap(spOpts2),
       });
+      self.applyView();
       self.refreshSuggests();
       self.loadMembersBestEffort();
       return home.createStore().listOld();
     }).then(function (oldRes) {
-      if (self._epoch !== epoch) return;
-      if (!oldRes || oldRes.error) return;
-      self.setData({ oldRows: oldRes.data || [] });
+      if (self._epoch !== epoch || !oldRes) return;
+      if (!oldRes.error) self.setData({ oldRows: oldRes.data || [] });
       self.applyView();
     });
   },
 
-  // 视图 = 空间筛选 + 关键词搜索（纯客户端，私密不落本地）
+  switchScope(e) {
+    const scope = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.scope;
+    if (scope !== 'current' && scope !== 'all') return;
+    if (scope === 'all' && !this.data.multiFamily) return;
+    if (scope === this.data.scope) return;
+    this.applyScope(scope);
+  },
+
+  // 数据源切换：当前家用已有当前家视图；全部首次按需拉一次 RLS 全量可见集并缓存，来回切换零重复请求。
+  // 权限边界完全由 RLS 承担，客户端过滤只做展示分组。
+  applyScope(scope) {
+    const self = this;
+    if (scope === 'current') {
+      this._scopeReq = (this._scopeReq || 0) + 1;
+      this._applyScopedItems(this._currentItems || [], 'current');
+      return;
+    }
+    if (this._allPool) {
+      this._scopeReq = (this._scopeReq || 0) + 1;
+      this._applyScopedItems(this._allPool, 'all');
+      return;
+    }
+    const reqId = (this._scopeReq || 0) + 1;
+    this._scopeReq = reqId;
+    const epoch = this._epoch;
+    this.setData({ loading: true });
+    home.createStore().list().then(function (res) {
+      if (self._epoch !== epoch || self._scopeReq !== reqId) return;
+      if (res && res.error) {
+        self.setData({ loading: false });
+        wx.showToast({ title: (res.error && res.error.message) || '加载失败', icon: 'none' });
+        return;
+      }
+      self._allPool = (res && res.data) || [];
+      self._applyScopedItems(self._allPool, 'all');
+    }).catch(function () {
+      if (self._epoch !== epoch || self._scopeReq !== reqId) return;
+      self.setData({ loading: false });
+      wx.showToast({ title: '加载失败，请重试', icon: 'none' });
+    });
+  },
+
+  _applyScopedItems(items, scope) {
+    const list = items || [];
+    const recent = home.readRecentTags();
+    const spOpts = home.orderByRecent(home.withUsedSpaces(home.allSpaces(), list), recent.spaces);
+    this.setData({
+      all: list, scope: scope, totalCount: list.length, spaces: spOpts,
+      privateNotice: !!(this.data.privateNoticeEligible && scope === 'current'),
+      activeMenuId: null, roDetailOpen: false, roItem: null, loading: false,
+    });
+    this.applyView();
+    this.refreshSuggests();
+  },
+
+  // 视图 = 作用域（当前家 / 全部）+ 空间筛选 + 归属筛选 + 关键词搜索（纯客户端，私密不落本地）
   applyView() {
     const self = this;
     const store = home.createStore();
+    const curFid = (fkeys.readCtx() || {}).familyId;
+    const famNameMap = {};
+    fkeys.readList().forEach(function (f) { if (f && f.familyId != null) famNameMap[String(f.familyId)] = f.familyName || ''; });
     let list = self.data.all;
     if (self.data.activeSpace !== 'all') {
       const active = self.data.activeSpace;
@@ -339,7 +413,18 @@ Page({
     const searched = store.search(self.data.keyword, list, self.data.oldRows).data || [];
     const decorated = searched.map(function (it) {
       const out = Object.assign({}, it);
-      out.belongLabel = belongLabelOf(it, self.data.belongNameMap);
+      const cross = !!(it.familyId && curFid != null && String(curFid) !== '' && String(it.familyId) !== String(curFid));
+      out.crossFamily = cross;
+      out.sourceName = cross ? (famNameMap[String(it.familyId)] || '所属家庭') : '';
+      // 来源标签只贴他家共享行；本人私密行 family_id 恒为 null，不会带 sourceLabel → 与「🔒 仅自己」天然互斥
+      out.sourceLabel = cross ? ('来源：' + out.sourceName) : '';
+      // 他家归属成员 ID 不在本家 nameMap 里时省略归属徽标，不误判为「已离开成员」
+      if (cross) {
+        const b = it.belongTo || '';
+        out.belongLabel = b === 'family' ? '全家共用' : ((b && self.data.belongNameMap[b]) ? (self.data.belongNameMap[b] + '的') : '');
+      } else {
+        out.belongLabel = belongLabelOf(it, self.data.belongNameMap);
+      }
       out.visibilityLabel = VIS_LABEL[it.visibility] || '仅自己';
       out.private = it.visibility === 'only_me';
       out.iconView = home.iconView(it.title, it.category);
@@ -359,14 +444,18 @@ Page({
       }
       out.matchedOldText = it.matchedOld ? ('记忆中的位置：' + it.matchedOld + ' · 已移动') : '';
       out.stale = it.verifiedAt ? self.isStale(it.verifiedAt) : false;
-      out.canEdit = it.canEdit === true;
+      // 他家记录即使本人是创建者，也在当前家上下文强制只读，防归属 chips/写入落点串家
+      out.canEdit = it.canEdit === true && !cross;
       out.updatedMeta = self.formatMeta(it);
       return out;
     });
-    // 列表页推荐行（R3）：全部 tab · 无搜索词 · 列表非空 · 非弹层/加载态
-    const showRec = !self.data.loading && self.data.activeSpace === 'all' && !self.data.keyword
+    // 列表页推荐行（R3）：全部 tab · 当前家作用域 · 无搜索词 · 列表非空 · 非弹层/加载态
+    const showRec = !self.data.loading && self.data.scope !== 'all' && self.data.activeSpace === 'all' && !self.data.keyword
       && decorated.length > 0 && !self.data.editorOpen && !self.data.reorgOpen && !self.data.historyOpen;
-    self.setData({ items: decorated, emptyReason: decorated.length ? 'none' : (self.data.all.length ? 'filter' : 'empty'), showRecommend: showRec });
+    const filterDesc = self.data.scope === 'all'
+      ? '没有命中，换个关键词试试。'
+      : (self.data.multiFamily ? '换个词、切换空间，或点搜索栏右侧「全部」跨家查找。' : '换个词，或切换空间分类看看。');
+    self.setData({ items: decorated, filterDesc: filterDesc, emptyReason: decorated.length ? 'none' : (self.data.all.length ? 'filter' : 'empty'), showRecommend: showRec });
   },
 
   // 智能推荐数据：标题为空时的 chip 内容（列表行与录入弹层共用同一打分结果）
@@ -626,8 +715,12 @@ Page({
 
   openEdit(e) {
     const id = Number(e.currentTarget.dataset.id);
-    const it = this.data.all.find(function (x) { return x.id === id; });
+    const it = this.data.all.find(function (x) { return x.id === id || String(x.id) === String(id); });
     if (!it) return;
+    if (this.isCrossFamilyItem(it)) {
+      wx.showToast({ title: '其他家庭记录请先切到该家庭再处理', icon: 'none' });
+      return;
+    }
     clearTimeout(this._suggestTimer);
     const si = this.data.spaces.indexOf(it.space);
     const localSecretVal = it.type === 'info' ? home.getSecretValue(it.id) : '';
@@ -1128,9 +1221,61 @@ Page({
     self.load();
   },
 
+  // ---------- 跨家只读搜索：详情与切家处理 ----------
+  isCrossFamilyItem(it) {
+    const curFid = (fkeys.readCtx() || {}).familyId;
+    return !!(it && it.familyId && curFid != null && String(curFid) !== '' && String(it.familyId) !== String(curFid));
+  },
+
+  onItemCardTap(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    const it = (this.data.items || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!it || !it.crossFamily) return;
+    this.setData({ activeMenuId: null, roDetailOpen: true, roItem: it });
+  },
+
+  closeRoDetail() { this.setData({ roDetailOpen: false, roItem: null }); },
+
+  openRoHistory() {
+    const it = this.data.roItem;
+    this.setData({ roDetailOpen: false, roItem: null });
+    if (it) this.openHistory({ currentTarget: { dataset: { id: it.id } } });
+  },
+
+  switchToItemFamily() {
+    const self = this;
+    const it = this.data.roItem;
+    if (!it || !it.familyId) return;
+    wx.showModal({
+      title: '切换到该家庭？',
+      content: '将切换到「' + (it.sourceName || '来源家庭') + '」，切换后你就在该家庭的上下文里，可正常修改或删除这条记录。',
+      confirmText: '切换并处理',
+      cancelText: '先不切',
+      success(res) {
+        if (!res || !res.confirm) return;
+        const store = require('../../utils/store');
+        store.switchFamily(it.familyId).then(function (r) {
+          if (r && r.error) {
+            wx.showToast({ title: (r.error && r.error.message) || '切换失败，请重试', icon: 'none' });
+            return;
+          }
+          self.setData({ roDetailOpen: false, roItem: null });
+          wx.reLaunch({ url: '/pages/jiacang/jiacang' });
+        }).catch(function () {
+          wx.showToast({ title: '切换失败，请重试', icon: 'none' });
+        });
+      },
+    });
+  },
+
   removeItem(e) {
     const self = this;
     const id = Number(e.currentTarget.dataset.id);
+    const target = (this.data.all || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (this.isCrossFamilyItem(target)) {
+      wx.showToast({ title: '其他家庭记录请先切到该家庭再处理', icon: 'none' });
+      return;
+    }
     // 有本机保存的密文时，把「删记录 = 同时销毁本机口令」说清楚，避免用户误以为只是删了云端记录
     const hasLocalSecret = !!home.getSecretValue(id);
     wx.showModal({
@@ -1152,6 +1297,11 @@ Page({
   markVerified(e) {
     const self = this;
     const id = Number(e.currentTarget.dataset.id);
+    const target = (this.data.all || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (this.isCrossFamilyItem(target)) {
+      wx.showToast({ title: '其他家庭记录请先切到该家庭再处理', icon: 'none' });
+      return;
+    }
     home.createStore().update(id, { verifiedAt: new Date().toISOString() }).then(function (res) {
       if (!res.error) { wx.showToast({ title: '已确认仍在', icon: 'success' }); self.load(); }
     });
@@ -1160,6 +1310,10 @@ Page({
   // ---------- 批量整理 ----------
   openReorg() {
     const self = this;
+    if (this.data.scope === 'all') {
+      wx.showToast({ title: '跨家视图不支持批量整理，请先切回当前家', icon: 'none' });
+      return;
+    }
     // 决策 4：整理范围 = 私密 + 物品类（信息类无位置，不参与挪位置）
     const editable = home.organizableItems(self.data.all);
     if (!editable.length) { wx.showToast({ title: '暂无可整理的记录', icon: 'none' }); return; }

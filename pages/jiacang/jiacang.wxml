@@ -11,7 +11,12 @@
   <view class="search-row">
     <input class="search-input" value="{{keyword}}" bindinput="onKeyword" placeholder="搜物品名、位置或以前放过的地方" placeholder-class="ph" confirm-type="search" />
     <text wx:if="{{keyword}}" class="search-clear" bindtap="clearKeyword">×</text>
+    <view wx:if="{{multiFamily}}" class="scope-seg">
+      <text class="scope-opt {{scope === 'current' ? 'on' : ''}}" data-scope="current" bindtap="switchScope">当前家</text>
+      <text class="scope-opt {{scope === 'all' ? 'on' : ''}}" data-scope="all" bindtap="switchScope">全部</text>
+    </view>
   </view>
+  <view wx:if="{{multiFamily && scope === 'all'}}" class="scope-note">全部含各家庭共享给本人可见的与本人私密记录；跨家共享只读（服务号仅查主家庭）。</view>
 
   <view wx:if="{{privateNotice}}" class="private-notice">
     <text class="private-notice-text">标为「🔒 仅自己」的记录不随家庭切换，在各家都能查到</text>
@@ -62,10 +67,10 @@
   </view>
   <view wx:elif="{{emptyReason === 'filter'}}" class="state-card">
     <text class="state-title">没有匹配的记录</text>
-    <text class="state-desc">换个词，或切换到「全部」看看。</text>
+    <text class="state-desc">{{filterDesc}}</text>
   </view>
   <view wx:else>
-    <view wx:for="{{items}}" wx:key="id" class="item-card">
+    <view wx:for="{{items}}" wx:key="id" class="item-card {{item.crossFamily ? 'item-cross' : ''}}" bindtap="onItemCardTap" data-id="{{item.id}}">
       <view class="item-head">
         <text wx:if="{{item.iconView.type === 'emoji'}}" class="item-icon">{{item.iconView.emoji}}</text>
         <view wx:else class="item-icon-initial" style="background:{{item.iconView.bg}};color:{{item.iconView.fg}}">{{item.iconView.char}}</view>
@@ -99,9 +104,13 @@
       <view wx:if="{{item.stale && item.canEdit}}" class="stale-hint" bindtap="markVerified" data-id="{{item.id}}">
         <text>超过 3 个月未确认 · 点此确认还在</text>
       </view>
+      <view wx:if="{{item.sourceLabel}}" class="source-row">
+        <text class="source-tag">{{item.sourceLabel}}</text>
+        <text class="ro-badge">跨家只读</text>
+      </view>
       <view class="item-foot">
         <text class="item-meta">{{item.updatedMeta}}</text>
-        <view class="more-wrap">
+        <view wx:if="{{!item.crossFamily}}" class="more-wrap">
           <text class="more-btn" catchtap="toggleMenu" data-id="{{item.id}}">⋯</text>
           <view wx:if="{{activeMenuId === item.id}}" class="more-menu">
             <view class="more-item" catchtap="openHistory" data-id="{{item.id}}">变更历史</view>
@@ -118,7 +127,7 @@
 
   <view class="fab-row">
     <view class="fab-inner">
-      <view class="fab fab-secondary" hover-class="fab-hover" bindtap="openReorg">批量整理</view>
+      <view wx:if="{{scope !== 'all'}}" class="fab fab-secondary" hover-class="fab-hover" bindtap="openReorg">批量整理</view>
       <view class="fab fab-primary" hover-class="fab-hover" bindtap="openEditor">＋ 记一条</view>
     </view>
   </view>
@@ -126,6 +135,33 @@
   <view class="note-card">
     <text class="note-title">关于家记</text>
     <text class="note-text">家记记录物品与信息放在哪里，不生成待办、不指派给谁。私密记录只你可见，共享记录家人可见；整理后旧位置仍可被搜到。</text>
+  </view>
+
+  <!-- 跨家共享条目只读详情弹层：编辑/删除/核对入口不可用，提供切家后再处理 -->
+  <view wx:if="{{roDetailOpen && roItem}}" class="mask" catchtap="closeRoDetail">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">{{roItem.isInfo ? '信息详情（只读）' : '物品详情（只读）'}}</text>
+        <text class="sheet-close" catchtap="closeRoDetail">×</text>
+      </view>
+      <view class="source-row">
+        <text class="source-tag">来源：{{roItem.sourceName}}</text>
+        <text class="ro-badge">只读</text>
+      </view>
+      <view class="ro-line"><text class="ro-label">名称</text>{{roItem.title}}</view>
+      <view wx:if="{{roItem.location}}" class="ro-line"><text class="ro-label">放在</text>{{roItem.location}}</view>
+      <view wx:if="{{roItem.space}}" class="ro-line"><text class="ro-label">空间</text>{{roItem.space}}</view>
+      <view wx:if="{{roItem.category}}" class="ro-line"><text class="ro-label">分类</text>{{roItem.category}}</view>
+      <view wx:if="{{roItem.belongLabel}}" class="ro-line"><text class="ro-label">归属</text>{{roItem.belongLabel}}</view>
+      <view wx:if="{{roItem.expire}}" class="ro-line"><text class="ro-label">到期</text>{{roItem.expire.label}}</view>
+      <view wx:if="{{roItem.note}}" class="ro-line"><text class="ro-label">备注</text>{{roItem.note}}</view>
+      <view wx:if="{{roItem.updatedMeta}}" class="ro-line"><text class="ro-label">更新</text>{{roItem.updatedMeta}}</view>
+      <view class="ro-source-tip">{{roItem.isInfo ? '具体值可在卡片中点「显示 / 复制」查看。' : ''}}修改、删除或位置核对需先切到「{{roItem.sourceName}}」再处理，避免跨家误写归属。</view>
+      <view class="sheet-actions">
+        <view class="btn btn-ghost" catchtap="openRoHistory">变更历史</view>
+        <view class="btn btn-primary ro-switch-btn" catchtap="switchToItemFamily">切到该家庭再处理</view>
+      </view>
+    </view>
   </view>
 
   <!-- 录入 / 编辑弹层 -->

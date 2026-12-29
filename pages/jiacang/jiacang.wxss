@@ -208,3 +208,34 @@
 }
 .private-notice-text { flex: 1; font-size: var(--fs-caption, 22rpx); color: #8a5a00; line-height: 1.5; }
 .private-notice-close { flex-shrink: 0; font-size: 24rpx; color: #a37a2b; padding: 4rpx 8rpx; }
+
+/* 阶段 1：搜索栏内「当前家 / 全部」作用域切换 */
+.search-input { min-width: 0; }
+.scope-seg {
+  flex-shrink: 0; display: flex; align-items: center;
+  margin-left: 12rpx; padding: 4rpx;
+  background: var(--bg-sunken); border-radius: var(--r-pill);
+}
+.scope-opt {
+  font-size: var(--fs-caption); line-height: 1.4;
+  padding: 8rpx 18rpx; border-radius: var(--r-pill); color: var(--label-2);
+}
+.scope-opt.on { background: var(--bg-elevated); color: var(--brand); font-weight: var(--fw-bold); }
+.scope-note {
+  font-size: var(--fs-caption); color: var(--label-3); line-height: 1.5;
+  margin: calc(-1 * var(--sp-2)) 4rpx var(--sp-3);
+}
+.item-cross { border-color: var(--brand-line); }
+.source-row { display: flex; align-items: center; gap: 12rpx; margin-top: var(--sp-3); }
+.source-tag {
+  font-size: var(--fs-caption); padding: 4rpx 14rpx; border-radius: var(--r-pill);
+  background: var(--brand-subtle); color: var(--brand); white-space: nowrap;
+}
+.ro-badge {
+  font-size: var(--fs-caption); padding: 4rpx 12rpx; border-radius: var(--r-pill);
+  background: var(--bg-sunken); color: var(--label-3);
+}
+.ro-line { margin-top: var(--sp-3); font-size: var(--fs-callout); color: var(--label-1); line-height: 1.6; }
+.ro-label { color: var(--label-3); margin-right: 12rpx; }
+.ro-source-tip { margin-top: var(--sp-4); font-size: var(--fs-caption); color: var(--label-2); line-height: 1.6; }
+.ro-switch-btn { font-size: var(--fs-h2); }
