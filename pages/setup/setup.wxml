@@ -42,8 +42,8 @@
       </view>
 
       <block wx:if="{{tab==='create'}}">
-        <input class="field-input" placeholder="家庭名称，如「我们的家」" value="{{familyName}}" bindinput="onFamilyName" />
-        <input class="field-input" placeholder="家人怎么称呼你，如「妈妈」" value="{{displayName}}" bindinput="onDisplayName" />
+        <input class="field-input" placeholder="家庭名称（1–20 字），如「我们的家」" value="{{familyName}}" maxlength="-1" bindinput="onFamilyName" />
+        <input class="field-input" placeholder="家人怎么称呼你（1–12 字），如「妈妈」" value="{{displayName}}" maxlength="-1" bindinput="onDisplayName" />
         <input class="field-input" placeholder="家里还有谁？选填，如「爸爸、朵朵」" value="{{familyMembersText}}" bindinput="onFamilyMembers" />
         <text class="field-tip">只记为待邀请名单；创建后把邀请码发给他们，各自用微信加入即可。</text>
         <view class="field-input invite-auto">

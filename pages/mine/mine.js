@@ -23,6 +23,13 @@ Page({
     exitTitle: '',
     exitDesc: '',
     exitBtn: '',
+    // 修改称呼自绘弹层
+    nameSheetOpen: false,
+    nameDraft: '',
+    nameDraftLen: 0,
+    nameCur: '',
+    nameError: '',
+    nameBusy: false,
   },
 
   onLoad() {
@@ -35,12 +42,26 @@ Page({
     }
   },
 
+  onHide() {
+    if (this.data.nameSheetOpen && !this.data.nameBusy) this.setData({ nameSheetOpen: false });
+  },
+
   onShow() {
     // 原生 tabBar 盖不住：切走再回来时确认层必须复位，避免误挂
     if (this.data.exitOpen) this.setData({ exitOpen: false });
     this.refreshMode();
     this.refreshCity();
     this.refreshAvatar();
+    this.consumeRenameFlag();
+  },
+
+  // 家庭页点「去修改」跳转过来时自动唤起弹层；一次性读取后立即清除，防下次进 mine 误弹
+  consumeRenameFlag() {
+    const fk = require('../../utils/family-keys');
+    const flag = fk.readRaw(fk.MINE_RENAME_FLAG_KEY);
+    if (!flag) return;
+    fk.removeRaw(fk.MINE_RENAME_FLAG_KEY);
+    if (!store.isDemoMode() && !this.data.nameSheetOpen) this.editMyName();
   },
 
   // 头像只能由本人在自己手机上设置（微信不提供代设），读的是自己那条成员记录。
@@ -160,37 +181,60 @@ Page({
     });
   },
 
-  // 改称呼：只改自己那一条成员记录，服务端 RLS 保证改不到别人。
+  // 改称呼：自绘输入弹层（支持字数实时计数与 1–12 字校验）；只改当前家庭自己那一条记录。
   editMyName() {
-    if (this.data.demoMode) {
+    if (this.data.demoMode || store.isDemoMode()) {
       wx.showToast({ title: '演示模式不支持修改称呼', icon: 'none' });
       return;
     }
-    const self = this;
     const cur = (store.getFamilyContext() || {}).meName || '';
-    wx.showModal({
-      title: '家人怎么称呼我',
-      editable: true,
-      placeholderText: '如：妈妈 / 爸爸 / 爷爷',
-      content: cur,
-      confirmText: '保存',
-      success(res) {
-        if (!res.confirm) return;
-        const v = (res.content || '').trim();
-        if (!v) {
-          wx.showToast({ title: '称呼不能为空', icon: 'none' });
-          return;
-        }
-        if (v === cur) return;
-        store.updateMyName(v).then(function (r) {
-          if (r.error) {
-            wx.showToast({ title: r.error.message || '保存失败', icon: 'none' });
-            return;
-          }
-          self.refreshMode();
-          wx.showToast({ title: '已改为「' + v + '」', icon: 'success' });
-        });
-      },
+    this.setData({
+      nameSheetOpen: true,
+      nameDraft: cur,
+      nameDraftLen: Array.from(cur).length,
+      nameCur: cur,
+      nameError: '',
+      nameBusy: false,
+    });
+  },
+
+  onNameInput(e) {
+    const v = (e && e.detail && e.detail.value) || '';
+    this.setData({ nameDraft: v, nameDraftLen: Array.from(v).length, nameError: '' });
+  },
+
+  closeNameSheet() {
+    if (this.data.nameBusy) return;
+    this.setData({ nameSheetOpen: false, nameError: '' });
+  },
+
+  saveMyName() {
+    const self = this;
+    if (this.data.nameBusy) return;
+    const v = (this.data.nameDraft || '').trim().replace(/\s+/g, ' ');
+    const len = Array.from(v).length;
+    if (!v) { this.setData({ nameError: '称呼不能为空' }); return; }
+    if (len > 12) { this.setData({ nameError: '称呼最多 12 个字' }); return; }
+    if (v === this.data.nameCur) { this.setData({ nameSheetOpen: false }); return; }
+    const fid = (store.getFamilyContext() || {}).familyId;
+    this.setData({ nameBusy: true, nameError: '' });
+    store.updateMyName(v).then(function (r) {
+      // 保存期间切了家：仅关层刷新，不把旧家结果提示到新家页面
+      const nowFid = (store.getFamilyContext() || {}).familyId;
+      if (nowFid == null || fid == null || String(nowFid) !== String(fid)) {
+        self.setData({ nameBusy: false, nameSheetOpen: false });
+        self.refreshMode();
+        return;
+      }
+      if (r && r.error) {
+        self.setData({ nameBusy: false, nameError: (r.error && r.error.message) || '保存失败，请重试' });
+        return;
+      }
+      self.setData({ nameBusy: false, nameSheetOpen: false, nameDraft: v, nameDraftLen: Array.from(v).length, nameCur: v });
+      self.refreshMode();
+      wx.showToast({ title: '称呼已更新', icon: 'success' });
+    }).catch(function () {
+      self.setData({ nameBusy: false, nameError: '保存失败，请检查网络后重试' });
     });
   },
 

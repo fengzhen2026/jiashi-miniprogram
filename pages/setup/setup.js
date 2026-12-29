@@ -276,17 +276,26 @@ Page({
   _doCreateFamily() {
     const self = this;
     const code = this.data.inviteCode;
-    const who = (this.data.displayName || '').trim();
+    const famName = String(this.data.familyName || '').trim().replace(/\s+/g, ' ');
+    const who = (this.data.displayName || '').trim().replace(/\s+/g, ' ');
+    if (!famName || Array.from(famName).length > 20) {
+      this.setData({ familyError: '家庭名需为 1–20 个字' });
+      return;
+    }
     if (!who) {
       this.setData({ familyError: '请先填写家人怎么称呼你，例如「妈妈」' });
+      return;
+    }
+    if (Array.from(who).length > 12) {
+      this.setData({ familyError: '称呼需为 1–12 个字' });
       return;
     }
     if (!/^[A-Z0-9]{6,12}$/.test(code)) {
       this.setData({ familyError: '邀请码需为 6–12 位字母或数字' });
       return;
     }
-    this.setData({ busy: true, familyError: '' });
-    store.createFamily(this.data.familyName || '我们的家', code, who).then(function (r) {
+    this.setData({ busy: true, familyError: '', familyName: famName, displayName: who });
+    store.createFamily(famName, code, who).then(function (r) {
       self.setData({ busy: false });
       if (r.error) {
         self.setData({ familyError: r.error.message || '创建失败，邀请码可能已被占用' });
@@ -312,8 +321,13 @@ Page({
       this.setData({ familyError: '请输入邀请码' });
       return;
     }
+    const who = (this.data.displayName || '').trim();
+    if (Array.from(who).length > 12) {
+      this.setData({ familyError: '称呼需为 1–12 个字' });
+      return;
+    }
     this.setData({ busy: true, familyError: '' });
-    store.joinFamily(code, this.data.displayName || '家人').then(function (r) {
+    store.joinFamily(code, who || '家人').then(function (r) {
       self.setData({ busy: false });
       if (r.error) {
         self.setData({ familyError: r.error.message || '加入失败，请核对邀请码' });

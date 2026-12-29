@@ -102,6 +102,23 @@
 
   <view class="version-note">{{versionNote}}</view>
 
+  <!-- 修改称呼：自绘弹层，带 12 字码点计数与内联报错 -->
+  <view wx:if="{{nameSheetOpen}}" class="exit-mask" catchtap="closeNameSheet" catchtouchmove="noop">
+    <view class="exit-sheet" catchtap="noop">
+      <text class="exit-title">家人怎么称呼我</text>
+      <text class="exit-desc">只修改你在当前家庭里的称呼，不影响其他家庭（1–12 个字）。</text>
+      <view class="name-input-row">
+        <input class="name-input" value="{{nameDraft}}" placeholder="如：妈妈 / 爸爸 / 爷爷" placeholder-class="name-placeholder" maxlength="-1" focus="{{nameSheetOpen}}" bindinput="onNameInput" />
+        <text class="name-count {{nameDraftLen > 12 ? 'over' : ''}}">{{nameDraftLen}}/12</text>
+      </view>
+      <view wx:if="{{nameError}}" class="name-error">{{nameError}}</view>
+      <view class="exit-actions exit-row">
+        <view class="exit-btn exit-ghost" hover-class="exit-btn-hover" catchtap="closeNameSheet">取消</view>
+        <view class="exit-btn name-save-btn {{nameBusy ? 'name-btn-disabled' : ''}}" hover-class="exit-btn-hover" catchtap="saveMyName">{{nameBusy ? '保存中…' : '保存'}}</view>
+      </view>
+    </view>
+  </view>
+
   <!-- 退出确认层：自绘，不依赖原生 wx.showModal -->
   <view wx:if="{{exitOpen}}" class="exit-mask" catchtap="cancelExit">
     <view class="exit-sheet" catchtap="noop">

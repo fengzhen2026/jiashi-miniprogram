@@ -71,3 +71,18 @@
   color: var(--label-3);
   margin-top: var(--sp-2);
 }
+
+/* 修改称呼自绘弹层输入区 */
+.name-input-row {
+  display: flex; align-items: center; gap: 16rpx;
+  margin-top: var(--sp-6); padding: 20rpx 24rpx;
+  border: 1rpx solid var(--line); border-radius: var(--r-control);
+  background: var(--bg-sunken);
+}
+.name-input { flex: 1; min-width: 0; font-size: var(--fs-body); color: var(--label-1); }
+.name-placeholder { color: var(--label-3); }
+.name-count { flex-shrink: 0; font-size: var(--fs-caption); color: var(--label-3); }
+.name-count.over { color: var(--danger); font-weight: var(--fw-bold); }
+.name-error { margin-top: var(--sp-3); font-size: var(--fs-caption); color: var(--danger); line-height: 1.5; }
+.name-save-btn { background: var(--brand); color: #fff; }
+.name-btn-disabled { opacity: 0.6; }

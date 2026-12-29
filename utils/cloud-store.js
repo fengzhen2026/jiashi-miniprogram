@@ -128,9 +128,16 @@ function clearFamilyContext() {
 // 创建家庭：RPC 内部同时建成员记录；display 是创建者在本家庭的称呼。
 // 多家庭下是「追加并切换」，FAMILY_KEY 与 FAMILY_LIST_KEY 原子同批写。
 function createFamily(name, inviteCode, display) {
+  const famName = normalizeTitle(name);
   const who = normalizeTitle(display) || '管理员';
+  if (!famName || Array.from(famName).length > 20) {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_FAMILY_NAME', message: '家庭名需为 1–20 个字' } });
+  }
+  if (Array.from(who).length > 12) {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_NAME', message: '称呼需为 1–12 个字' } });
+  }
   return safe(cloud.database.rpc('create_family', {
-    family_name: name,
+    family_name: famName,
     family_invite_code: inviteCode,
     display: who,
   }).then(function (r) {
@@ -139,7 +146,7 @@ function createFamily(name, inviteCode, display) {
       const ctx = {
         familyId: r.data,
         inviteCode: inviteCode,
-        familyName: name,
+        familyName: famName,
         meId: session ? session.user.id : '',
         meName: who,
         role: '管理员',
@@ -295,6 +302,41 @@ function getFamilyList() {
   return list;
 }
 
+// 切家后后台静默回查云端家庭名/邀请码/本人称呼，纠正其他设备改名造成的本地缓存滞后。
+// 列表对应项始终更新；FAMILY_KEY 仅在 epoch 与 familyId 均未再变时更新，防覆盖后续切家。
+function refreshFamilyProfileAsync(fid, epochAtSwitch) {
+  getSession().then(function (session) {
+    if (!session || !session.user || !session.user.id) return null;
+    const uid = session.user.id;
+    return Promise.all([
+      safe(cloud.database.from('families').select('id, name, invite_code').eq('id', fid).limit(1)),
+      safe(cloud.database.from('family_members').select('family_id, owner_id, display_name, role').eq('family_id', fid).eq('owner_id', uid).limit(1)),
+    ]).then(function (pair) {
+      const fr = pair[0], mr = pair[1];
+      const fRow = (fr && !fr.error && Array.isArray(fr.data))
+        ? fr.data.filter(function (x) { return x && fkeys.sameFamily(x.id, fid); })[0] : null;
+      const mRow = (mr && !mr.error && Array.isArray(mr.data))
+        ? mr.data.filter(function (m) {
+            return m && (!m.owner_id || String(m.owner_id) === String(uid))
+              && (m.family_id == null || fkeys.sameFamily(m.family_id, fid));
+          })[0] : null;
+      const patch = {};
+      if (fRow && fRow.name) { patch.familyName = fRow.name; }
+      if (fRow && fRow.invite_code) { patch.inviteCode = fRow.invite_code; }
+      if (mRow && mRow.display_name) {
+        patch.meName = mRow.display_name;
+        patch.role = mRow.role === 'admin' ? '管理员' : '成员';
+      }
+      if (!patch.familyName && !patch.inviteCode && !patch.meName) return;
+      fkeys.updateListEntry(fid, patch);
+      const cur = getFamilyContext() || {};
+      if (fkeys.currentEpoch() !== epochAtSwitch || !fkeys.sameFamily(cur.familyId, fid)) return;
+      const next = Object.assign({}, cur, patch);
+      fkeys.updateCurrent(next);
+    }).catch(function () {});
+  }).catch(function () {});
+}
+
 // 显式切换到指定家庭：刷新 ctx（家庭名/邀请码/本家称呼/角色）并 bump epoch
 function switchFamily(familyId) {
   if (familyId == null || String(familyId) === '') {
@@ -307,7 +349,8 @@ function switchFamily(familyId) {
       familyId: e.familyId, familyName: e.familyName || '我们的家', inviteCode: e.inviteCode || '',
       meId: e.meId || '', meName: e.meName || '我', role: e.role || '',
     };
-    fkeys.commitFamily(ctx, { role: e.role, displayName: e.meName, memberCount: e.memberCount, joinedAt: e.joinedAt });
+    const epoch = fkeys.commitFamily(ctx, { role: e.role, displayName: e.meName, memberCount: e.memberCount, joinedAt: e.joinedAt });
+    refreshFamilyProfileAsync(ctx.familyId, epoch);
     return { data: ctx, error: null };
   };
   if (entry) return Promise.resolve(done(entry));
@@ -783,21 +826,28 @@ function createTaskStore() {
 // 因此只能改自己那一条，改不到别人。
 function updateMyName(name) {
   const who = normalizeTitle(name);
-  if (!who) return Promise.resolve({ data: null, error: ERR.INVALID_PAYLOAD });
+  if (!who || Array.from(who).length > 12) {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_NAME', message: '称呼需为 1–12 个字' } });
+  }
   return requireIdentity().then(function (ctx) {
     if (ctx.error) return { data: null, error: ctx.error };
     const uid = ctx.session.user.id;
+    const fid = ctx.familyId;
     return safe(cloud.database.from('family_members')
       .update({ display_name: who })
-      .eq('family_id', ctx.familyId)
+      .eq('family_id', fid)
       .eq('owner_id', uid)
       .select()
       .then(function (r) {
         if (r.error) return { data: null, error: r.error };
         if (!Array.isArray(r.data) || !r.data.length) return { data: null, error: ERR.NOT_FOUND };
+        fkeys.updateListEntry(fid, { meName: who });
         const c = getFamilyContext() || {};
-        c.meName = who;
-        setFamilyContext(c);
+        // 在途期间切了家：只回写原家庭列表项，不污染当前家庭的 meName
+        if (fkeys.sameFamily(c.familyId, fid)) {
+          c.meName = who;
+          fkeys.updateCurrent(c);
+        }
         return { data: { meName: who }, error: null };
       }));
   });

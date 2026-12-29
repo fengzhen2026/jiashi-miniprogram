@@ -265,14 +265,22 @@ Page({
       if (!m) return;
       if (m.isVirtual) { this.manageVirtual(m); return; }
       const mine = m.isMe;
-      wx.showModal({
+      const modalOpt = {
         title: mine ? '这是你自己' : '家庭成员',
         content: mine
-          ? '你在这个家庭的称呼是「' + m.name + '」。想改称呼，去「我的 → 家人怎么称呼我」。'
+          ? '你在这个家庭的称呼是「' + m.name + '」。称呼在每个家庭可不同，修改只影响当前家庭。'
           : m.name + ' · ' + m.role + '\n\n你只能以自己的身份操作事务，不能代替家人接下或完成——这样每条记录的责任人才是可信的。',
-        showCancel: false,
-        confirmText: '知道了',
-      });
+        showCancel: mine,
+        confirmText: mine ? '去修改' : '知道了',
+        success(res) {
+          if (!mine || !res || !res.confirm) return;
+          const fk = require('../../utils/family-keys');
+          fk.writeRaw(fk.MINE_RENAME_FLAG_KEY, String(Date.now()));
+          wx.switchTab({ url: '/pages/mine/mine' });
+        },
+      };
+      if (mine) modalOpt.cancelText = '知道了';
+      wx.showModal(modalOpt);
       return;
     }
     const id = e.currentTarget.dataset.id;
