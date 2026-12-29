@@ -36,9 +36,9 @@ function fakeQuery(table) {
   return q;
 }
 const rpcResults = {};
-function fakeRpc(name) {
+function fakeRpc(name, params) {
   const produce = rpcResults[name] || function () { return { data: null, error: null }; };
-  const p = Promise.resolve().then(produce);
+  const p = Promise.resolve().then(function () { return produce(params); });
   return { then: function (fn, rej) { return p.then(fn, rej); }, catch: function (fn) { return p.catch(fn); } };
 }
 
@@ -144,6 +144,106 @@ const REAL_ROWS = [
   ok('FP-32 「复制邀请码」按钮已移除（点码即复制）', fwxml.indexOf('>复制邀请码<') === -1 && fwxml.indexOf('bindtap="copyInvite"') !== -1);
   ok('FP-33 成员横排：scroll-x + 头像我角标', fwxml.indexOf('scroll-x class="members-h"') !== -1 && fwxml.indexOf('me-badge') !== -1);
   ok('FP-34 一人多号：重复称呼检测与口径提示', fjs.indexOf('dupHint') !== -1 && fwxml.indexOf('dup-hint') !== -1 && jwxml.indexOf('一人多号') !== -1);
+
+  // ---------- 7. 方案 0.2 家庭名修改 UI（入口权限 / 校验 / RPC / 同步 / 竞态） ----------
+  ok('FP-35 hero 标题行含按权限裁剪的改名入口',
+    fwxml.indexOf('class="rename-entry" bindtap="openRenameFamily"') !== -1 && fwxml.indexOf('wx:if="{{canRenameFamily}}"') !== -1);
+  ok('FP-36 改名弹层含输入/字数/错误位与滚动穿透防护',
+    fwxml.indexOf('bindinput="onRenameInput"') !== -1 && fwxml.indexOf('bindconfirm="submitRenameFamily"') !== -1 &&
+    fwxml.indexOf('{{renameError}}') !== -1 && (fwxml.match(/catchtouchmove="noop"/g) || []).length >= 3);
+  const fwxss = fs.readFileSync(path.resolve(__dirname, 'pages/family/family.wxss'), 'utf8');
+  ok('FP-37 切换家庭入口在浅底 hero 上高对比可见（非白字）',
+    fwxss.indexOf('.family-switch-entry') !== -1 && !/\.family-switch-entry\s*\{[^}]*color:\s*#fff\s*[;}]/i.test(fwxss));
+
+  // 数据层：20 个 emoji（UTF-16 length=40）按码点计 20 字应放行，21 个 emoji 拦截
+  let lastRenameArgs = null;
+  rpcResults.rename_family = function (params) { lastRenameArgs = params; return { data: params.p_new_name, error: null }; };
+  mem[FAMILY_KEY] = { familyId: 42, meId: 'u1', meName: '爸爸', familyName: '王小明的家', inviteCode: 'AB12CD34', role: '管理员' };
+  const emoji20 = new Array(21).join('🏠');
+  const rEmojiOk = await cloudStore.renameFamily(emoji20);
+  const rEmojiBad = await cloudStore.renameFamily(emoji20 + '🏠');
+  ok('FP-38 renameFamily 按码点计字（20 emoji 通过 / 21 emoji 拦截且不发 RPC）',
+    !rEmojiOk.error && lastRenameArgs.p_new_name === emoji20 && rEmojiBad.error && rEmojiBad.error.code === 'INVALID_NAME');
+
+  // 页面行为：用真实 store 门面 + mock 底层 cloud
+  let familyPageDef = null;
+  global.Page = function (def) { familyPageDef = def; };
+  require('./pages/family/family.js');
+  delete global.Page;
+  function makeFamilyPage() {
+    return Object.assign({}, familyPageDef, {
+      data: JSON.parse(JSON.stringify(familyPageDef.data)),
+      setData(patch) { for (const k in patch) this.data[k] = patch[k]; },
+    });
+  }
+  const fkeys = require('./utils/family-keys');
+  function seedFamilyCtx() {
+    const ctx = { familyId: 42, meId: 'u1', meName: '爸爸', familyName: '王小明的家', inviteCode: 'AB12CD34', role: '管理员' };
+    fkeys.commitFamily(ctx, { role: '管理员', displayName: '爸爸' });
+    return ctx;
+  }
+  const storeFacade = require('./utils/store');
+
+  // 非管理员不打开且提交被拦截
+  seedFamilyCtx();
+  const nonAdmin = makeFamilyPage();
+  nonAdmin.setData({ demoMode: false, canRenameFamily: false, familyName: '王小明的家' });
+  nonAdmin.openRenameFamily();
+  nonAdmin.setData({ renameOpen: true, renameDraft: '越权改名' });
+  lastRenameArgs = null;
+  nonAdmin.submitRenameFamily();
+  ok('FP-39 非创建者入口不打开且 submit 被拦截不发 RPC',
+    nonAdmin.data.renameDraft === '越权改名' && nonAdmin.data.renameError === '仅本家庭创建者可修改家庭名' && lastRenameArgs === null);
+
+  // 空名 / 21 字拦截，不发 RPC
+  seedFamilyCtx();
+  const p1 = makeFamilyPage();
+  p1.setData({ demoMode: false, canRenameFamily: true, familyName: '王小明的家' });
+  p1.openRenameFamily();
+  p1.onRenameInput({ detail: { value: '   ' } });
+  lastRenameArgs = null;
+  p1.submitRenameFamily();
+  const emptyErr = p1.data.renameError;
+  p1.onRenameInput({ detail: { value: new Array(22).join('字') } });
+  p1.submitRenameFamily();
+  ok('FP-40 空名与超 20 字内联报错且不发 RPC', !!emptyErr && !!p1.data.renameError && lastRenameArgs === null, emptyErr + ' | ' + p1.data.renameError);
+
+  // 正常改名：trim+合并空格、同步页面/ctx/列表、关闭弹层
+  seedFamilyCtx();
+  const p2 = makeFamilyPage();
+  p2.setData({ demoMode: false, canRenameFamily: true, familyName: '王小明的家' });
+  p2._epoch = storeFacade.getFamilyEpoch();
+  p2.openRenameFamily();
+  ok('FP-41 openRenameFamily 预填当前家庭名与字数', p2.data.renameOpen === true && p2.data.renameDraft === '王小明的家' && p2.data.renameDraftCount === 5);
+  p2.onRenameInput({ detail: { value: '  张李   之家  ' } });
+  await p2.submitRenameFamily();
+  await new Promise(function (r) { setTimeout(r, 10); });
+  const listAfterRename = storeFacade.getFamilyList() || [];
+  ok('FP-42 改名成功：RPC 参数正确、页面/ctx/列表同步、弹层关闭',
+    lastRenameArgs && lastRenameArgs.p_family_id === 42 && lastRenameArgs.p_new_name === '张李 之家' &&
+    p2.data.familyName === '张李 之家' && p2.data.renameOpen === false &&
+    storeFacade.getFamilyContext().familyName === '张李 之家' &&
+    (listAfterRename.filter(function (x) { return x.familyId === 42; })[0] || {}).familyName === '张李 之家',
+    JSON.stringify({ args: lastRenameArgs, data: p2.data.familyName, ctx: storeFacade.getFamilyContext().familyName }));
+
+  // 切家竞态：请求未回时 epoch 变化，回包不得覆盖当前家名
+  seedFamilyCtx();
+  const p3 = makeFamilyPage();
+  p3.setData({ demoMode: false, canRenameFamily: true, familyName: '王小明的家' });
+  p3._epoch = storeFacade.getFamilyEpoch();
+  p3.openRenameFamily();
+  p3.onRenameInput({ detail: { value: '旧家改名结果' } });
+  let releaseDeferred = null;
+  rpcResults.rename_family = function (params) {
+    return new Promise(function (resolve) { releaseDeferred = function () { resolve({ data: params.p_new_name, error: null }); }; });
+  };
+  p3.submitRenameFamily();
+  await new Promise(function (r) { setTimeout(r, 5); });
+  fkeys.bumpEpoch();
+  releaseDeferred();
+  await new Promise(function (r) { setTimeout(r, 10); });
+  ok('FP-43 改名在途切家后旧回包被 epoch 丢弃并关闭弹层', p3.data.familyName === '王小明的家' && p3.data.renameBusy === false && p3.data.renameOpen === false);
+  rpcResults.rename_family = function (params) { return { data: params.p_new_name, error: null }; };
 
   console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');
   if (fail) process.exitCode = 1;

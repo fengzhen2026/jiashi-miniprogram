@@ -15,6 +15,13 @@ Page({
     membersError: '',
     // 仅创建者（管理员）可重置邀请码
     myRoleIsAdmin: false,
+    // 家庭名修改（方案 0.2）：仅本家庭创建者（myRoleIsAdmin 与云端 owner_id 一致）可见
+    canRenameFamily: false,
+    renameOpen: false,
+    renameDraft: '',
+    renameDraftCount: 0,
+    renameError: '',
+    renameBusy: false,
     // 邀请卡收纳：≥2 真实成员（虚拟占位不计）后卡片隐藏，入口移到成员卡「＋邀请」
     inviteFolded: false,
     membersLoaded: false,
@@ -45,6 +52,7 @@ Page({
         demoMode: false, familyName: '我的家', members: [], realCount: 0, virtualCount: 0,
         inviteCode: '', canSwitch: false, membersError: '', pageState: 'noFamily',
         familyList: [], multiFamily: false, familySwitchOpen: false,
+        canRenameFamily: false, renameOpen: false, renameBusy: false, renameError: '',
       });
       return;
     }
@@ -60,13 +68,14 @@ Page({
       multiFamily: familyList.length >= 2,
       familySwitchOpen: false,
       currentFamilyId: ctx.familyId || '',
+      canRenameFamily: false, renameOpen: false, renameBusy: false, renameError: '',
     });
     store.listMembersDetail().then(function (r) {
       if (self._epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== self._epoch) return;
       const list = (r && Array.isArray(r.data)) ? r.data : [];
       if (r && r.error) {
         // 失败态与空态分开：弱网/会话失效时不再伪装成「还没有家庭成员」。
-        self.setData({ members: [], realCount: 0, virtualCount: 0, membersError: (r.error && r.error.message) || '成员加载失败', membersLoaded: true, inviteFolded: false });
+        self.setData({ members: [], realCount: 0, virtualCount: 0, membersError: (r.error && r.error.message) || '成员加载失败', membersLoaded: true, inviteFolded: false, canRenameFamily: false });
         return;
       }
       const me = list.filter(function (m) { return m.isMe; })[0];
@@ -81,6 +90,7 @@ Page({
         // 正式模式操作者恒为登录用户，不提供视角切换。
         canSwitch: demo,
         myRoleIsAdmin: !demo && !!me && me.role === '管理员',
+        canRenameFamily: !demo && !!me && me.role === '管理员',
         // 待认领虚拟成员不算「有成员」：还没真正进来，邀请仍是高频动作。
         inviteFolded: realCount >= 2,
         membersLoaded: true,
@@ -148,6 +158,59 @@ Page({
     this.setData({ familyList: list, multiFamily: list.length >= 2, familySwitchOpen: true });
   },
   closeFamilySwitch() { this.setData({ familySwitchOpen: false }); },
+
+  // 家庭名修改：仅当前家庭创建者；走 rename_family RPC（服务端再校验 owner_id），成功后同步 ctx 与家庭列表。
+  openRenameFamily() {
+    if (!this.data.canRenameFamily || this.data.demoMode) return;
+    const cur = this.data.familyName || '';
+    this.setData({ renameOpen: true, renameDraft: cur, renameDraftCount: Array.from(cur).length, renameError: '', renameBusy: false });
+  },
+  closeRenameFamily() {
+    if (this.data.renameBusy) return;
+    this.setData({ renameOpen: false, renameError: '' });
+  },
+  onRenameInput(e) {
+    const v = (e && e.detail && typeof e.detail.value === 'string') ? e.detail.value : '';
+    this.setData({ renameDraft: v, renameDraftCount: Array.from(v).length, renameError: '' });
+  },
+  submitRenameFamily() {
+    const self = this;
+    if (this.data.renameBusy) return;
+    if (!this.data.canRenameFamily || this.data.demoMode) {
+      this.setData({ renameError: '仅本家庭创建者可修改家庭名' });
+      return;
+    }
+    // 与 cloud-store normalizeTitle 同口径：去首尾空格、合并连续空白
+    const name = String(this.data.renameDraft || '').trim().replace(/\s+/g, ' ');
+    const len = Array.from(name).length;
+    if (!name) { this.setData({ renameError: '家庭名不能为空' }); return; }
+    if (len > 20) { this.setData({ renameError: '家庭名需为 1–20 个字（当前 ' + len + ' 字）' }); return; }
+    if (name === this.data.familyName) { this.setData({ renameOpen: false }); return; }
+    const epoch = this._epoch;
+    this.setData({ renameBusy: true, renameError: '' });
+    store.renameFamily(name).then(function (r) {
+      // 保存期间切过家则丢弃本次回写并关闭弹层，防止旧家名字覆盖新家标题
+      if (epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== epoch) {
+        self.setData({ renameBusy: false, renameOpen: false });
+        return;
+      }
+      if (!r || r.error) {
+        self.setData({ renameBusy: false, renameError: (r && r.error && r.error.message) || '修改失败，请稍后重试' });
+        return;
+      }
+      const finalName = (r.data && r.data.familyName) || name;
+      self.setData({
+        familyName: finalName,
+        renameOpen: false,
+        renameBusy: false,
+        renameDraft: finalName,
+        familyList: typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : self.data.familyList,
+      });
+      wx.showToast({ title: '家庭名已修改', icon: 'success' });
+    }).catch(function () {
+      self.setData({ renameBusy: false, renameError: '修改失败，请检查网络后重试' });
+    });
+  },
   switchFamily(e) {
     const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
     if (id == null || String(id) === '') return;

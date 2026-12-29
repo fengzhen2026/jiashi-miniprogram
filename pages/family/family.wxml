@@ -1,7 +1,10 @@
 <view class="page">
   <view class="hero">
     <text class="hero-eyebrow">家庭空间</text>
-    <text class="hero-title">{{familyName}}</text>
+    <view class="hero-title-row">
+      <text class="hero-title">{{familyName}}</text>
+      <text wx:if="{{canRenameFamily}}" class="rename-entry" bindtap="openRenameFamily">改名</text>
+    </view>
     <text class="hero-sub">内容默认仅自己可见，标记后家人可见。</text>
     <view wx:if="{{multiFamily}}" class="family-switch-entry" bindtap="openFamilySwitch">
       <text>切换家庭 · {{familyList.length}} 个</text>
@@ -122,6 +125,23 @@
         </view>
       </view>
       <button class="secondary-button" bindtap="goSetup">＋ 创建或加入另一个家庭</button>
+    </view>
+  </view>
+
+  <!-- 修改家庭名半屏层：仅本家庭创建者（canRenameFamily）可打开 -->
+  <view wx:if="{{renameOpen}}" class="sheet-mask" catchtouchmove="noop" bindtap="closeRenameFamily">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">修改家庭名</text>
+        <text class="sheet-close" bindtap="closeRenameFamily">✕</text>
+      </view>
+      <text class="switch-tip">1–20 个字，支持 emoji 与特殊字符；修改后本家庭成员看到的都是新名字。</text>
+      <view class="rename-input-wrap">
+        <input class="rename-input" value="{{renameDraft}}" bindinput="onRenameInput" maxlength="-1" focus="{{renameOpen}}" confirm-type="done" bindconfirm="submitRenameFamily" placeholder="输入家庭名，如：我们家、张李之家" placeholder-class="rename-placeholder" />
+        <text class="rename-count">{{renameDraftCount}}/20</text>
+      </view>
+      <view wx:if="{{renameError}}" class="rename-error">{{renameError}}</view>
+      <button class="primary-button rename-save-btn" loading="{{renameBusy}}" disabled="{{renameBusy}}" bindtap="submitRenameFamily">保存</button>
     </view>
   </view>
 </view>

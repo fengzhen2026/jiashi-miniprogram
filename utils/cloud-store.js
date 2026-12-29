@@ -320,7 +320,8 @@ function switchFamily(familyId) {
 // 修改当前家庭名（仅本家管理员；云端 rename_family 带 p_family_id 校验 owner）
 function renameFamily(newName) {
   const name = normalizeTitle(newName);
-  if (!name || name.length > 20) {
+  // 按 Unicode 码点计字（Array.from），与 SQL CHAR_LENGTH 对齐，避免 emoji 按 UTF-16 length 算 2 被误拦
+  if (!name || Array.from(name).length > 20) {
     return Promise.resolve({ data: null, error: { code: 'INVALID_NAME', message: '家庭名需为 1–20 个字' } });
   }
   const ctx = getFamilyContext() || {};

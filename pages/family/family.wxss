@@ -105,12 +105,12 @@
 
 /* 多家庭切换入口与半屏层 */
 .family-switch-entry {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-top: var(--sp-4); padding: 12rpx 20rpx;
-  border: 1rpx solid rgba(255, 255, 255, 0.28); border-radius: 999rpx;
-  font-size: var(--fs-caption); color: #fff;
+  display: inline-flex; align-items: center; gap: 12rpx;
+  margin-top: var(--sp-4); padding: 10rpx 24rpx;
+  border: 1rpx solid var(--brand-line, #dbe2f0); border-radius: 999rpx;
+  font-size: var(--fs-caption); color: var(--brand); background: #ffffff;
 }
-.family-switch-arrow { font-size: var(--fs-body); }
+.family-switch-arrow { font-size: var(--fs-body); color: var(--brand); }
 .switch-tip { display: block; font-size: var(--fs-caption); color: var(--label-2); line-height: 1.6; margin: var(--sp-3) 0 var(--sp-4); }
 .switch-list { margin-bottom: var(--sp-5); }
 .switch-item {
@@ -124,3 +124,25 @@
 .switch-meta { font-size: var(--fs-caption); color: var(--label-2); }
 .switch-current { font-size: var(--fs-caption); color: var(--brand); font-weight: var(--fw-bold); }
 .switch-arrow { font-size: var(--fs-h2); color: var(--label-3); }
+
+/* 家庭名修改：hero 标题同行右侧入口 + 半屏输入层 */
+.hero-title-row { display: flex; align-items: center; gap: 16rpx; margin-top: var(--sp-3); }
+.hero-title-row .hero-title {
+  margin-top: 0; flex: 1; min-width: 0;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.rename-entry {
+  flex-shrink: 0; font-size: 24rpx; line-height: 1.4;
+  color: var(--brand); background: var(--brand-subtle, #eef2ff);
+  padding: 6rpx 20rpx; border-radius: 999rpx;
+}
+.rename-input-wrap {
+  display: flex; align-items: center; gap: 16rpx;
+  border: 1rpx solid var(--line); border-radius: var(--r-card);
+  background: var(--bg-sunken); padding: 20rpx 24rpx; margin: var(--sp-4) 0 var(--sp-3);
+}
+.rename-input { flex: 1; min-width: 0; font-size: var(--fs-body); color: var(--label-1); }
+.rename-placeholder { color: var(--label-3); }
+.rename-count { flex-shrink: 0; font-size: var(--fs-caption); color: var(--label-3); }
+.rename-error { font-size: var(--fs-caption); color: #b42318; margin-bottom: var(--sp-3); line-height: 1.5; }
+.rename-save-btn { margin-top: var(--sp-3); }
