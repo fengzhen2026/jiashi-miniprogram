@@ -96,6 +96,7 @@
         <text wx:if="{{item.matchedValueText}}" class="value-hit">{{item.matchedValueText}}</text>
       </view>
       <text wx:if="{{item.expire}}" class="expire-tag lv-{{item.expire.level}}">{{item.expire.label}}</text>
+      <text wx:if="{{item.issuer}}" class="item-note">平台：{{item.issuer}}</text>
       <text wx:if="{{item.category}}" class="item-note">分类：{{item.category}}</text>
       <text wx:if="{{item.note}}" class="item-note">{{item.note}}</text>
       <view wx:if="{{item.matchedOldText}}" class="old-hint">
@@ -151,6 +152,7 @@
       <view class="ro-line"><text class="ro-label">名称</text>{{roItem.title}}</view>
       <view wx:if="{{roItem.location}}" class="ro-line"><text class="ro-label">放在</text>{{roItem.location}}</view>
       <view wx:if="{{roItem.space}}" class="ro-line"><text class="ro-label">空间</text>{{roItem.space}}</view>
+      <view wx:if="{{roItem.issuer}}" class="ro-line"><text class="ro-label">平台</text>{{roItem.issuer}}</view>
       <view wx:if="{{roItem.category}}" class="ro-line"><text class="ro-label">分类</text>{{roItem.category}}</view>
       <view wx:if="{{roItem.belongLabel}}" class="ro-line"><text class="ro-label">归属</text>{{roItem.belongLabel}}</view>
       <view wx:if="{{roItem.expire}}" class="ro-line"><text class="ro-label">到期</text>{{roItem.expire.label}}</view>
@@ -222,6 +224,13 @@
             <text wx:else class="suggest-text"><text class="chip-icon-initial" style="background:{{item.iconView.bg}};color:{{item.iconView.fg}}">{{item.iconView.char}}</text> {{item.text}}</text>
             <text class="suggest-src">{{item.source === 'history' ? '上次记过' : '常用'}}</text>
           </view>
+        </view>
+      </view>
+      <view wx:if="{{formMode === 'info'}}" class="field">
+        <text class="field-label">平台 / 发卡方（可选）</text>
+        <input class="field-input" maxlength="20" value="{{form.issuer}}" bindinput="onIssuerInput" placeholder="如：中石化 / 特来电 / 腾讯视频" placeholder-class="ph" />
+        <view wx:if="{{issuerOptions.length}}" class="chip-row chip-row-wrap" style="margin-top:8px;">
+          <view wx:for="{{issuerOptions}}" wx:key="*this" class="chip chip-cat {{form.issuer === item ? 'on' : ''}}" data-v="{{item}}" catchtap="onIssuerTap"><text>{{item}}</text></view>
         </view>
       </view>
       <view wx:if="{{formMode === 'info'}}" class="field">

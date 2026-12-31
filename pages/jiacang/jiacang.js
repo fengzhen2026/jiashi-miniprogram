@@ -228,7 +228,8 @@ Page({
     editorOpen: false,
     editId: null,
     editBelongTo: '',
-    form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '' },
+    form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '' },
+    issuerOptions: [],
     visibilityOptions: [
       { key: 'only_me', label: '仅自己', desc: '只有你能看到', icon: '🔒️' },
       { key: 'core_family', label: '家人可见', desc: '所有已加入家庭的成员可见', icon: '👥️' },
@@ -566,6 +567,8 @@ Page({
       localSecretLock: p.localSecretLock !== undefined ? p.localSecretLock : this.data.localSecretLock,
     });
     Object.assign(p, st);
+    // 平台 chips 随标题/分类变化（常用预置 + 最近用过），选择不打断
+    p.issuerOptions = home.issuerOptions(mergedForm.title, mergedForm.category);
     this.setData(p);
   },
 
@@ -713,7 +716,7 @@ Page({
     let si = spaces.indexOf('其他');
     const catOpts = home.orderByRecent(home.allCategories(), recent.categories);
     this._applySecretPatch({
-      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '' },
+      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '' },
       editBelongTo: '',
       belongConfirmVisible: false,
       belongConfirmTitle: '',
@@ -769,6 +772,7 @@ Page({
         belongTo: it.belongTo || '',
         value: it.type === 'info' ? (it.value || localSecretVal || '') : '',
         expireAt: it.expireAt || '',
+        issuer: it.type === 'info' ? (it.issuer || '') : '',
       },
       formMode: it.type === 'info' ? 'info' : 'item',
       localSecretLock: fromLocalOnly,
@@ -1040,6 +1044,8 @@ Page({
   },
 
   onValueInput(e) { this._applySecretPatch({ 'form.value': e.detail.value }); },
+  onIssuerInput(e) { this.setData({ 'form.issuer': (e.detail.value || '').slice(0, 20) }); },
+  onIssuerTap(e) { this.setData({ 'form.issuer': e.currentTarget.dataset.v || '' }); },
   onQuotaInput(e) {
     const field = e.currentTarget.dataset.field;
     if (!field) return;
@@ -1203,6 +1209,7 @@ Page({
       category: home._norm(f.category), note: home._norm(f.note),
       type: isInfo ? 'info' : 'item',
       value: isInfo ? home._norm(f.value) : '',
+      issuer: isInfo ? home._norm(f.issuer).slice(0, 20) : '',
       expireAt: f.expireAt || '',
       // 敏感分级（决策 3/9）+ 密码标题硬兜底：敏感分类或名称含密码/口令且未开共享 → 值只存本地，云端行 value 置空
       secretLocal: !!(isInfo && (home.isSensitiveCategory(f.category) || isSecretTitle(f.title) || this.data.localSecretLock) && !this.data.secretShared),
@@ -1213,6 +1220,7 @@ Page({
     payload.belongFromName = nameOfBelong(self.data.editBelongTo || '');
     payload.belongToName = nameOfBelong(f.belongTo || '');
     if (payload.category) home.addCustomVocab('category', payload.category);
+    if (isInfo && payload.issuer) home.touchIssuer(payload.issuer);
     const store = home.createStore();
     let task;
     if (self.data.editId) {

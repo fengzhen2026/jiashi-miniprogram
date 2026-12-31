@@ -63,6 +63,57 @@ function checkValueRedline(raw) {
   }
   return null;
 }
+
+// ---------- 平台 / 发卡方（issuer）----------
+// 与「类型/分类」正交：分类决定怎么记（模板/默认提前量），平台决定是哪家的（检索/辨认/去重）。
+// 只做「常用预置（按标题关键词）+ 自定义输入 + 最近用过置顶」；不维护平台主表、不存 logo、不进分类枚举。
+const ISSUER_KEY = 'jiashi_jiacang_recent_issuers_v1';
+const ISSUER_MAX = 20;
+const ISSUER_RECENT_MAX = 6;
+const ISSUER_PRESET_RULES = [
+  { test: /加油/, list: ['中石化', '中石油', '壳牌', '道达尔'] },
+  { test: /充电/, list: ['特来电', '星星充电', '国网e充电', '蔚来', '小桔'] },
+  { test: /礼品卡|购物卡|超市卡/, list: ['京东E卡', '天猫超市', '盒马', '星巴克'] },
+  { test: /会员|视频|音乐|云盘|网盘/, list: ['腾讯视频', '爱奇艺', '优酷', '芒果TV', 'iCloud', '百度网盘', '夸克'] },
+  { test: /保险|保单|车险|交强险/, list: ['人保', '平安', '太平洋'] },
+  { test: /合同|租房/, list: ['自如', '链家'] },
+];
+const ISSUER_DEFAULT_PRESETS = ['中石化', '特来电', '京东E卡', '腾讯视频', '盒马'];
+const ISSUER_NO_PRESET_CATS = ['证件', '账号', '票据', '文件', '合同', '健康'];
+function readRecentIssuers() {
+  try {
+    const v = wx.getStorageSync(ISSUER_KEY);
+    if (Array.isArray(v)) {
+      return v.map(function (x) { return norm(x); }).filter(Boolean).slice(0, ISSUER_RECENT_MAX);
+    }
+  } catch (e) {}
+  return [];
+}
+function touchIssuer(name) {
+  const v = norm(name).slice(0, ISSUER_MAX);
+  if (!v) return '';
+  const list = readRecentIssuers().filter(function (x) { return x !== v; });
+  list.unshift(v);
+  try { wx.setStorageSync(ISSUER_KEY, list.slice(0, ISSUER_RECENT_MAX)); } catch (e) {}
+  return v;
+}
+function issuerPresets(title, category) {
+  const t = norm(title) + ' ' + norm(category);
+  for (let i = 0; i < ISSUER_PRESET_RULES.length; i++) {
+    if (ISSUER_PRESET_RULES[i].test.test(t)) return ISSUER_PRESET_RULES[i].list.slice();
+  }
+  const c = norm(category);
+  if (ISSUER_NO_PRESET_CATS.indexOf(c) >= 0) return [];
+  return ISSUER_DEFAULT_PRESETS.slice();
+}
+function issuerOptions(title, category) {
+  const out = [];
+  readRecentIssuers().concat(issuerPresets(title, category)).forEach(function (x) {
+    const v = norm(x);
+    if (v && out.indexOf(v) < 0) out.push(v);
+  });
+  return out.slice(0, 8);
+}
 // 敏感值本地存储（决策 3/9）：默认只存本机；「共享给家人」显式开启后才上云
 function readSecrets() {
   try {
@@ -606,9 +657,9 @@ function newBatchId() {
 // ---------- 变更历史（V1：事件级日志 + 可见性同步 + 级联清理） ----------
 const HIST_FIELD_LABEL = {
   title: '名称', location: '位置', space: '空间', category: '分类',
-  note: '备注', visibility: '可见性', photoKey: '照片',
+  note: '备注', visibility: '可见性', photoKey: '照片', issuer: '平台',
 };
-const HIST_FIELDS = ['title', 'location', 'space', 'category', 'note'];
+const HIST_FIELDS = ['title', 'location', 'space', 'category', 'note', 'issuer'];
 const HIST_LIMIT = 20;
 
 // 把一次 update 的 patch 与旧行 diff，生成一条事件级摘要；返回 null 表示无变化
@@ -671,6 +722,7 @@ function rowToItem(row, me) {
     location: row.location || '',
     space: row.space || '',
     category: row.category || '',
+    issuer: row.type === 'info' ? (row.issuer || '') : '',
     note: row.note || '',
     photoKey: row.photo_key || '',
     belongTo: row.belong_to || '',
@@ -699,6 +751,7 @@ function itemToRow(payload, ctx) {
     location: norm(payload.location),
     space: norm(payload.space) || '其他',
     category: norm(payload.category),
+    issuer: payload.type === 'info' ? norm(payload.issuer).slice(0, ISSUER_MAX) : '',
     note: norm(payload.note),
     belong_to: norm(payload.belongTo).slice(0, 64),
     visibility: visibility,
@@ -787,6 +840,7 @@ function createStore() {
         if (patch.location !== undefined) row.location = norm(patch.location);
         if (patch.space !== undefined) row.space = norm(patch.space) || '其他';
         if (patch.category !== undefined) row.category = norm(patch.category);
+        if (patch.issuer !== undefined) row.issuer = norm(patch.issuer).slice(0, ISSUER_MAX);
         if (patch.note !== undefined) row.note = norm(patch.note);
         if (patch.type !== undefined) row.type = patch.type === 'info' ? 'info' : 'item';
         if (patch.expireAt !== undefined) row.expire_at = patch.expireAt || null;
@@ -886,7 +940,7 @@ function createStore() {
     updateLocked(id, patch) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       const safePatch = {};
-      ['title', 'location', 'space', 'category', 'note', 'photoKey', 'type', 'value', 'expireAt', 'secretLocal', 'belongTo', 'belongFromName', 'belongToName'].forEach(function (k) {
+      ['title', 'location', 'space', 'category', 'issuer', 'note', 'photoKey', 'type', 'value', 'expireAt', 'secretLocal', 'belongTo', 'belongFromName', 'belongToName'].forEach(function (k) {
         if (patch && patch[k] !== undefined) safePatch[k] = patch[k];
       });
       return this.update(id, safePatch);
@@ -1012,7 +1066,7 @@ function createStore() {
       });
     },
 
-    // 搜索：名称/位置/空间/分类/备注 + 旧位置；命中旧位置时打标。
+    // 搜索：名称/平台/位置/空间/分类/备注 + 旧位置；命中旧位置时打标。
     // 纯客户端过滤，不进本地缓存（私密不落本地，P0 决策）。
     search(keyword, items, oldRows) {
       const kw = norm(keyword).toLowerCase();
@@ -1021,7 +1075,7 @@ function createStore() {
       const hit = (text) => String(text || '').toLowerCase().indexOf(kw) >= 0;
       const result = [];
       (items || []).forEach(function (it) {
-        const base = hit(it.title) || hit(it.location) || hit(it.space) || hit(it.category) || hit(it.note);
+        const base = hit(it.title) || hit(it.location) || hit(it.space) || hit(it.category) || hit(it.note) || hit(it.issuer);
         // 值命中：仅用于筛出条目，结果永不回显原文（安全红线 2）
         const valueHit = !base && hit(it.value);
         const own = base || valueHit;
@@ -1194,6 +1248,7 @@ module.exports = {
   _diffSummary: diffSummary, _visibilityLabel: visLabel,
   isInfoCategory, isSensitiveCategory, checkValueRedline, expireLabel, organizableItems,
   getSecretValue, setSecretValue,
+  issuerPresets, issuerOptions, touchIssuer, readRecentIssuers, ISSUER_MAX,
   INFO_CATEGORIES, SENSITIVE_CATEGORIES,
   inferProfile, INFO_LEVEL_BASE, INFO_FAMILIES, INFO_PROFILE_HINTS,
   _rowToItem: rowToItem,
