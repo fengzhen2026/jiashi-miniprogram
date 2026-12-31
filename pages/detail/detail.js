@@ -699,7 +699,7 @@ Page({
       completeVisible: true,
       receiptText: receiptText,
       receiptHint: amt > 0
-        ? '已按本机金额预填，金额只存本机'
+        ? '已按本机金额预填：金额只存本机，家人看到的回执是「已完成」'
         : (matched
           ? '已按这件事预填一句回执，可直接修改'
           : '写一句回执让家人知道结果，不填记为「已完成」'),

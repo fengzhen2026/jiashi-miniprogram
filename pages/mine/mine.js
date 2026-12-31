@@ -255,6 +255,15 @@ Page({
     wx.showToast({ title: next ? '应用锁已开启' : '应用锁已关闭', icon: 'none' });
   },
 
+  showMoneyLocal() {
+    wx.showModal({
+      title: '金额与额度仅存本机',
+      content: '记录里的金额、信贷/账号额度只保存在这台手机，不上传云端，家人端也看不到（回执里带金额的内容，家人看到的是「已完成」）。换手机、重装或清缓存后会丢失，重新录入即可。',
+      showCancel: false,
+      confirmText: '知道了'
+    });
+  },
+
   showPrivacy() {
     const content = this.data.demoMode
       ? '演示模式的示例数据只存在这台设备，不上传、不登录也能体验；退出演示后会全部清空。正式模式的数据按「仅自己 / 家人可见」分级，只有家庭成员可见。'

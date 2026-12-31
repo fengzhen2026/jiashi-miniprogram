@@ -265,7 +265,7 @@
           <text class="share-box">{{quotaReview ? '☑' : '☐'}}</text>
           <text class="share-text">每月1日提醒核对额度（生成一条周期待办）</text>
         </view>
-        <text class="quota-tip">快照只存在这台手机、不上云；超过复核周期 + 7 天未更新只提示更新，不报低余额。</text>
+        <text class="quota-tip">快照只存在这台手机、不上云，家人看不到；超过复核周期 + 7 天未更新只提示更新，不报低余额。</text>
       </view>
       <view class="field">
         <text class="field-label">{{formMode === 'info' ? '放在哪里（可选，纸质材料的位置）' : '放在哪里'}}</text>
