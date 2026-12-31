@@ -162,6 +162,11 @@
 .more-panel { margin-top: 12rpx; border: 1rpx solid var(--hairline); border-radius: var(--r-control); background: var(--bg); padding: 12rpx 16rpx; }
 .more-scroll { max-height: 36vh; }
 .more-group-title { display: block; font-size: var(--fs-footnote); color: var(--label-3); margin: 10rpx 0 4rpx; }
+/* more-group 分组：此前三处 class 无定义（2026-12-31 全测发现），补最小间距版不改结构 */
+.more-group { margin-top: 2rpx; }
+.more-group:first-child .more-group-title { margin-top: 4rpx; }
+.more-group-chips { row-gap: 8rpx; }
+.chip-more-item { padding: 8rpx 18rpx; font-size: var(--fs-footnote); }
 .more-foot { display: block; font-size: var(--fs-footnote); color: var(--label-3); margin-top: 10rpx; padding-top: 8rpx; border-top: 1rpx solid var(--hairline); }
 .custom-row { display: flex; gap: 12rpx; margin-top: 12rpx; }
 .custom-input { flex: 1; height: 72rpx; background: var(--bg); border: 1rpx solid var(--hairline); border-radius: var(--r-control); padding: 0 var(--sp-3); font-size: var(--fs-callout); }
