@@ -32,8 +32,8 @@
       <button class="secondary-button" bindtap="openAddFamily">创建或加入另一个家庭</button>
     </view>
 
-    <view wx:elif="{{!ctx || !ctx.familyId}}" class="card">
-      <view class="card-title">第二步 · 进入家庭</view>
+    <view wx:elif="{{addMode || !ctx || !ctx.familyId}}" class="card">
+      <view class="card-title">{{addMode ? '创建或加入另一个家庭' : '第二步 · 进入家庭'}}</view>
       <text class="muted">创建家庭后把邀请码发给家人；或输入家人给你的邀请码加入。</text>
 
       <view class="tabs">
@@ -111,7 +111,7 @@
       <text wx:if="{{familyError}}" class="error">{{familyError}}</text>
     </view>
 
-    <view wx:else class="card">
+    <view wx:elif="{{ctx && ctx.familyId}}" class="card">
       <view class="card-title">已就绪</view>
       <text class="muted">家庭：{{ctx.familyName}} · 邀请码：{{ctx.inviteCode}}</text>
       <text wx:if="{{pendingInviteText}}" class="muted">待邀请：{{pendingInviteText}} · 把邀请码发给他们，加入后就是正式成员</text>

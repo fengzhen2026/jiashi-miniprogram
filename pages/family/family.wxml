@@ -6,8 +6,8 @@
       <text wx:if="{{canRenameFamily}}" class="rename-entry" bindtap="openRenameFamily">改名</text>
     </view>
     <text class="hero-sub">内容默认仅自己可见，标记后家人可见。</text>
-    <view wx:if="{{multiFamily}}" class="family-switch-entry" bindtap="openFamilySwitch">
-      <text>切换家庭 · {{familyList.length}} 个</text>
+    <view wx:if="{{canManageFamily}}" class="family-switch-entry" bindtap="onFamilyEntryTap">
+      <text>{{familySwitchText}}</text>
       <text class="family-switch-arrow">›</text>
     </view>
   </view>

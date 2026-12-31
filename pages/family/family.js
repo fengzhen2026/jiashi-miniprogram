@@ -12,6 +12,9 @@ Page({
     inviteCodeDisplay: '',
     demoMode: false,
     canSwitch: false,
+    // 单家庭也可新建/加入第二个家（S0'）：正式模式恒显入口，1 家直达建家页、≥2 家开切家层
+    canManageFamily: false,
+    familySwitchText: '',
     // ready 正常展示 / noFamily 未创建也未加入家庭（给出路，不再展示无效邀请码卡）
     pageState: 'ready',
     membersError: '',
@@ -71,7 +74,8 @@ Page({
       // 未建家庭：引导去 setup 页，而不是展示永远为空的邀请码卡。
       this.setData({
         demoMode: false, familyName: '我的家', members: [], realCount: 0, virtualCount: 0,
-        inviteCode: '', canSwitch: false, membersError: '', pageState: 'noFamily',
+        inviteCode: '', canSwitch: false, canManageFamily: false, familySwitchText: '',
+        membersError: '', pageState: 'noFamily',
         familyList: [], multiFamily: false, familySwitchOpen: false,
         canRenameFamily: false, renameOpen: false, renameBusy: false, renameError: '',
         guestRenameOpen: false, guestRenameBusy: false, guestRenameError: '',
@@ -91,6 +95,8 @@ Page({
       inviteSheetOpen: false,
       familyList: familyList,
       multiFamily: familyList.length >= 2,
+      canManageFamily: !demo,
+      familySwitchText: demo ? '' : (familyList.length >= 2 ? '切换家庭 · ' + familyList.length + ' 个' : '＋ 新建或加入家庭'),
       familySwitchOpen: false,
       currentFamilyId: ctx.familyId || '',
       canRenameFamily: false, renameOpen: false, renameBusy: false, renameError: '',
@@ -177,9 +183,15 @@ Page({
   noop() {},
 
   retryMembers() { this.load(); },
-  goSetup() { wx.navigateTo({ url: '/pages/setup/setup' }); },
+  // 新建/加入另一个家庭：带 mode=add 直达建家表单，不清当前 ctx
+  goSetup() { wx.navigateTo({ url: '/pages/setup/setup?mode=add' }); },
+  // 1 家直达建家表单；≥2 家打开切家半屏层（底部仍可新建/加入）
+  onFamilyEntryTap() {
+    if (this.data.multiFamily) this.openFamilySwitch();
+    else this.goSetup();
+  },
 
-  // 家庭切换器：仅 ≥2 家时露出；列表项显示家庭名 + 本家称呼 + 角色 + 成员数
+  // 家庭切换器：≥2 家时露出；列表项显示家庭名 + 本家称呼 + 角色 + 成员数
   openFamilySwitch() {
     const list = typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : [];
     this.setData({ familyList: list, multiFamily: list.length >= 2, familySwitchOpen: true });

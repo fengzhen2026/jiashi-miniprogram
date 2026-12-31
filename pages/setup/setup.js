@@ -43,6 +43,8 @@ Page({
     // 换设备/清缓存且查出 ≥2 个家庭时强制选一次，禁止静默进任一家
     needPickFamily: false,
     familyPicker: [],
+    // 从家庭页「新建或加入另一个家庭」直达（?mode=add）：保留当前 ctx，展示建家/加入表单
+    addMode: false,
     importOpen: false,
     importCount: 0,
     importTarget: '',
@@ -166,10 +168,31 @@ Page({
     this.setData({ loading: true, loginError: '', familyError: '' });
     store.getSession().then(function (session) {
       if (!session) {
-        self.setData({ loading: false, session: null, ctx: null });
+        self._addMode = false;
+        self.setData({ loading: false, session: null, ctx: null, addMode: false });
         return;
       }
       const ctx = store.getFamilyContext();
+      // 渲染优先级：session → addMode(仅当本地已有 ctx) → 已有 ctx 短路 → 云端恢复/强制选家
+      // _addMode 一次性消费：onShow 重入不覆盖 addMode，也不因 ctx 存在而复活导入弹层
+      if (self._addMode && ctx && ctx.familyId) {
+        self._addMode = false;
+        const pending = readPendingInvites(ctx.familyId);
+        self.setData({
+          loading: false, session: session, ctx: ctx, addMode: true,
+          needPickFamily: false, familyPicker: [],
+          displayName: self.data.displayName || ctx.meName || '',
+          pendingInviteNames: pending,
+          pendingInviteText: pending.join('、'),
+        });
+        // 被身份守卫踢来、会话已静默恢复 → 无感回首页，不再显示登录按钮
+        if (typeof store.takeLoginGuard === 'function' && store.takeLoginGuard()) {
+          self.setData({ addMode: false });
+          wx.reLaunch({ url: '/pages/index/index' });
+          return;
+        }
+        return;
+      }
       if (ctx && ctx.familyId) {
         const pending = readPendingInvites(ctx.familyId);
         self.setData({
@@ -183,14 +206,15 @@ Page({
           wx.reLaunch({ url: '/pages/index/index' });
           return;
         }
-        self.maybeImportPending(ctx);
+        if (!self.data.addMode) self.maybeImportPending(ctx);
         return;
       }
-      // 本地无家庭上下文，尝试从云端恢复
+      // 本地无家庭上下文，尝试从云端恢复（≥2 家且 needPickFamily 优先于 addMode）
       store.restoreFamily().then(function (r) {
         if (r && r.error && r.error.code === 'NEED_FAMILY_SELECT' && Array.isArray(r.families) && r.families.length) {
+          self._addMode = false;
           self.setData({
-            loading: false, session: session, ctx: null, familyError: '',
+            loading: false, session: session, ctx: null, familyError: '', addMode: false,
             needPickFamily: true, familyPicker: r.families,
           });
           return;
@@ -201,7 +225,7 @@ Page({
           needPickFamily: false, familyPicker: [],
           familyError: r && r.error && r.error.code !== 'NO_FAMILY' && r.error.code !== 'NEED_FAMILY_SELECT' ? r.error.message : '',
         });
-        if (ctx2) self.maybeImportPending(ctx2);
+        if (!self.data.addMode && ctx2) self.maybeImportPending(ctx2);
       }).catch(function () {
         self.setData({ loading: false, session: session, ctx: null, familyError: '' });
       });
@@ -408,11 +432,19 @@ Page({
       savePendingInvites(r.data.familyId, names);
       const step = function (i, ok, failed) {
         if (i >= names.length) {
+          const addMode = !!self.data.addMode;
           self.setData({
-            busy: false, ctx: r.data, needPickFamily: false, familyPicker: [],
+            busy: false, ctx: r.data, addMode: false, needPickFamily: false, familyPicker: [],
             pendingInviteNames: ok.map(function (x) { return x.name; }),
             pendingInviteText: ok.map(function (x) { return x.name; }).join('、'),
           });
+          if (addMode) {
+            const tip = '已创建并切换到「' + (r.data.familyName || '新家') + '」'
+              + (failed.length ? '，' + failed.length + ' 个占位失败' : '');
+            wx.showToast({ title: tip, icon: 'none', duration: 1800 });
+            wx.reLaunch({ url: '/pages/index/index' });
+            return;
+          }
           if (failed.length) {
             wx.showToast({ title: '已建 ' + ok.length + ' 个占位，' + failed.length + ' 个失败', icon: 'none', duration: 2000 });
           }
@@ -461,7 +493,13 @@ Page({
         self.setData({ familyError: r.error.message || '加入失败，请核对邀请码' });
         return;
       }
-      self.setData({ ctx: r.data, needPickFamily: false, familyPicker: [] });
+      const addMode = !!self.data.addMode;
+      self.setData({ busy: false, ctx: r.data, addMode: false, needPickFamily: false, familyPicker: [] });
+      if (addMode) {
+        wx.showToast({ title: '已加入「' + (r.data.familyName || '新家') + '」', icon: 'none', duration: 1800 });
+        wx.reLaunch({ url: '/pages/index/index' });
+        return;
+      }
       self.maybeImportPending(r.data);
     });
   },
@@ -483,7 +521,7 @@ Page({
     wx.switchTab({ url: '/pages/index/index' });
   },
 
-  onLoad() {
+  onLoad(options) {
     // 启动页哨兵：即使 app.json 首页被改回本页，未引导用户或演示模式用户也不会被困在登录页。
     // 正式模式已引导的正常路径（onboarding → setup）不拦截。
     if (facade.isDemoMode() || !facade.isOnboarded()) {
@@ -491,6 +529,8 @@ Page({
       wx.reLaunch({ url: '/pages/onboarding/onboarding' });
       return;
     }
+    // 一次性 addMode 标志：仅正式模式带 ?mode=add 时置位，bootstrap 消费后清除
+    this._addMode = !!(options && options.mode === 'add');
     if (!this.data.inviteCode) {
       const code = randomInvite();
       this.setData({ inviteCode: code, inviteDisplay: preset.formatInviteCode(code) });
