@@ -4,6 +4,7 @@ const home = require('../../utils/home-store');
 const fkeys = require('../../utils/family-keys');
 const nameKit = require('../../utils/family-name-kit');
 const quota = require('../../utils/quota');
+const p2Client = require('../../utils/p2-client');
 
 const VIS_LABEL = { only_me: '🔒 仅自己', core_family: '家人可见', family: '家人可见' };
 // 切家说明条：仅「所属家庭 ≥2 且本会话切过家」出现，用户关闭后本机不再打扰
@@ -282,6 +283,44 @@ Page({
     this.resetForm();
     const qid = options && options.quotaEdit;
     if (qid) this._pendingQuotaEdit = qid;
+    // P2 家记分流：服务号家藏草稿经 globalData 通道预填（collect 页 redirectTo 进入）。
+    // 预填在 resetForm 之后执行，覆盖默认值；敏感派生统一走 _applySecretPatch。
+    if (options && options.fromP2) this._applyP2HomePrefill();
+  },
+
+  // P2 家记分流预填：消费一次性通道数据（读后即清），按 homeViewType 设 item/info 模式。
+  // 字段映射：title/category/location/expireAt/note → form.*；value 留空由用户补填（敏感内容不跨页传递）。
+  _applyP2HomePrefill() {
+    const pre = p2Client.consumeHomePrefill();
+    if (!pre) return;
+    this._p2DraftId = pre.draftId || '';
+    this._p2UnionId = pre.unionId || '';
+    const wantInfo = pre.homeViewType === 'info';
+    const catOpts = wantInfo ? home.INFO_CATEGORIES.slice() : this._catBaseForMode();
+    // 服务端推断的分类（证件/物品）不在当前模式白名单时留空，由用户选择
+    const cat = pre.category && catOpts.indexOf(pre.category) >= 0 ? pre.category : '';
+    this._applySecretPatch({
+      formMode: wantInfo ? 'info' : 'item',
+      editorOpen: true,
+      localSecretLock: false,
+      form: {
+        title: pre.title || '',
+        location: pre.location || '',
+        space: '其他',
+        category: cat,
+        note: pre.note || '',
+        visibility: 'only_me',
+        belongTo: '',
+        value: '',
+        expireAt: pre.expireAt || '',
+        issuer: ''
+      },
+      categoryOptions: catOpts,
+      categoryIconMap: this._catIconMap(catOpts),
+      noteOpen: String(pre.note || '').length > 12
+    });
+    this._refreshByMode();
+    wx.showToast({ title: wantInfo ? '已带入服务号信息草稿' : '已带入服务号家记草稿', icon: 'none', duration: 1500 });
   },
   dismissPrivateNotice() {
     try { wx.setStorageSync(PRIVATE_NOTICE_DISMISSED_KEY, true); } catch (e) {}
@@ -1326,6 +1365,12 @@ Page({
       return;
     }
     const savedId = (res && res.data && res.data.id) || self.data.editId;
+    // P2 家记分流：保存成功后回写 chat_drafts.status='confirmed'（与 collect.js 代办口径一致）。
+    // 缺此回写草稿永远 pending，服务号文字链可反复点击导致重复入库（方案 v1.1 漏洞①）。
+    if (self._p2DraftId && self._p2UnionId) {
+      Promise.resolve(p2Client.confirmDraft(self._p2DraftId, self._p2UnionId)).catch(function () {});
+      self._p2DraftId = '';
+    }
     self._persistQuota(savedId, payload);
     // 需求 #15：空间/分类 MRU 置顶；lastType 仅新建路径写，编辑保存不覆盖（修复 D）
     // 模式记忆已由 switchFormMode/applyCategory 的 setLastType 即时落盘，此处仅兜底新建场景

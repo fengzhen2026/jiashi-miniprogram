@@ -52,5 +52,42 @@ module.exports = {
   confirmDraft: confirmDraft,
   syncMirror: syncMirror,
   bind: bind,
-  reportQuota: reportQuota
+  reportQuota: reportQuota,
+  stashHomePrefill: stashHomePrefill,
+  consumeHomePrefill: consumeHomePrefill
 };
+
+/**
+ * P2 家记草稿分流：collect → jiacang 的预填数据通道。
+ * 不走 URL 参数：信息类 value 属敏感内容，且 JSON 编码后长度不可控。
+ * 优先 app.globalData；测试/无 App 环境降级 wx storage；读后即清（一次性消费）。
+ */
+var HOME_PREFILL_KEY = 'jiashi_p2_home_prefill';
+
+function stashHomePrefill(prefill) {
+  if (!prefill) return;
+  try {
+    if (typeof getApp === 'function') {
+      var app = getApp();
+      if (app && app.globalData) { app.globalData[HOME_PREFILL_KEY] = prefill; return; }
+    }
+  } catch (_) { /* 降级走 storage */ }
+  try { wx.setStorageSync(HOME_PREFILL_KEY, prefill); } catch (_) {}
+}
+
+function consumeHomePrefill() {
+  try {
+    if (typeof getApp === 'function') {
+      var app = getApp();
+      if (app && app.globalData && app.globalData[HOME_PREFILL_KEY]) {
+        var p = app.globalData[HOME_PREFILL_KEY];
+        app.globalData[HOME_PREFILL_KEY] = null;
+        return p;
+      }
+    }
+  } catch (_) { /* 降级走 storage */ }
+  var s = null;
+  try { s = wx.getStorageSync(HOME_PREFILL_KEY) || null; } catch (_) {}
+  if (s) { try { wx.removeStorageSync(HOME_PREFILL_KEY); } catch (_) {} }
+  return s;
+}

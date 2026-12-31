@@ -41,11 +41,22 @@ function createDraftFromMessage(text, binding, deps) {
   const dup = pendingDraft ? { record_id: pendingDraft.draft_id, title: payload.title } :
     findDuplicate(store.table('chat_memory_mirror'), binding.family_id, payload.title, now);
   if (dup) {
-    const page = pendingDraft
-      ? 'pages/collect/collect?draft=' + encodeURIComponent(dup.record_id)
-      : 'pages/detail/detail?id=' + encodeURIComponent(dup.record_id);
+    // 按目标表分流跳转：家记类 mirror 记录是 home_items，detail 页（代办详情）打不开，
+    // 改跳家藏列表；pendingDraft 仍走 collect?draft=（小程序分流后自动进家藏预填表单）。
+    let page;
+    let linkText;
+    if (pendingDraft) {
+      page = 'pages/collect/collect?draft=' + encodeURIComponent(dup.record_id);
+      linkText = '打开已有记录 ›';
+    } else if (parsed.target === 'home_items') {
+      page = 'pages/jiacang/jiacang';
+      linkText = '打开家藏查看 ›';
+    } else {
+      page = 'pages/detail/detail?id=' + encodeURIComponent(dup.record_id);
+      linkText = '打开已有记录 ›';
+    }
     return api.sendCustomerText(binding.mp_openid,
-      '「' + payload.title + '」已存在，是否更新？\n' + link(cfg.mpAppId, page, '打开已有记录 ›')
+      '「' + payload.title + '」已存在，是否更新？\n' + link(cfg.mpAppId, page, linkText)
     ).then(function () { return { code: 'DUPLICATE', sent: true, reply: '已存在，是否更新？' }; });
   }
 

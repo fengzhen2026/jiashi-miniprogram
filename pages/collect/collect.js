@@ -444,6 +444,29 @@ Page({
         return;
       }
       self._p2DraftId = res.draft_id;
+      // P2 家记分流：家藏草稿不进代办表单，经 globalData 通道跳 jiacang 预填（方案 v1.1）。
+      // 待办草稿（target_table==='tasks'）走原 _applyDraft 链路，行为零变化。
+      if ((res.target_table || res.parsed_json.targetTable) === 'home_items') {
+        p2Client.stashHomePrefill({
+          title: res.parsed_json.title || '',
+          category: res.parsed_json.category || '',
+          location: res.parsed_json.location || '',
+          space: '',
+          expireAt: res.parsed_json.expireAt || '',
+          note: res.raw_text || '',
+          homeViewType: res.parsed_json.homeViewType || 'item',
+          draftId: res.draft_id,
+          unionId: self._p2UnionId || ''
+        });
+        wx.redirectTo({
+          url: '/pages/jiacang/jiacang?fromP2=1',
+          fail: function () {
+            // redirectTo 失败（页面栈异常等）时 navigateTo 兜底，prefill 已在通道中不丢失
+            wx.navigateTo({ url: '/pages/jiacang/jiacang?fromP2=1' });
+          }
+        });
+        return;
+      }
       const ver = self._inputVersion;
       self.setData({ rawText: res.raw_text || '' }, function () {
         if (ver !== self._inputVersion) return;

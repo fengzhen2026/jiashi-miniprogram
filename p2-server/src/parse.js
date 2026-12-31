@@ -14,6 +14,8 @@ const DRAFT_TTL = 7 * 24 * 3600 * 1000;
 const EXPIRE_HINT = /到期|过期|续保|有效期|证件|护照|保单|医保卡|身份证|户口本|合格证|保修/;
 const LOCATION_HINT = /放|在.*(抽屉|柜子|书架|房间|包|盒子|玄关|书房|客厅|厨房|卧室)|位置/;
 const TASK_HINT = /接|送|提醒|开会|缴费|体检|买|办|交|取|拿|打电话|复诊|上课|下班|回家|待办|完成|改期/;
+// 信息类家藏信号（对应 home-store INFO_CATEGORIES）：命中则 homeViewType='info'，否则 item。
+const INFO_HINT = /密码|口令|账号|卡号|卡券|合同|会员|证件号/;
 
 function normalizeTitle(title) {
   return String(title || '').replace(/[\s，,。.、；;：:！!？?（）()【】\[\]"']/g, '').toLowerCase();
@@ -25,14 +27,14 @@ function classifyRecord(rawText, parsed, opts) {
   const clean = text.replace(/^(待办|家记|物品|信息)\s*[:：]\s*/, '');
   let target = '';
   if (/^待办\s*[:：]/.test(text)) target = 'tasks';
-  else if (/^(家记|物品|信息)\s*[:：]/.test(text)) target = 'memories';
+  else if (/^(家记|物品|信息)\s*[:：]/.test(text)) target = 'home_items';
 
   if (!target) {
     const hasHomeSignal = EXPIRE_HINT.test(clean) || (/^\d{4}-\d{1,2}-\d{1,2}/.test(clean) && !TASK_HINT.test(clean));
     const hasTaskSignal = !!parsed.dueAt || TASK_HINT.test(clean);
-    if (hasHomeSignal && !/^(接|送|提醒|开会|缴费|体检)/.test(clean)) target = 'memories';
+    if (hasHomeSignal && !/^(接|送|提醒|开会|缴费|体检)/.test(clean)) target = 'home_items';
     else if (hasTaskSignal) target = 'tasks';
-    else if (LOCATION_HINT.test(clean)) target = 'memories';
+    else if (LOCATION_HINT.test(clean)) target = 'home_items';
     else target = '';
   }
 
@@ -69,6 +71,8 @@ function parseMessage(rawText, opts) {
     title: title,
     rawText: text,
     targetTable: cls.target,
+    // 家藏草稿双模板标记：info → jiacang 信息表单，item → 物品表单（命名避开代办 draft.viewType）
+    homeViewType: cls.target === 'home_items' && (/^信息\s*[:：]/.test(text) || INFO_HINT.test(clean)) ? 'info' : 'item',
     expireAt: expireAt,
     category: category,
     location: location,
@@ -111,6 +115,7 @@ function draftSummary(payload, target) {
   } else {
     if (payload.expireAt) lines.push('到期：' + payload.expireAt);
     if (payload.location) lines.push('位置：' + payload.location);
+    lines.push('将存入家藏');
   }
   return lines.join('\n');
 }
