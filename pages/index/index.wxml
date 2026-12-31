@@ -267,6 +267,23 @@
         <view class="cal-legend-item"><view class="cal-legend-dot" style="background:#6941c6"></view><text>需跟进</text></view>
         <view class="cal-legend-item"><view class="cal-legend-dot" style="background:#137a54"></view><text>已完成</text></view>
       </view>
+
+      <!-- 即将到期（P0）：固定今天起未来 30 天，不随翻月变化；每任务取最近一次到期日 -->
+      <view wx:if="{{upcomingList.length > 0}}" class="cal-upcoming">
+        <view class="cal-up-head">
+          <text class="cal-up-title">即将到期</text>
+          <view class="cal-up-sub" hover-class="cal-up-sub-hover" bindtap="goFollowup">
+            <text>未来30天</text>
+            <text wx:if="{{upcomingMore > 0}}"> · 还有{{upcomingMore}}条 ›</text>
+          </view>
+        </view>
+        <view wx:for="{{upcomingList}}" wx:key="id" class="cal-up-row" hover-class="cal-up-row-hover" data-id="{{item.id}}" bindtap="goUpcomingDetail">
+          <text class="cal-up-day {{item.dayLabel === '今天' || item.dayLabel === '明天' ? 'cal-up-day-soon' : ''}}">{{item.dayLabel}}</text>
+          <view class="cal-legend-dot cal-up-dot" style="background:{{item.viewType === 'wait_other' ? '#9a6700' : item.viewType === 'follow_up' ? '#6941c6' : '#3157d5'}}"></view>
+          <text class="cal-up-title-text">{{item.title}}</text>
+          <text wx:if="{{item.remindLabel}}" class="cal-up-remind">{{item.remindLabel}}</text>
+        </view>
+      </view>
     </view>
 
     <view wx:if="{{!calHasAny}}" class="cal-empty-tip">这个月还没有安排。用一句话记一件事，就会出现在这里。</view>

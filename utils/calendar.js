@@ -114,9 +114,125 @@ function monthGridMeta(year, month) {
   return { leading: leading, total: total };
 }
 
+// ============ 即将到期列表（P0 · 2026-12-31 方案 v2） ============
+
+var ONE_DAY = 24 * 60 * 60 * 1000;
+
+// 某事务在某年某月命中的「日」数组（1..N）。
+// 与 pages/index/index.js 的月网格口径完全一致：有 repeat 走 expandRepeat 投影，
+// 投影为空（如每学期）或无 repeat 时保留原始 dueAt 当天兜底，不丢项。
+function taskDaysInMonth(dueAt, repeat, year, month, extra) {
+  if (!dueAt) return [];
+  const dueDate = new Date(dueAt);
+  if (isNaN(dueDate.getTime())) return [];
+  const r = String(repeat || '');
+  if (r) {
+    const days = expandRepeat(dueAt, r, year, month, extra || null);
+    if (days.length === 0) {
+      if (dueDate.getFullYear() === year && dueDate.getMonth() + 1 === month) return [dueDate.getDate()];
+      return [];
+    }
+    return days;
+  }
+  if (dueDate.getFullYear() === year && dueDate.getMonth() + 1 === month) return [dueDate.getDate()];
+  return [];
+}
+
+/**
+ * 「即将到期」聚合（纯函数）：从今天起未来 windowDays 天内、每事务取最近一次命中日。
+ * 口径（2026-12-31 拍板，方案 v2）：
+ *   - 每任务只取 nextDue（窗口内最早命中日），重复任务天然去重；
+ *   - 窗口固定 [今天0点, 今天+windowDays)，不随日历翻月变化；
+ *   - 投影覆盖窗口首尾日所属月份集合（最多 3 个自然月，如 1/31 + 30 天 = 3/2）；
+ *   - 排除：无/无效 dueAt、viewType=done、isClosed(t)（作废/软删/关闭）；
+ *     「等对方」保留；无 repeat 逾期事务因命中日早于今天自然落窗外（归顶部提示条）。
+ * options: { windowDays=30, maxRows=5, isClosed(t)->bool, rank(viewType)->number }
+ * 返回 { rows:[{ id, title, dueTs, dayLabel, viewType, remindLabel }], total, more }
+ */
+function collectUpcoming(tasks, now, options) {
+  const opt = options || {};
+  const windowDays = opt.windowDays || 30;
+  const maxRows = opt.maxRows || 5;
+  const isClosed = opt.isClosed || function () { return false; };
+  const rank = opt.rank || function () { return 9; };
+
+  const start0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const endExclusive = start0 + windowDays * ONE_DAY;
+
+  // 窗口覆盖的月份集合：从首日到末日连续枚举（≤3 个自然月）。
+  // 注意不可只取首尾两月：如 1/31 + 30 天 = 3/2，中间的 2 月全月都在窗口内。
+  const months = [];
+  const sd = new Date(start0);
+  const ed = new Date(endExclusive - 1);
+  let my = sd.getFullYear();
+  let mm = sd.getMonth();
+  for (;;) {
+    months.push({ key: my * 12 + mm, year: my, month: mm + 1 });
+    if (my * 12 + mm >= ed.getFullYear() * 12 + ed.getMonth()) break;
+    mm++;
+    if (mm > 11) { mm = 0; my++; }
+  }
+
+  const todayStart = start0;
+  const tomorrowStart = start0 + ONE_DAY;
+  const list = [];
+  const arr = tasks || [];
+  for (let i = 0; i < arr.length; i++) {
+    const t = arr[i];
+    if (!t || !t.dueAt || t.dueAt <= 0) continue;
+    if (t.viewType === 'done') continue;
+    if (isClosed(t)) continue;
+
+    // 生日字段透传，与月网格口径一致（农历生日每年公历日期动态投影）
+    const extra = (t.calendarType === 'lunar' && t.lunarMonth)
+      ? { calendarType: 'lunar', lunarMonth: t.lunarMonth, lunarDay: t.lunarDay, isLeapMonth: t.isLeapMonth }
+      : null;
+
+    let nextDue = 0;
+    for (let m = 0; m < months.length; m++) {
+      const days = taskDaysInMonth(t.dueAt, t.repeat, months[m].year, months[m].month, extra);
+      for (let k = 0; k < days.length; k++) {
+        const ts0 = new Date(months[m].year, months[m].month - 1, days[k]).getTime();
+        if (ts0 < todayStart || ts0 >= endExclusive) continue;
+        if (!nextDue || ts0 < nextDue) nextDue = ts0;
+      }
+    }
+    if (!nextDue) continue;
+
+    // 日期徽标：今天 / 明天 / M月D日
+    let dayLabel;
+    if (nextDue === todayStart) dayLabel = '今天';
+    else if (nextDue === tomorrowStart) dayLabel = '明天';
+    else {
+      const nd = new Date(nextDue);
+      dayLabel = (nd.getMonth() + 1) + '月' + nd.getDate() + '日';
+    }
+
+    // 提醒标记：remind.rules[0].label 且 status='active'；缺失/损坏不显示
+    let remindLabel = '';
+    const rj = t.remind;
+    if (rj && rj.status === 'active' && rj.rules && rj.rules.length && rj.rules[0] && rj.rules[0].label) {
+      remindLabel = rj.rules[0].label;
+    }
+
+    list.push({ id: t.id, title: t.title || '', dueTs: nextDue, dayLabel: dayLabel, viewType: t.viewType || 'todo', remindLabel: remindLabel });
+  }
+
+  // 排序：nextDue 升序；同日按状态权重（rank 小者在前，由调用方注入与今日视图一致的口径）
+  list.sort(function (a, b) {
+    if (a.dueTs !== b.dueTs) return a.dueTs - b.dueTs;
+    return rank(a.viewType) - rank(b.viewType);
+  });
+
+  const rows = list.slice(0, maxRows);
+  return { rows: rows, total: list.length, more: Math.max(0, list.length - maxRows) };
+}
+
 module.exports = {
   WEEK_MAP,
   daysInMonth,
   expandRepeat,
   monthGridMeta,
+  taskDaysInMonth,
+  collectUpcoming,
 };

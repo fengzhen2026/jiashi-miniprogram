@@ -26,6 +26,8 @@ const VIEW_META = {
 
 // 日历圆点颜色：沿用四态色，与首页图例一致，不新增颜色体系。
 const DOT_COLOR = { todo: '#3157d5', wait_other: '#9a6700', follow_up: '#6941c6', done: '#137a54' };
+// 即将到期列表同日排序权重：待我处理 > 需跟进 > 等对方（与今日视图状态优先级一致）
+const UPCOMING_RANK = { todo: 0, follow_up: 1, wait_other: 2, done: 3 };
 const CAL_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 // 重复里「每学期」不投影（学期起止不固定，近似会算错），只在原始日期显示一次。
 
@@ -72,6 +74,9 @@ Page({
     calWeekdays: CAL_WEEKDAYS,
     calTitle: '',             // '2026年12月'
     calCells: [],             // 网格单元：{ empty, day, isToday, dots:[color], timeText, lunarText, moreCount }
+    upcomingList: [],         // 即将到期行：{ id, title, dueTs, dayLabel, viewType, remindLabel }
+    upcomingTotal: 0,
+    upcomingMore: 0,          // 超出前 5 条的剩余数
     calYear: 0,
     calMonth: 0,              // 1-12
     calHasAny: false,         // 当月是否有任何事务，用于空提示
@@ -471,28 +476,14 @@ Page({
   },
 
   // 计算某年某月，某事务命中哪些「日」（1..N）。
+  // 委托 utils/calendar.taskDaysInMonth（与即将到期列表共用同一投影口径，避免两份逻辑漂移）。
   // 规则：有 repeat 走 calendar.expandRepeat 投影；无 repeat 仅在 dueAt 当天出现。
   // 每学期：expandRepeat 返回空（不投影），保留原始 dueAt 当天一次。
   _taskDaysInMonth(t, year, month) {
-    if (!t.dueAt) return [];
-    const dueDate = new Date(t.dueAt);
-    if (isNaN(dueDate.getTime())) return [];
-    const repeat = String(t.repeat || '');
-    if (repeat) {
-      // 生日字段：农历生日每年公历日期不同，传给 calendar 做动态投影；普通事务无此字段，行为不变
-      const birthdayExtra = t.calendarType === 'lunar' && t.lunarMonth
-        ? { calendarType: 'lunar', lunarMonth: t.lunarMonth, lunarDay: t.lunarDay, isLeapMonth: t.isLeapMonth }
-        : null;
-      const days = calendar.expandRepeat(t.dueAt, repeat, year, month, birthdayExtra);
-      // 无投影（如每学期）时，仍保留原始日期当月那次。
-      if (days.length === 0) {
-        if (dueDate.getFullYear() === year && dueDate.getMonth() + 1 === month) return [dueDate.getDate()];
-        return [];
-      }
-      return days;
-    }
-    if (dueDate.getFullYear() === year && dueDate.getMonth() + 1 === month) return [dueDate.getDate()];
-    return [];
+    const birthdayExtra = t.calendarType === 'lunar' && t.lunarMonth
+      ? { calendarType: 'lunar', lunarMonth: t.lunarMonth, lunarDay: t.lunarDay, isLeapMonth: t.isLeapMonth }
+      : null;
+    return calendar.taskDaysInMonth(t.dueAt, t.repeat, year, month, birthdayExtra);
   },
 
   // 构建月视图网格。
@@ -560,10 +551,21 @@ Page({
     }
 
     this._dayBuckets = buckets;
+
+    // 即将到期列表（P0 方案 v2）：固定「今天起未来 30 天」，不随翻月变化；
+    // 每任务取 nextDue 去重；done / isClosed 排除；数据源与月网格同一份 tasks（同源同口径）。
+    const up = calendar.collectUpcoming(tasks, now, {
+      windowDays: 30,
+      maxRows: 5,
+      isClosed: function (t) { return overdueUtil.isClosed(t); },
+      rank: function (vt) { return UPCOMING_RANK[vt] !== undefined ? UPCOMING_RANK[vt] : 9; },
+    });
+
     this.setData({
       calYear: year, calMonth: month,
       calTitle: year + '年' + month + '月',
       calCells: cells, calHasAny: hasAny,
+      upcomingList: up.rows, upcomingTotal: up.total, upcomingMore: up.more,
     });
   },
 
@@ -639,6 +641,12 @@ Page({
   goDayDetail(e) {
     const id = e.currentTarget.dataset.id;
     this.setData({ daySheetOpen: false });
+    if (id) wx.navigateTo({ url: '/pages/detail/detail?id=' + id });
+  },
+
+  // 从「即将到期」列表点行 -> 详情（无弹层，直接跳转）。
+  goUpcomingDetail(e) {
+    const id = e.currentTarget.dataset.id;
     if (id) wx.navigateTo({ url: '/pages/detail/detail?id=' + id });
   },
 
