@@ -58,25 +58,65 @@ function readAmounts(demo) {
 function writeAmounts(map, demo) {
   try { wx.setStorageSync(amountKey(demo), map || {}); return true; } catch (e) { return false; }
 }
+/**
+ * P2-② 起金额键加前缀（g: 压岁钱 / b: 账单），同一 map 内互不撞键。
+ * 历史数据（P2-① 第一版）是纯数字键 = 压岁钱；读取时「前缀键优先 → 纯数字兜底」，写/删时顺手清旧键。
+ * 账单必须只认 b:<id>，绝不回退读纯数字键（否则会被旧压岁钱同 id 的金额污染）。
+ */
+function localKey(kind, id) {
+  const k = String(id == null ? '' : id).trim();
+  return k ? (kind || 'g') + ':' + k : '';
+}
+
+function lookupAmount(map, kind, id) {
+  const m = map || {};
+  const p = localKey(kind, id);
+  if (p && Number(m[p]) > 0) return Math.round(Number(m[p]) * 100) / 100;
+  if ((kind || 'g') === 'g') {
+    const legacy = Number(m[String(id)]);
+    if (legacy > 0) return Math.round(legacy * 100) / 100;
+  }
+  return 0;
+}
+
+/** 一次性迁移：把旧纯数字键搬成 g:<id> 并删旧键（只在 listGifts 开头调用，幂等） */
+function migrateLegacyAmounts(demo) {
+  const m = readAmounts(demo);
+  let changed = false;
+  Object.keys(m).forEach(function (k) {
+    if (/^\d+$/.test(k)) {
+      const v = Number(m[k]);
+      if (v > 0 && !m['g:' + k]) m['g:' + k] = Math.round(v * 100) / 100;
+      delete m[k];
+      changed = true;
+    }
+  });
+  if (changed) writeAmounts(m, demo);
+  return changed;
+}
+
 function setAmount(id, amount, demo) {
   if (id === null || id === undefined || id === '') return false;
   const n = Math.round(Number(amount) * 100) / 100;
   if (!isFinite(n) || n <= 0) return false;
   const m = readAmounts(demo);
-  m[String(id)] = n;
+  m[localKey('g', id)] = n;
+  delete m[String(id)]; // 迁移：旧纯数字键一并清掉，防同一记录出现双份
   return writeAmounts(m, demo);
 }
 function getAmount(id, demo) {
   if (id === null || id === undefined || id === '') return 0;
-  const m = readAmounts(demo);
-  const n = Number(m[String(id)]);
-  return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  return lookupAmount(readAmounts(demo), 'g', id);
 }
 function removeAmount(id, demo) {
   if (id === null || id === undefined || id === '') return false;
   const m = readAmounts(demo);
-  if (!Object.prototype.hasOwnProperty.call(m, String(id))) return true;
-  delete m[String(id)];
+  const p = localKey('g', id);
+  const legacy = String(id);
+  const has = Object.prototype.hasOwnProperty.call(m, p) || Object.prototype.hasOwnProperty.call(m, legacy);
+  if (!has) return true;
+  delete m[p];
+  delete m[legacy];
   return writeAmounts(m, demo);
 }
 
@@ -105,8 +145,8 @@ function amountOf(item, meId, map) {
   if (!item) return '—';
   if (String(item.ownerId || '') !== String(meId || '')) return '— · 仅记录人可见';
   const m = map || readAmounts();
-  const n = Number(m[String(item.id)]);
-  if (!isFinite(n) || n <= 0) return '—';
+  const n = lookupAmount(m, 'g', item.id);
+  if (!(n > 0)) return '—';
   return fmtYuan(n);
 }
 
@@ -129,8 +169,8 @@ function sumOf(items, meId, map) {
   let total = 0;
   let missing = false;
   mine.forEach(function (it) {
-    const n = Number(m[String(it.id)]);
-    if (!isFinite(n) || n <= 0) missing = true;
+    const n = lookupAmount(m, 'g', it.id);
+    if (!(n > 0)) missing = true;
     else total += Math.round(n * 100) / 100;
   });
   if (missing) return { count: count, totalVisible: false, totalText: '—', mixed: false, missing: true };
@@ -247,6 +287,7 @@ function getFamilyContext() { return fkeys.readCtx(); }
 
 function listGifts(opts) {
   const o = opts || {};
+  migrateLegacyAmounts(); // 旧纯数字金额键 → g:<id>（幂等，仅首次真正写盘）
   return requireSession().then(function (ctx) {
     if (ctx.error) return { data: null, error: ctx.error };
     const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
@@ -371,6 +412,9 @@ module.exports = {
   getAmount: getAmount,
   removeAmount: removeAmount,
   amountKey: amountKey,
+  localKey: localKey,
+  lookupAmount: lookupAmount,
+  migrateLegacyAmounts: migrateLegacyAmounts,
   // 纯函数
   parseAmount: parseAmount,
   fmtYuan: fmtYuan,

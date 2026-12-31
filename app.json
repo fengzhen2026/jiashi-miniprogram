@@ -18,6 +18,7 @@
     "pages/archive-borrow/archive-borrow",
     "pages/archive-lottery/archive-lottery",
     "pages/archive-gift/archive-gift",
+    "pages/archive-bills/archive-bills",
     "pages/recycle/recycle",
     "pages/join/join"
   ],

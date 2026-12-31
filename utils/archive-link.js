@@ -19,9 +19,9 @@
 
 const remind = require('./remind');
 
-const DERIVED_KINDS = ['expire', 'return', 'draw', 'birthday'];
-const SOURCE_KINDS = ['expire', 'return', 'draw']; // 带 sourceId 的派生待办
-const KIND_LABEL = { expire: '到期', return: '还书', draw: '摇号', birthday: '生日' };
+const DERIVED_KINDS = ['expire', 'return', 'draw', 'birthday', 'bill'];
+const SOURCE_KINDS = ['expire', 'return', 'draw', 'bill']; // 带 sourceId 的派生待办
+const KIND_LABEL = { expire: '到期', return: '还书', draw: '摇号', birthday: '生日', bill: '扣费' };
 const LEAD_OPTIONS = [0, 1, 3, 7, 15, 30, 90]; // 提前天数可选项（当天 / 提前1/3/7/15/30/90天）
 
 function isDemoGuard(demo) { return !!demo; }
@@ -202,6 +202,55 @@ function returnPayload(card, book, dueDate, opts) {
   });
 }
 
+// ---------- 账单与订阅（P2-②）：到期扣费 / 缴费、试用转正 ----------
+/** 到期口径：试用期内（trial_end ≥ 今天）→ due=trial_end、提前 1 天；否则 due=next_date、提前 remind_before 天 */
+function billDueOf(bill, now) {
+  if (!bill) return null;
+  const trial = bill.trialEnd || '';
+  const dn = trial ? daysUntil(trial, now) : null;
+  if (trial && dn !== null && dn >= 0) return { due: trial, lead: 1, trial: true };
+  return { due: bill.nextDate || '', lead: Math.max(0, Number(bill.remindBefore) || 0), trial: false };
+}
+
+function billTitleOf(bill, trial) {
+  const suffix = trial ? ' 试用到期' : (bill.billType === 'utility' ? ' 缴费' : ' 扣费');
+  return String(bill.title || '').trim() + suffix;
+}
+
+function billPayload(bill, seq, opts) {
+  const o = opts || {};
+  const d = billDueOf(bill, o.now);
+  const vis = bill.visibility === 'only_me' ? 'only_me' : 'core_family';
+  return baseTask({
+    title: billTitleOf(bill, d.trial),
+    sourceLabel: '账单与订阅',
+    assignee: o.meName || '我',
+    assigneeId: o.meId || '',
+    state: o.meId ? 'active' : 'pending',
+    visibility: vis,
+    dueAt: dateToTs(d.due),
+    kind: 'bill',
+    meta: {
+      advanceDays: d.lead,
+      sourceType: 'bill',
+      billType: bill.billType || 'subscription',
+      period: bill.period || 'monthly',
+    },
+    sourceId: String(bill.id),
+    sourceSeq: seq || 1,
+    remind: remind.buildLeadRemind(d.lead),
+  });
+}
+
+/** 派生条件：在用 + 有下次日期 + 未签代扣 + 未关提醒 */
+function billDesired(bill) {
+  if (!bill || !bill.id || !bill.nextDate) return false;
+  if (bill.status === 'stopped') return false;
+  if (bill.autoDebit) return false;
+  if (bill.remindOff) return false;
+  return true;
+}
+
 // ---------- 编排实现 ----------
 // reason: 'replaced'（存档改期作废旧条）/ 'closed'（源关闭提醒）/ 'deleted'（源记录被删）。
 // 软删前写入 meta.reason，回收站据此展示来源提示；update 失败不阻断删除。
@@ -319,6 +368,58 @@ function syncDrawTask(taskStore, item, opts) {
   });
 }
 
+// ---------- 账单与订阅：派生与完成推进 ----------
+function syncBillTask(taskStore, bill, opts) {
+  const o = opts || {};
+  if (!bill || !bill.id || isDemoGuard(o.demo)) return Promise.resolve({ data: { action: 'skipped' }, error: null });
+  return syncDerived(taskStore, {
+    kind: 'bill',
+    sourceId: String(bill.id),
+    desired: billDesired(bill),
+    buildPayload: function (seq) { return billPayload(bill, seq, o); },
+  });
+}
+
+/**
+ * 完成派生待办后的周期推进：
+ *   next_date 推进一个周期（锚点日固定、月末钳制）；若仍 ≤ 今天则继续推进（guard ≤ 120 防死循环）；
+ *   回写账单后若传了 taskStore，再按新日期派生「下一期」待办（新 source_seq）。
+ */
+function onBillTaskDone(task, adapters) {
+  if (!task || task.kind !== 'bill' || !sourceIdOf(task)) return Promise.resolve({ data: { handled: false }, error: null });
+  const a = adapters || {};
+  const billStore = require('./bill-store');
+  const getBill = a.getBill || function (id) { return billStore.getBill(String(id)); };
+  const updateBill = a.updateBill || function (id, patch) { return billStore.updateBill(String(id), patch); };
+  const now = a.now || Date.now();
+  return Promise.resolve(getBill(String(sourceIdOf(task)))).then(function (r) {
+    if (!r || r.error || !r.data) return { data: { handled: false }, error: null };
+    const bill = r.data;
+    if (!bill.nextDate) return { data: { handled: false }, error: null };
+    let next = billStore.nextPeriodDate(bill.nextDate, bill.period, bill.anchorDay);
+    let guard = 0;
+    while (next && daysUntil(next, now) <= 0 && guard < 120) {
+      next = billStore.nextPeriodDate(next, bill.period, bill.anchorDay);
+      guard++;
+    }
+    if (!next) return { data: { handled: false }, error: null };
+    // 带 anchorDay：推进后保留原锚点日（1/31 → 2/28 → 3/31 不漂移）
+    return Promise.resolve(updateBill(bill.id, { nextDate: next, anchorDay: bill.anchorDay || 0 })).then(function (u) {
+      if (u && u.error) return { data: null, error: u.error };
+      const updated = (u && u.data) || bill;
+      if (!a.taskStore) return { data: { handled: true, nextDate: next, task: null }, error: null };
+      return syncBillTask(a.taskStore, updated, {
+        meId: a.meId || '', meName: a.meName || '我', demo: a.demo, now: now,
+      }).then(function (sr) {
+        if (sr && sr.error) return { data: { handled: true, nextDate: next, task: null }, error: sr.error };
+        return { data: { handled: true, nextDate: next, task: (sr && sr.data && sr.data.task) || null }, error: null };
+      });
+    });
+  }).catch(function (e) {
+    return { data: null, error: { code: 'CLIENT_EXCEPTION', message: (e && e.message) || String(e) } };
+  });
+}
+
 // ---------- 借阅卡 ----------
 function createReturnTask(taskStore, opts) {
   const o = opts || {};
@@ -411,6 +512,14 @@ function onDerivedTaskRemoved(task, adapters) {
       .then(function () { return { data: { handled: true }, error: null }; })
       .catch(function () { return { data: { handled: false }, error: null }; });
   }
+  if (kind === 'bill') {
+    const up = a.updateBill || function (id, patch) {
+      return require('./bill-store').updateBill(String(id), patch);
+    };
+    return Promise.resolve(up(String(task.sourceId), { remindOff: true }))
+      .then(function () { return { data: { handled: true }, error: null }; })
+      .catch(function () { return { data: { handled: false }, error: null }; });
+  }
   return Promise.resolve({ data: { handled: false }, error: null });
 }
 
@@ -436,6 +545,12 @@ module.exports = {
   returnPayload: returnPayload,
   syncExpireTask: syncExpireTask,
   syncDrawTask: syncDrawTask,
+  syncBillTask: syncBillTask,
+  billDesired: billDesired,
+  billDueOf: billDueOf,
+  billTitleOf: billTitleOf,
+  billPayload: billPayload,
+  onBillTaskDone: onBillTaskDone,
   createReturnTask: createReturnTask,
   renewReturnTask: renewReturnTask,
   completeReturnTask: completeReturnTask,

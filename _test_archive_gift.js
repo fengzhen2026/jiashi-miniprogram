@@ -111,15 +111,25 @@ async function main() {
   delete mem[gift.KEY_LIVE];
   delete mem[gift.KEY_DEMO];
   gift.setAmount(11, 200);
-  ok(mem[gift.KEY_LIVE] && mem[gift.KEY_LIVE]['11'] === 200, 'T3a 正式模式写 jiashi_archive_amount_v1');
+  ok(mem[gift.KEY_LIVE] && mem[gift.KEY_LIVE]['g:11'] === 200, 'T3a 正式模式写 jiashi_archive_amount_v1[g:11]');
   mem['jiashi_mode_v1'] = 'demo';
   gift.setAmount(12, 500);
-  ok(mem[gift.KEY_DEMO] && mem[gift.KEY_DEMO]['12'] === 500, 'T3b 演示模式写 demo_archive_amount_v1');
-  ok(!mem[gift.KEY_LIVE]['12'], 'T3c 演示金额不串正式键');
+  ok(mem[gift.KEY_DEMO] && mem[gift.KEY_DEMO]['g:12'] === 500, 'T3b 演示模式写 demo_archive_amount_v1[g:12]');
+  ok(!mem[gift.KEY_LIVE]['g:12'], 'T3c 演示金额不串正式键');
   ok(gift.getAmount(12) === 500 && (delete mem['jiashi_mode_v1'], gift.getAmount(12) === 0), 'T3d 切回正式模式读不到演示金额');
   ok(gift.getAmount(11) === 200, 'T3e 正式键金额仍在');
   gift.removeAmount(11);
-  ok(!mem[gift.KEY_LIVE]['11'], 'T3f removeAmount 删除键');
+  ok(!mem[gift.KEY_LIVE]['g:11'], 'T3f removeAmount 删除键');
+  // T3g P2-② 共用金额键：前缀隔离 + 旧纯数字键兜底/迁移
+  mem[gift.KEY_LIVE] = { '1': 999 };                     // 旧版压岁钱纯数字键
+  ok(gift.getAmount(1) === 999, 'T3g 旧纯数字键仍可读（兼容）');
+  mem[gift.KEY_LIVE]['b:1'] = 25;                        // 账单同 id 写入
+  ok(gift.getAmount(1) === 999 && gift.lookupAmount(mem[gift.KEY_LIVE], 'b', 1) === 25, 'T3h 同 id 的 g: 与 b: 互不串值');
+  ok(gift.lookupAmount(mem[gift.KEY_LIVE], 'b', 2) === 0, 'T3i 账单不回退读纯数字键');
+  ok(gift.migrateLegacyAmounts(false) === true && mem[gift.KEY_LIVE]['g:1'] === 999 && !('1' in mem[gift.KEY_LIVE]), 'T3j 迁移：纯数字键搬成 g:<id> 并删旧键');
+  ok(gift.migrateLegacyAmounts(false) === false, 'T3k 迁移幂等');
+  gift.setAmount(1, 1200);
+  ok(mem[gift.KEY_LIVE]['g:1'] === 1200 && mem[gift.KEY_LIVE]['b:1'] === 25, 'T3l 改压岁钱金额不影响账单金额');
   mem[gift.KEY_LIVE] = {}; mem[gift.KEY_DEMO] = {};
 
   // ---------- T4 行映射与白名单（无 amount） ----------
@@ -150,12 +160,12 @@ async function main() {
   const c1 = await gift.createGift({ giver: '姥姥', giftDate: '2026-02-17', belongTo: 'kid1', belongName: '小满', note: '过年红包', amount: '1000' });
   ok(c1.data && c1.data.id === 1 && c1.data.visibility === 'family' && c1.data.familyId === 7, 'T5a createGift 成功返回条目', c1.error);
   ok(be._rows[0].giver === '姥姥' && !('amount' in be._rows[0]), 'T5b 云端行无金额');
-  ok(gift.getAmount(1) === 1000 && mem[gift.KEY_LIVE]['1'] === 1000, 'T5c 本机金额键写入（云端成功后）');
+  ok(gift.getAmount(1) === 1000 && mem[gift.KEY_LIVE]['g:1'] === 1000, 'T5c 本机金额键写入（云端成功后，键 g:<id>）');
 
   // insert 失败：本机不产生孤儿键
   gift._useBackend(makeBackend({ failInsert: true }));
   const c2 = await gift.createGift({ giver: '舅舅', giftDate: '2026-02-18', amount: '200' });
-  ok(c2.error && !mem[gift.KEY_LIVE]['2'] && gift.getAmount(2) === 0, 'T5d 云端 insert 失败 → 报错且本机不写金额键', c2.error);
+  ok(c2.error && !mem[gift.KEY_LIVE]['g:2'] && !mem[gift.KEY_LIVE]['2'] && gift.getAmount(2) === 0, 'T5d 云端 insert 失败 → 报错且本机不写金额键', c2.error);
 
   // 非法金额：不触达云端
   const beNo = makeBackend();

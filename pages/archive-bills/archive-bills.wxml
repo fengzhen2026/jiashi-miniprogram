@@ -1,0 +1,170 @@
+<template name="billCard">
+  <view class="arc-card bl-card {{item.status === 'stopped' ? 'bl-card-off' : ''}}" hover-class="bl-card-hover" data-id="{{item.id}}" bindtap="openEdit">
+    <view class="arc-row">
+      <view class="arc-ico">{{item.initial}}</view>
+      <view class="arc-main">
+        <view class="arc-l1">
+          <text class="arc-name">{{item.name}}</text>
+          <text class="arc-tag arc-tag-{{item.cdCls}}">{{item.cdText}}</text>
+        </view>
+        <text class="arc-l2">{{item.periodText}} · {{item.remindLine}} · {{item.visText}}</text>
+        <text wx:if="{{item.trialText}}" class="arc-l3">{{item.trialText}}</text>
+        <text wx:if="{{item.issuerText}}" class="arc-l3">{{item.issuerText}}{{item.tailText ? ' · ' + item.tailText : ''}}</text>
+        <text wx:elif="{{item.tailText}}" class="arc-l3">{{item.tailText}}</text>
+        <text wx:if="{{item.note}}" class="arc-l3">备注：{{item.note}}</text>
+      </view>
+      <view class="bl-amt">
+        <text class="bl-amt-txt">{{item.amountText}}</text>
+        <text class="bl-amt-sub">{{item.typeLabel}}</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<view class="arc-page">
+  <view class="arc-top">
+    <text class="arc-title">账单与订阅</text>
+    <text class="arc-sub">订阅扣费、水电燃气缴费日；到期前生成一条待办提醒</text>
+    <view class="arc-add" hover-class="arc-add-hover" bindtap="openNew">＋ 添加订阅或账单</view>
+  </view>
+
+  <view wx:if="{{viewState === 'loading'}}" class="arc-empty">正在加载…</view>
+
+  <block wx:elif="{{viewState === 'ready'}}">
+    <block wx:if="{{list.length}}">
+      <view class="bl-group">在用（{{list.length}}）</view>
+      <block wx:for="{{list}}" wx:key="id">
+        <template is="billCard" data="{{item: item}}" />
+      </block>
+    </block>
+
+    <block wx:if="{{stoppedList.length}}">
+      <view class="bl-group bl-group-toggle" bindtap="toggleStopped">已停用（{{stoppedList.length}}）{{stoppedOpen ? ' ▾' : ' ▸'}}</view>
+      <block wx:if="{{stoppedOpen}}">
+        <block wx:for="{{stoppedList}}" wx:key="id">
+          <template is="billCard" data="{{item: item}}" />
+        </block>
+      </block>
+    </block>
+
+    <text class="bl-foot">到期提醒会生成一条跟进待办；金额和尾号只保存在本机，不上传。</text>
+  </block>
+
+  <view wx:elif="{{viewState === 'error'}}" class="arc-empty">
+    <text>没有加载出来，稍后再试</text>
+  </view>
+
+  <view wx:else class="arc-empty">
+    <text>还没有订阅和账单</text>
+    <text class="arc-empty-sub">点上面「＋ 添加订阅或账单」，填名称和下次日期</text>
+  </view>
+
+  <!-- 新增 / 编辑抽屉 -->
+  <block wx:if="{{sheetVisible}}">
+    <view class="arc-mask" bindtap="closeSheet"></view>
+    <view class="arc-sheet">
+      <view class="arc-sheet-hd">
+        <text class="arc-sheet-title">{{sheetMode === 'new' ? '添加订阅或账单' : '编辑订阅或账单'}}</text>
+        <text class="arc-sheet-close" bindtap="closeSheet">关闭</text>
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">类型</text>
+        <view class="arc-chips">
+          <view wx:for="{{typeTabs}}" wx:key="v" class="arc-chip {{form.billType === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickType">{{item.label}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">名称</text>
+        <input class="arc-input" placeholder="如：视频会员 / 电费" placeholder-class="arc-input-ph" value="{{form.title}}" data-field="title" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">平台 / 品牌（可选）</text>
+        <input class="arc-input" placeholder="如：腾讯视频 / 国家电网" placeholder-class="arc-input-ph" value="{{form.issuer}}" data-field="issuer" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">周期</text>
+        <view class="arc-chips">
+          <view wx:for="{{periodTabs}}" wx:key="v" class="arc-chip {{form.period === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickPeriod">{{item.label}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">下次日期</text>
+        <picker mode="date" value="{{form.nextDate}}" bindchange="onDate">
+          <view class="arc-picker {{form.nextDate ? '' : 'arc-input-ph'}}">{{form.nextDate || '选择下次扣费 / 缴费日期'}}</view>
+        </picker>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">试用截止日（可选，有试用期才填）</text>
+        <picker mode="date" value="{{form.trialEnd}}" bindchange="onTrialDate">
+          <view class="arc-picker {{form.trialEnd ? '' : 'arc-input-ph'}}">{{form.trialEnd || '选择试用截止日'}}</view>
+        </picker>
+        <view wx:if="{{form.trialEnd}}" class="arc-chips">
+          <view class="arc-chip" bindtap="clearTrial">清空试用截止日</view>
+        </view>
+      </view>
+
+      <view class="arc-field">
+        <view class="arc-switch-row">
+          <view>
+            <text class="arc-switch-txt">到期提醒</text>
+            <text class="arc-switch-sub">开提醒会生成 1 条跟进待办，到点走现有提醒引擎</text>
+          </view>
+          <switch checked="{{form.remindOn}}" color="#3157d5" bindchange="toggleRemind" />
+        </view>
+        <view wx:if="{{form.remindOn}}" class="arc-chips">
+          <view wx:for="{{leadOptions}}" wx:key="v" class="arc-chip {{form.remindBefore === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickLead">{{item.label}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
+        <view class="arc-switch-row">
+          <view>
+            <text class="arc-switch-txt">已签自动代扣</text>
+            <text class="arc-switch-sub">开了之后不生成提醒待办，卡片标「免提醒」</text>
+          </view>
+          <switch checked="{{form.autoDebit}}" color="#3157d5" bindchange="toggleAuto" />
+        </view>
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">扣费渠道（可选）</text>
+        <view class="arc-chips">
+          <view wx:for="{{channelTabs}}" wx:key="v" class="arc-chip {{form.channel === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickChannel">{{item.label}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">尾号 4 位（可选，只在本机）</text>
+        <input class="arc-input" type="number" maxlength="4" placeholder="如：8842" placeholder-class="arc-input-ph" value="{{form.tail}}" data-field="tail" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">金额（可选，只在本机）</text>
+        <input class="arc-input" type="digit" placeholder="如：25" placeholder-class="arc-input-ph" value="{{form.amount}}" data-field="amount" bindinput="onInput" />
+        <text class="arc-l3">金额和尾号只保存在本机，不上传，也不会写进待办提醒。</text>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">备注（取消入口 / 账号说明，可选）</text>
+        <textarea class="arc-textarea" placeholder="如：取消入口在设置 → 订阅管理" placeholder-class="arc-input-ph" value="{{form.note}}" data-field="note" bindinput="onInput" />
+      </view>
+
+      <view class="arc-field" wx:if="{{form.billType === 'utility'}}">
+        <text class="arc-label">谁可见</text>
+        <view class="arc-chips">
+          <view wx:for="{{visTabs}}" wx:key="v" class="arc-chip {{form.visibility === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickVisibility">{{item.label}}</view>
+        </view>
+      </view>
+      <view class="arc-field" wx:else>
+        <text class="arc-label">谁可见</text>
+        <text class="arc-l3">订阅只保存在你自己这里，不上云共享给家人。</text>
+      </view>
+
+      <view class="arc-btn-row">
+        <view class="arc-btn arc-btn-ghost" hover-class="arc-btn-hover" bindtap="closeSheet">取消</view>
+        <view class="arc-btn arc-btn-primary" hover-class="arc-btn-hover" bindtap="save">{{sheetMode === 'new' ? '保存' : '保存修改'}}</view>
+      </view>
+      <view wx:if="{{sheetMode === 'edit'}}" class="arc-btn-row">
+        <view class="arc-btn arc-btn-ghost" hover-class="arc-btn-hover" bindtap="toggleStatus">{{form.status === 'stopped' ? '重新启用' : '停用这条'}}</view>
+        <view class="arc-btn arc-btn-danger" hover-class="arc-btn-hover" bindtap="remove">删除这条</view>
+      </view>
+    </view>
+  </block>
+</view>
