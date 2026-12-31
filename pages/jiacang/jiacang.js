@@ -12,6 +12,8 @@ const PRIVATE_NOTICE_DISMISSED_KEY = 'jiashi_private_notice_dismissed_v1';
 const SESSION_START_EPOCH = fkeys.currentEpoch();
 // 明文查看/复制二次确认的「已确认」标记（本机一次确认后不再打扰）
 const REVEAL_ACK_KEY = 'jiashi_jiacang_reveal_ack_v1';
+// 人员盘点引导条（专业版文案）：归属筛选选中具体成员时出现，× 关闭后本机不再打扰
+const INV_HINT_DISMISSED_KEY = 'jiashi_jiacang_inv_hint_dismissed_v1';
 
 // 归属标注（不参与权限）：空/记录人本人 → 无冗余徽标；'family' → 全家共用；成员 ID → 显示名快照
 function isSelfBelong(id, meId) { return !id || id === 'self' || (!!meId && id === meId); }
@@ -217,6 +219,9 @@ Page({
     emptyReason: 'none',
     privateNotice: false,
     privateNoticeEligible: false,
+    // 人员盘点引导条（P0-③）：选中具体成员（自己或家人）时出现；选「全部人/全家共用」不出现
+    invHint: false,
+    invHintEligible: true,
     // 跨家搜索作用域：current = 当前家视图（当前家共享 + 本人私密）；all = 全部（本人可见集合）
     scope: 'current',
     multiFamily: false,
@@ -229,7 +234,7 @@ Page({
     editorOpen: false,
     editId: null,
     editBelongTo: '',
-    form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '', account: '' },
+    form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '', account: '', remindBefore: null, remindOff: false },
     issuerOptions: [],
     // 平台账号（可选）：仅信息模式且露出条件满足时出现；手机号展示默认脱敏，点一下显示完整
     accountVisible: false,
@@ -292,6 +297,12 @@ Page({
     // P2 家记分流：服务号家藏草稿经 globalData 通道预填（collect 页 redirectTo 进入）。
     // 预填在 resetForm 之后执行，覆盖默认值；敏感派生统一走 _applySecretPatch。
     if (options && options.fromP2) this._applyP2HomePrefill();
+    // 盘点页「去家记 ›」带空间进入：load() 拉到空间列表后自动选中（一次性参数）
+    if (options && options.space) {
+      try { this._initSpace = decodeURIComponent(options.space); } catch (e) { this._initSpace = options.space; }
+    }
+    // 盘点引导条：× 关闭后本机记住，不再打扰
+    try { this.setData({ invHintEligible: !wx.getStorageSync(INV_HINT_DISMISSED_KEY) }); } catch (e) {}
   },
 
   // P2 家记分流预填：消费一次性通道数据（读后即清），按 homeViewType 设 item/info 模式。
@@ -381,6 +392,12 @@ Page({
         categoryIconMap: self._catIconMap(self._catBaseForMode()),
         spaceIconMap: self._spaceIconMap(spOpts2),
       });
+      // 盘点页「去家记 ›」带来的空间参数：空间存在于词表/条目时自动选中（一次性消费）
+      if (self._initSpace) {
+        const sp = self._initSpace;
+        self._initSpace = null;
+        if (spOpts2.indexOf(sp) >= 0 && self.data.activeSpace === 'all') self.setData({ activeSpace: sp });
+      }
       self.applyView();
       self.refreshSuggests();
       self.loadMembersBestEffort();
@@ -532,7 +549,23 @@ Page({
     const filterDesc = self.data.scope === 'all'
       ? '没有命中，换个关键词试试。'
       : (self.data.multiFamily ? '换个词、切换空间，或点搜索栏右侧「全部」跨家查找。' : '换个词，或切换空间分类看看。');
-    self.setData({ items: decorated, filterDesc: filterDesc, emptyReason: decorated.length ? 'none' : (self.data.all.length ? 'filter' : 'empty'), showRecommend: showRec });
+    // 人员盘点引导条：仅当选中具体成员（自己或某家人）且未被永久关闭时出现
+    const invHint = self.data.invHintEligible && !self.data.loading
+      && self.data.activeBelong !== 'all' && self.data.activeBelong !== 'family';
+    self.setData({ items: decorated, filterDesc: filterDesc, emptyReason: decorated.length ? 'none' : (self.data.all.length ? 'filter' : 'empty'), showRecommend: showRec, invHint: invHint });
+  },
+
+  // 引导条 ×：本机记住，不再打扰
+  dismissInvHint() {
+    try { wx.setStorageSync(INV_HINT_DISMISSED_KEY, String(Date.now())); } catch (e) {}
+    this.setData({ invHint: false, invHintEligible: false });
+  },
+
+  // 引导条点击：直达该成员的盘点页（self → meId；成员 id 原样透传）
+  goInventoryFromHint() {
+    const id = this.data.activeBelong === 'self' ? (this.data.meId || '') : this.data.activeBelong;
+    if (!id) return;
+    wx.navigateTo({ url: '/pages/inventory/inventory?memberId=' + encodeURIComponent(id) });
   },
 
   // 智能推荐数据：标题为空时的 chip 内容（列表行与录入弹层共用同一打分结果）
@@ -779,12 +812,13 @@ Page({
 
   resetForm() {
     this._belongTouched = false;
+    this._remindTouched = false;
     const recent = home.readRecentTags();
     const spaces = home.orderByRecent(home.allSpaces(), recent.spaces);
     let si = spaces.indexOf('其他');
     const catOpts = home.orderByRecent(home.allCategories(), recent.categories);
     this._applySecretPatch({
-      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '', account: '' },
+      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '', account: '', remindBefore: null, remindOff: false },
       accountRecent: this._accountRecent(),
       revealedAccountId: null,
       editBelongTo: '',
@@ -827,6 +861,7 @@ Page({
     const localSecretVal = it.type === 'info' ? home.getSecretValue(it.id) : '';
     const fromLocalOnly = it.type === 'info' && !it.value && !!localSecretVal;
     const q = quota.get(it.id);
+    this._remindTouched = false; // 编辑打开重置：没动提醒行就不提交提醒参数（防覆盖到期提醒页的设置）
     this._applySecretPatch({
       editorOpen: true,
       editId: it.id,
@@ -845,6 +880,9 @@ Page({
         issuer: it.type === 'info' ? (it.issuer || '') : '',
         // 编辑态回显完整账号（仅本人可进编辑）；展示层才脱敏
         account: it.type === 'info' ? (it.account || '') : '',
+        // 提醒回显三态：null=不提醒 / remindOff=已关闭（到期提醒页设的）/ 数字=提前N天
+        remindBefore: (it.remindBefore === null || it.remindBefore === undefined) ? null : Number(it.remindBefore),
+        remindOff: !!it.remindOff,
       },
       accountRecent: this._accountRecent(),
       formMode: it.type === 'info' ? 'info' : 'item',
@@ -1147,7 +1185,25 @@ Page({
   },
   toggleSecretShared() { this._applySecretPatch({ secretShared: !this.data.secretShared }); },
   onExpireDate(e) { this.setData({ 'form.expireAt': e.detail.value }); },
-  clearExpire() { this.setData({ 'form.expireAt': '' }); },
+  // 清有效期联动清提醒（无到期日无提醒）；触碰标记一并归零
+  clearExpire() {
+    this._remindTouched = false;
+    this.setData({ 'form.expireAt': '', 'form.remindBefore': null, 'form.remindOff': false });
+  },
+  // 提醒行三态（仅信息模板 + 已填有效期时露出）：none=不提醒 / off=已关闭 / 数字=提前N天。
+  // 任何点选都置触碰标记 → 保存时才提交提醒参数；选提前量=重新开启（remindOff=false）
+  onRemindPick(e) {
+    const v = e.currentTarget.dataset.v;
+    const patch = {};
+    if (v === 'off') {
+      patch['form.remindOff'] = true;
+    } else {
+      patch['form.remindOff'] = false;
+      patch['form.remindBefore'] = v === 'none' ? null : Number(v);
+    }
+    this._remindTouched = true;
+    this.setData(patch);
+  },
 
   // 明文查看/复制的一次性二次确认：首次弹窗确认后本机记住，取消不记忆；确认只针对「查看/复制」动作
   _confirmReveal(onOk) {
@@ -1342,6 +1398,15 @@ Page({
       // 敏感分级（决策 3/9）+ 密码标题硬兜底：敏感分类或名称含密码/口令且未开共享 → 值只存本地，云端行 value 置空
       secretLocal: !!(isInfo && (home.isSensitiveCategory(f.category) || isSecretTitle(f.title) || this.data.localSecretLock) && !this.data.secretShared),
     });
+    // 提醒参数（断点①）：信息模板 + 已填有效期 + 用户主动改过提醒行才提交；
+    // 未触碰一律剥掉（payload 来自 form 浅拷贝，undefined 不碰库列 → 不会覆盖到期提醒页的设置）。
+    // 选了提前量 = 开启提醒：显式 remindTo='owner'（与到期提醒页写回口径一致）
+    if (!(isInfo && f.expireAt && self._remindTouched)) {
+      delete payload.remindBefore;
+      delete payload.remindOff;
+    } else if (payload.remindBefore !== null) {
+      payload.remindTo = 'owner';
+    }
     const nameOfBelong = function (id) {
       return id === 'family' ? '全家共用' : ((id && self.data.belongNameMap[id]) || self.data.myName || '自己');
     };

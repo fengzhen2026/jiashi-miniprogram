@@ -83,6 +83,8 @@
 .me-badge { position: absolute; right: -8rpx; bottom: -4rpx; background: var(--brand); color: #fff; font-size: 18rpx; border-radius: 99rpx; padding: 2rpx 10rpx; font-weight: var(--fw-bold); }
 .h-name { display: block; max-width: 112rpx; font-size: var(--fs-caption); font-weight: var(--fw-bold); margin-top: 8rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h-role { display: block; font-size: 20rpx; color: var(--label-3); margin-top: 2rpx; } /* 角色小字：非正文字号，FS_EXEMPT */
+/* 成员卡「盘点 ›」：catchtap 不抢卡片点击（点卡=切换身份视角）；虚拟成员同样可看（落到其空组） */
+.mcard-inv { margin-top: 6rpx; font-size: 20rpx; color: var(--brand); background: var(--brand-subtle); border-radius: 99rpx; padding: 2rpx 16rpx; line-height: 1.5; }
 .h-role-admin { color: var(--brand); }
 .h-avatar-add { background: var(--brand-subtle, #eef2fd); color: var(--brand); border: 2rpx dashed var(--brand-line, #b9c8ef); font-size: 44rpx; font-weight: var(--fw-bold); }
 .h-name-add { color: var(--brand); }

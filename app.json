@@ -20,6 +20,7 @@
     "pages/archive-gift/archive-gift",
     "pages/archive-bills/archive-bills",
     "pages/archive-schedule/archive-schedule",
+    "pages/inventory/inventory",
     "pages/recycle/recycle",
     "pages/join/join"
   ],

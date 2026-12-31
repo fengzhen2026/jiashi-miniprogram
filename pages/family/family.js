@@ -479,6 +479,12 @@ Page({
     this.setData({ ['members[' + idx + '].avatarUrl']: '' });
   },
 
+  // 成员卡「盘点 ›」：进入该成员的人员盘点页（catchtap，不触发 switchPerspective）
+  goInventory(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    wx.navigateTo({ url: '/pages/inventory/inventory' + (id ? '?memberId=' + encodeURIComponent(id) : '') });
+  },
+
   switchPerspective(e) {
     if (!this.data.canSwitch) {
       const id = e.currentTarget.dataset.id;

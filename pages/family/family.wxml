@@ -53,6 +53,7 @@
         </view>
         <text class="h-name">{{item.name}}</text>
         <text class="h-role {{item.role === '管理员' ? 'h-role-admin' : ''}}">{{item.isVirtual ? '待加入' : item.role}}</text>
+        <view class="mcard-inv" catchtap="goInventory" data-id="{{item.id}}">盘点 ›</view>
       </view>
       <view wx:if="{{!demoMode}}" class="mcard" catchtap="openAddMember">
         <view class="h-avatar h-avatar-add">＋</view>

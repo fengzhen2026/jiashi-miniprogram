@@ -214,6 +214,16 @@
 .private-notice-text { flex: 1; font-size: var(--fs-caption, 22rpx); color: #8a5a00; line-height: 1.5; }
 .private-notice-close { flex-shrink: 0; font-size: 24rpx; color: #a37a2b; padding: 4rpx 8rpx; }
 
+/* 人员盘点引导条：归属筛选选中具体成员时出现（专业版文案）；× 关闭本机记住 */
+.inv-hint {
+  display: flex; align-items: center; gap: 12rpx;
+  background: var(--bg-elevated); border: 1rpx solid var(--brand-line);
+  border-radius: 12rpx; padding: 12rpx 18rpx; margin: var(--sp-3, 20rpx) 0;
+}
+.inv-hint-text { flex: 1; font-size: var(--fs-caption, 22rpx); color: var(--label-2); line-height: 1.5; }
+.inv-hint-go { flex-shrink: 0; font-size: var(--fs-caption, 22rpx); color: var(--brand); font-weight: var(--fw-bold); padding: 4rpx 0 4rpx 8rpx; }
+.inv-hint-close { flex-shrink: 0; font-size: 24rpx; color: var(--label-3); padding: 4rpx 0 4rpx 8rpx; }
+
 /* 阶段 1：搜索栏内「当前家 / 全部」作用域切换 */
 .search-input { min-width: 0; }
 .scope-seg {
@@ -273,3 +283,7 @@
 .recent-label { flex: none; font-size: 22rpx; color: var(--label-3); }
 .account-recent-chip { border-style: dashed; background: var(--bg-elevated); }
 .account-hint { display: block; font-size: var(--fs-caption, 22rpx); color: var(--label-3, #999); margin-top: 8rpx; line-height: 1.5; }
+
+/* 到期提醒行（仅信息模板 + 已填有效期） */
+.remind-chips { margin-top: 10rpx; }
+.remind-hint { margin-top: 6rpx; font-size: var(--fs-footnote, 22rpx); color: var(--label-3); }

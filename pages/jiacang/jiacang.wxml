@@ -37,6 +37,13 @@
     </view>
   </scroll-view>
 
+  <!-- 人员盘点引导条：仅选中具体成员时出现；× 关闭本机记住 -->
+  <view wx:if="{{invHint}}" class="inv-hint">
+    <text class="inv-hint-text">在「家庭」可查看 TA 名下的全部物品与档案</text>
+    <text class="inv-hint-go" catchtap="goInventoryFromHint">按人盘点 ›</text>
+    <text class="inv-hint-close" catchtap="dismissInvHint">✕</text>
+  </view>
+
   <view wx:if="{{showRecommend && !editorOpen && !reorgOpen && !historyOpen}}" class="recommend-row">
     <text class="recommend-label">你可能想记录</text>
     <view class="chip-row chip-row-wrap">
@@ -333,6 +340,16 @@
           </picker>
           <view wx:if="{{form.expireAt}}" class="expire-clear" catchtap="clearExpire">清除</view>
         </view>
+        <view wx:if="{{formMode === 'info' && form.expireAt}}" class="chip-row chip-row-wrap remind-chips">
+          <view class="chip {{!form.remindOff && form.remindBefore === null ? 'on' : ''}}" data-v="none" catchtap="onRemindPick">不提醒</view>
+          <view class="chip {{!form.remindOff && form.remindBefore === 0 ? 'on' : ''}}" data-v="0" catchtap="onRemindPick">到期当天</view>
+          <view class="chip {{!form.remindOff && form.remindBefore === 3 ? 'on' : ''}}" data-v="3" catchtap="onRemindPick">提前 3 天</view>
+          <view class="chip {{!form.remindOff && form.remindBefore === 7 ? 'on' : ''}}" data-v="7" catchtap="onRemindPick">提前 7 天</view>
+          <view class="chip {{!form.remindOff && form.remindBefore === 15 ? 'on' : ''}}" data-v="15" catchtap="onRemindPick">提前 15 天</view>
+          <view class="chip {{!form.remindOff && form.remindBefore === 30 ? 'on' : ''}}" data-v="30" catchtap="onRemindPick">提前 30 天</view>
+          <view wx:if="{{form.remindOff}}" class="chip {{form.remindOff ? 'on' : ''}}" data-v="off" catchtap="onRemindPick">已关闭</view>
+        </view>
+        <view wx:if="{{formMode === 'info' && form.expireAt}}" class="remind-hint">到期前会生成一条跟进待办，可随时在「到期提醒」里调整</view>
       </view>
       <view class="field">
         <text class="field-label note-toggle" catchtap="toggleNote">备注（可选） {{noteOpen ? '▴' : '▾'}}</text>

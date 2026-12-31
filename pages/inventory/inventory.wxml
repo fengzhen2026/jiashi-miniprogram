@@ -1,0 +1,208 @@
+<view class="page">
+
+  <!-- 分段：按人 | 按位置 -->
+  <view class="seg">
+    <view class="seg-item {{view === 'person' ? 'on' : ''}}" data-view="person" bindtap="switchView">按人</view>
+    <view class="seg-item {{view === 'space' ? 'on' : ''}}" data-view="space" bindtap="switchView">按位置</view>
+  </view>
+
+  <!-- 加载 / 错误态 -->
+  <view wx:if="{{loading}}" class="state-card">
+    <text class="state-icon">⏳</text>
+    <text class="state-title">正在盘点…</text>
+  </view>
+  <view wx:elif="{{loadError}}" class="state-card">
+    <text class="state-icon">⚠️</text>
+    <text class="state-title">加载失败</text>
+    <text class="state-desc">{{loadError}}</text>
+  </view>
+
+  <!-- ============ 按人视图 ============ -->
+  <block wx:elif="{{view === 'person'}}">
+
+    <scroll-view class="mchips" scroll-x enable-flex>
+      <view class="mchip {{activeMember === c.id ? 'on' : ''}} {{c.isSpecial ? 'special' : ''}}"
+            wx:for="{{personChips}}" wx:key="id" wx:for-item="c"
+            data-id="{{c.id}}" bindtap="pickMember">
+        <view class="mchip-av" style="background:{{c.color}}">{{c.first}}</view>
+        <view class="mchip-body">
+          <text class="mchip-name">{{c.name}}</text>
+          <text class="mchip-n">{{c.n}} 件</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="summary">{{summaryText}}</view>
+
+    <view wx:if="{{ctxSpace}}" class="ctxbar">
+      <text class="ctx-text">已按「{{ctxSpace}}」筛选，信息/档案区同步收窄</text>
+      <text class="ctx-clear" bindtap="clearCtxSpace">清除</text>
+    </view>
+
+    <!-- 物品 -->
+    <view class="sec" wx:if="{{secCounts.item > 0}}">
+      <view class="sec-head"><text class="sec-title">物品 · {{secCounts.item}} 件</text></view>
+      <view class="chips" wx:if="{{itemSpaceChips.length > 0}}">
+        <view class="chip {{cs.active ? 'on' : ''}}" wx:for="{{itemSpaceChips}}" wx:key="space" wx:for-item="cs"
+              data-space="{{cs.space}}" bindtap="pickSpaceChip">{{cs.space}} {{cs.n}}</view>
+      </view>
+      <view class="entry" wx:for="{{pItems}}" wx:key="id" data-route="{{item.route}}" data-id="{{item.id}}" bindtap="openEntry" hover-class="entry-hover">
+        <view class="entry-main">
+          <text class="entry-title">{{item.title}}</text>
+          <text class="entry-tag">{{item.kindLabel}}</text>
+        </view>
+        <text class="entry-sub">{{item.sub}}</text>
+      </view>
+    </view>
+
+    <!-- 信息 -->
+    <view class="sec" wx:if="{{secCounts.info > 0}}">
+      <view class="sec-head"><text class="sec-title">信息 · {{secCounts.info}} 件</text></view>
+      <view class="entry" wx:for="{{pInfos}}" wx:key="id" data-route="{{item.route}}" data-id="{{item.id}}" bindtap="openEntry" hover-class="entry-hover">
+        <view class="entry-main">
+          <text class="entry-title">{{item.title}}</text>
+          <text class="entry-tag">{{item.kindLabel}}</text>
+        </view>
+        <text class="entry-sub">{{item.sub}}</text>
+      </view>
+    </view>
+
+    <!-- 档案 -->
+    <view class="sec" wx:if="{{pArchives.length > 0}}">
+      <view class="sec-head"><text class="sec-title">档案 · {{secCounts.archive}} 项</text><text class="sec-sub">礼薄 / 摇号 / 课表 / 账单 / 生日</text></view>
+      <view class="entry" wx:for="{{pArchives}}" wx:key="id" data-route="{{item.route}}" data-id="{{item.id}}" bindtap="openEntry" hover-class="entry-hover">
+        <view class="entry-main">
+          <text class="entry-title">{{item.title}}</text>
+          <text class="entry-tag">{{item.kindLabel}}</text>
+          <text wx:if="{{item.matchedByName}}" class="entry-soft">按名字匹配</text>
+        </view>
+        <text class="entry-sub">{{item.sub}}</text>
+      </view>
+    </view>
+
+    <!-- 负责的待办 -->
+    <view class="sec" wx:if="{{pTasks.length > 0}}">
+      <view class="sec-head"><text class="sec-title">负责的待办 · {{secCounts.task}} 件</text><text class="sec-sub">谁做 ≠ 属于谁</text></view>
+      <view class="entry" wx:for="{{pTasks}}" wx:key="id" data-route="{{item.route}}" data-id="{{item.id}}" bindtap="openEntry" hover-class="entry-hover">
+        <view class="entry-main">
+          <text class="entry-title">{{item.title}}</text>
+          <text wx:if="{{item.dueText}}" class="entry-due">{{item.dueText}} 截止</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 空态 -->
+    <view wx:if="{{emptyPerson}}" class="state-card">
+      <text class="state-icon">📦</text>
+      <text class="state-title">{{activeName}} 还没有登记的东西</text>
+      <text class="state-desc">在家记添加时可选择「归属」，登记后这里会自动汇总。</text>
+    </view>
+
+  </block>
+
+  <!-- ============ 按位置视图 ============ -->
+  <block wx:elif="{{!spaceOpen}}">
+
+    <view class="summary">全家 <b>{{totals.item + totals.info}}</b> 件家藏（物品 {{totals.item}} · 信息 {{totals.info}}）· 另有档案 {{totals.archive}} 项</view>
+
+    <view class="sgrid">
+      <view class="scard {{item.empty ? 'empty' : ''}}" wx:for="{{spaceCards}}" wx:key="space"
+            data-space="{{item.space}}" data-empty="{{item.empty}}" bindtap="openSpace" hover-class="scard-hover">
+        <view class="sgrid-ic" style="background:{{item.bg}};color:{{item.fg}}">{{item.char}}</view>
+        <view class="sgrid-body">
+          <view class="sgrid-top">
+            <text class="sgrid-name">{{item.space}}</text>
+            <text class="sgrid-n">{{item.count}} 件</text>
+          </view>
+          <text class="sgrid-owners">{{item.ownerText}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="privacy">盘点为只读视图：仅统计你可见的条目；点空间卡查看明细，点条目回到原模块处理。</view>
+
+  </block>
+
+  <!-- ============ 空间详细页（页内二级视图） ============ -->
+  <block wx:else>
+    <view class="dback" bindtap="closeSpace">‹ 返回空间总览</view>
+
+    <view class="dhead">
+      <view class="sgrid-ic big" style="background:{{d.bg}};color:{{d.fg}}">{{d.char}}</view>
+      <view class="dhead-body">
+        <text class="dhead-title">{{d.space}} · 盘点</text>
+        <text class="dhead-meta">共 {{d.count}} 件（物品 {{d.itemN}} · 信息 {{d.infoN}}）</text>
+        <text class="dhead-note">档案不在空间内统计（档案表无空间字段）</text>
+      </view>
+    </view>
+
+    <!-- 归属分布条 + 图例 -->
+    <view class="distbar">
+      <view class="dist-seg" wx:for="{{d.distSegs}}" wx:key="id" style="width:{{item.pct}}%;background:{{item.bg}}"></view>
+    </view>
+    <view class="legend">
+      <view class="legend-item {{item.clickable ? '' : 'plain'}}" wx:for="{{d.distSegs}}" wx:key="id"
+            data-id="{{item.id}}" bindtap="onLegendTap">
+        <view class="dot" style="background:{{item.bg}}"></view>
+        <text>{{item.name}} {{item.n}}</text>
+        <text wx:if="{{item.clickable}}" class="legend-go">按人查看 ›</text>
+      </view>
+    </view>
+
+    <!-- 归属 chips（就地过滤） -->
+    <view class="chips">
+      <view class="chip {{c.active ? 'on' : ''}}" wx:for="{{d.chips}}" wx:key="id" wx:for-item="c"
+            data-id="{{c.id}}" bindtap="pickDetailGroup">{{c.name}} {{c.n}}</view>
+    </view>
+
+    <!-- 物品按归属分组 -->
+    <view class="sec" wx:if="{{d.itemGroups.length > 0}}">
+      <view class="sec-head"><text class="sec-title">物品 · {{d.itemN}} 件</text><text class="sec-sub">按归属分组</text></view>
+      <block wx:for="{{d.itemGroups}}" wx:key="id" wx:for-item="grp">
+        <view class="grp {{grp.clickable ? '' : 'plain'}}" data-id="{{grp.id}}" bindtap="onGroupTap">
+          <view class="grp-av" style="background:{{grp.color}}">{{grp.first}}</view>
+          <text class="grp-name">{{grp.name}}</text>
+          <text class="grp-n">{{grp.entries.length}} 件</text>
+          <text wx:if="{{grp.clickable}}" class="grp-go">按人查看 ›</text>
+        </view>
+        <view class="entry sub" wx:for="{{grp.entries}}" wx:key="id" wx:for-item="en"
+              data-route="{{en.route}}" data-id="{{en.id}}" catchtap="openEntry" hover-class="entry-hover">
+          <view class="entry-main">
+            <text class="entry-title">{{en.title}}</text>
+            <text class="entry-tag">{{en.kindLabel}}</text>
+          </view>
+          <text class="entry-sub">{{en.sub}}</text>
+        </view>
+      </block>
+    </view>
+
+    <!-- 信息按归属分组 -->
+    <view class="sec" wx:if="{{d.infoGroups.length > 0}}">
+      <view class="sec-head"><text class="sec-title">信息 · {{d.infoN}} 件</text></view>
+      <block wx:for="{{d.infoGroups}}" wx:key="id" wx:for-item="grp">
+        <view class="grp {{grp.clickable ? '' : 'plain'}}" data-id="{{grp.id}}" bindtap="onGroupTap">
+          <view class="grp-av" style="background:{{grp.color}}">{{grp.first}}</view>
+          <text class="grp-name">{{grp.name}}</text>
+          <text class="grp-n">{{grp.entries.length}} 件</text>
+          <text wx:if="{{grp.clickable}}" class="grp-go">按人查看 ›</text>
+        </view>
+        <view class="entry sub" wx:for="{{grp.entries}}" wx:key="id" wx:for-item="en"
+              data-route="{{en.route}}" data-id="{{en.id}}" catchtap="openEntry" hover-class="entry-hover">
+          <view class="entry-main">
+            <text class="entry-title">{{en.title}}</text>
+            <text class="entry-tag">{{en.kindLabel}}</text>
+          </view>
+          <text class="entry-sub">{{en.sub}}</text>
+        </view>
+      </block>
+    </view>
+
+    <view class="linkbar" bindtap="goJiacangSpace">
+      <text>在家记中筛选「{{d.space}}」</text>
+      <text class="linkbar-go">去家记 ›</text>
+    </view>
+
+    <view class="privacy">本页为只读盘点；要新增、修改或删除，请点条目回原模块，或去家记。</view>
+  </block>
+
+</view>
