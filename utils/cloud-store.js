@@ -10,6 +10,7 @@ const avatarCache = require('./avatar-cache');
 const remind = require('./remind');
 
 const fkeys = require('./family-keys');
+const nameKit = require('./family-name-kit');
 const FAMILY_KEY = fkeys.FAMILY_KEY;
 const ERR = {
   NO_SESSION: { code: 'NO_SESSION', message: '请先登录后再使用' },
@@ -127,7 +128,7 @@ function clearFamilyContext() {
 
 // 创建家庭：RPC 内部同时建成员记录；display 是创建者在本家庭的称呼。
 // 多家庭下是「追加并切换」，FAMILY_KEY 与 FAMILY_LIST_KEY 原子同批写。
-function createFamily(name, inviteCode, display) {
+function createFamily(name, inviteCode, display, familyIcon) {
   const famName = normalizeTitle(name);
   const who = normalizeTitle(display) || '管理员';
   if (!famName || Array.from(famName).length > 20) {
@@ -136,17 +137,31 @@ function createFamily(name, inviteCode, display) {
   if (Array.from(who).length > 12) {
     return Promise.resolve({ data: null, error: { code: 'INVALID_NAME', message: '称呼需为 1–12 个字' } });
   }
+  const rawIcon = familyIcon == null ? '' : String(familyIcon);
+  const icon = nameKit.iconOrDefault(rawIcon);
+  if (rawIcon !== '' && icon === '') {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_ICON', message: '徽章不在可选范围内' } });
+  }
   return safe(cloud.database.rpc('create_family', {
     family_name: famName,
     family_invite_code: inviteCode,
     display: who,
   }).then(function (r) {
     if (r.error) return { data: null, error: r.error };
-    return getSession().then(function (session) {
+    // 独立 RPC 落徽章；失败不回滚已建家庭，ctx 徽章回退空串由首字色块兜底
+    const iconDone = icon
+      ? safe(cloud.database.rpc('set_family_icon', { p_family_id: r.data, p_icon: icon }))
+          .then(function (ir) { return (ir && !ir.error) ? nameKit.iconOrDefault(ir.data) : ''; })
+          .catch(function () { return ''; })
+      : Promise.resolve('');
+    return Promise.all([getSession(), iconDone]).then(function (pair) {
+      const session = pair[0];
+      const savedIcon = pair[1];
       const ctx = {
         familyId: r.data,
         inviteCode: inviteCode,
         familyName: famName,
+        familyIcon: savedIcon,
         meId: session ? session.user.id : '',
         meName: who,
         role: '管理员',
@@ -168,7 +183,7 @@ function joinFamily(inviteCode, displayName) {
       const uid = session ? session.user.id : '';
       // 家庭名以云端档案为准（families_read RLS 允许成员读）；查询失败才退回默认名。
       return safe(cloud.database.from('families')
-        .select('invite_code, name')
+        .select('invite_code, name, family_icon')
         .eq('id', r.data)
         .limit(1)
         .then(function (fr) {
@@ -194,6 +209,7 @@ function joinFamily(inviteCode, displayName) {
                 familyId: r.data,
                 inviteCode: (row && row.invite_code) || inviteCode,
                 familyName: row && row.name ? row.name : '我们的家',
+                familyIcon: nameKit.iconOrDefault(row && row.family_icon),
                 meId: uid,
                 meName: who,
                 role: role,
@@ -214,7 +230,7 @@ function restoreFamily() {
     const uid = session.user.id;
     return safe(Promise.all([
       cloud.database.from('family_members').select('*').eq('owner_id', uid),
-      cloud.database.from('families').select('id, name, invite_code'),
+      cloud.database.from('families').select('id, name, invite_code, family_icon'),
     ]).then(function (pair) {
       const mr = pair[0], fr = pair[1];
       if (mr && mr.error) return { data: null, error: mr.error, families: [] };
@@ -246,6 +262,7 @@ function restoreFamily() {
         return fkeys.listEntry({
           familyId: m.family_id,
           familyName: f.name || prev.familyName || '',
+          familyIcon: nameKit.iconOrDefault(f.family_icon || prev.familyIcon),
           inviteCode: f.invite_code || prev.inviteCode || '',
           meId: uid,
           meName: m.display_name || prev.meName || '',
@@ -263,7 +280,7 @@ function restoreFamily() {
       const keep = families.filter(function (x) { return fkeys.sameFamily(x.familyId, cur.familyId); })[0];
       if (keep) {
         const ctx = {
-          familyId: keep.familyId, familyName: keep.familyName, inviteCode: keep.inviteCode,
+          familyId: keep.familyId, familyName: keep.familyName, familyIcon: keep.familyIcon, inviteCode: keep.inviteCode,
           meId: uid, meName: keep.meName, role: keep.role,
         };
         fkeys.updateCurrent(ctx);
@@ -272,7 +289,7 @@ function restoreFamily() {
       if (families.length === 1) {
         const only = families[0];
         const ctx = {
-          familyId: only.familyId, familyName: only.familyName, inviteCode: only.inviteCode,
+          familyId: only.familyId, familyName: only.familyName, familyIcon: only.familyIcon, inviteCode: only.inviteCode,
           meId: uid, meName: only.meName, role: only.role,
         };
         fkeys.commitFamily(ctx, { role: only.role, displayName: only.meName, memberCount: only.memberCount, joinedAt: only.joinedAt });
@@ -309,7 +326,7 @@ function refreshFamilyProfileAsync(fid, epochAtSwitch) {
     if (!session || !session.user || !session.user.id) return null;
     const uid = session.user.id;
     return Promise.all([
-      safe(cloud.database.from('families').select('id, name, invite_code').eq('id', fid).limit(1)),
+      safe(cloud.database.from('families').select('id, name, invite_code, family_icon').eq('id', fid).limit(1)),
       safe(cloud.database.from('family_members').select('family_id, owner_id, display_name, role').eq('family_id', fid).eq('owner_id', uid).limit(1)),
     ]).then(function (pair) {
       const fr = pair[0], mr = pair[1];
@@ -323,11 +340,14 @@ function refreshFamilyProfileAsync(fid, epochAtSwitch) {
       const patch = {};
       if (fRow && fRow.name) { patch.familyName = fRow.name; }
       if (fRow && fRow.invite_code) { patch.inviteCode = fRow.invite_code; }
+      // 允许空串复位（他机取消徽章时本机同步回色块兜底）
+      if (fRow) { patch.familyIcon = nameKit.iconOrDefault(fRow.family_icon); }
       if (mRow && mRow.display_name) {
         patch.meName = mRow.display_name;
         patch.role = mRow.role === 'admin' ? '管理员' : '成员';
       }
-      if (!patch.familyName && !patch.inviteCode && !patch.meName) return;
+      if (patch.familyName === undefined && patch.inviteCode === undefined
+        && patch.familyIcon === undefined && patch.meName === undefined) return;
       fkeys.updateListEntry(fid, patch);
       const cur = getFamilyContext() || {};
       if (fkeys.currentEpoch() !== epochAtSwitch || !fkeys.sameFamily(cur.familyId, fid)) return;
@@ -346,7 +366,8 @@ function switchFamily(familyId) {
   const done = function (e) {
     if (!e) return { data: null, error: ERR.NO_FAMILY };
     const ctx = {
-      familyId: e.familyId, familyName: e.familyName || '我们的家', inviteCode: e.inviteCode || '',
+      familyId: e.familyId, familyName: e.familyName || '我们的家', familyIcon: e.familyIcon || '',
+      inviteCode: e.inviteCode || '',
       meId: e.meId || '', meName: e.meName || '我', role: e.role || '',
     };
     const epoch = fkeys.commitFamily(ctx, { role: e.role, displayName: e.meName, memberCount: e.memberCount, joinedAt: e.joinedAt });
@@ -360,24 +381,71 @@ function switchFamily(familyId) {
   });
 }
 
-// 修改当前家庭名（仅本家管理员；云端 rename_family 带 p_family_id 校验 owner）
-function renameFamily(newName) {
+// 修改当前家庭名（仅本家创建者；云端 rename_family 带 p_family_id 校验 owner）
+// 可选第二参数 familyIcon：传 '' 表示复位为色块，不传则保持原徽章不变
+function renameFamily(newName, familyIcon) {
   const name = normalizeTitle(newName);
   // 按 Unicode 码点计字（Array.from），与 SQL CHAR_LENGTH 对齐，避免 emoji 按 UTF-16 length 算 2 被误拦
   if (!name || Array.from(name).length > 20) {
     return Promise.resolve({ data: null, error: { code: 'INVALID_NAME', message: '家庭名需为 1–20 个字' } });
   }
+  const hasIcon = familyIcon !== undefined;
+  const rawIcon = hasIcon ? (familyIcon == null ? '' : String(familyIcon)) : '';
+  const icon = nameKit.iconOrDefault(rawIcon);
+  if (hasIcon && rawIcon !== '' && icon === '') {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_ICON', message: '徽章不在可选范围内' } });
+  }
   const ctx = getFamilyContext() || {};
   if (!ctx.familyId) return Promise.resolve({ data: null, error: ERR.NO_FAMILY });
+  const epoch = fkeys.currentEpoch();
+  const fid = ctx.familyId;
   return safe(cloud.database.rpc('rename_family', {
-    p_family_id: ctx.familyId,
+    p_family_id: fid,
     p_new_name: name,
   }).then(function (r) {
     if (r.error) return { data: null, error: r.error };
+    const stale = function () {
+      return { data: hasIcon ? { familyName: name, familyIcon: icon } : { familyName: name }, error: null, stale: true };
+    };
+    const finish = function (savedIcon, iconError) {
+      const cur = getFamilyContext() || {};
+      if (fkeys.currentEpoch() !== epoch || !fkeys.sameFamily(cur.familyId, fid)) return stale();
+      cur.familyName = name;
+      if (hasIcon) cur.familyIcon = savedIcon;
+      fkeys.updateCurrent(cur);
+      const data = hasIcon ? { familyName: name, familyIcon: savedIcon } : { familyName: name };
+      return { data: data, error: iconError || null };
+    };
+    if (hasIcon && icon !== (ctx.familyIcon || '')) {
+      return safe(cloud.database.rpc('set_family_icon', { p_family_id: fid, p_icon: icon })).then(function (ir) {
+        if (ir && ir.error) return finish(ctx.familyIcon || '', ir.error);
+        return finish(nameKit.iconOrDefault(ir && ir.data), null);
+      }).catch(function (e) { return finish(ctx.familyIcon || '', e); });
+    }
+    return finish(hasIcon ? icon : undefined, null);
+  }));
+}
+
+// 独立修改当前家庭徽章（'' 复位为色块）；回包校验 epoch 防切家串写
+function setFamilyIcon(icon) {
+  const raw = icon == null ? '' : String(icon);
+  const valid = nameKit.iconOrDefault(raw);
+  if (raw !== '' && valid === '') {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_ICON', message: '徽章不在可选范围内' } });
+  }
+  const ctx = getFamilyContext() || {};
+  if (!ctx.familyId) return Promise.resolve({ data: null, error: ERR.NO_FAMILY });
+  const epoch = fkeys.currentEpoch();
+  const fid = ctx.familyId;
+  return safe(cloud.database.rpc('set_family_icon', { p_family_id: fid, p_icon: valid }).then(function (r) {
+    if (r.error) return { data: null, error: r.error };
     const cur = getFamilyContext() || {};
-    cur.familyName = name;
+    if (fkeys.currentEpoch() !== epoch || !fkeys.sameFamily(cur.familyId, fid)) {
+      return { data: null, error: null, stale: true };
+    }
+    cur.familyIcon = valid;
     fkeys.updateCurrent(cur);
-    return { data: { familyName: name }, error: null };
+    return { data: { familyIcon: valid }, error: null };
   }));
 }
 
@@ -1292,6 +1360,7 @@ module.exports = {
   getFamilyEpoch,
   switchFamily,
   renameFamily,
+  setFamilyIcon,
   signOut,
   guardError,
   // 纯字段映射导出，供双轨一致性测试断言（不含网络调用）

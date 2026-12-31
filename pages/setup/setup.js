@@ -3,6 +3,7 @@ const store = require('../../utils/cloud-store');
 const facade = require('../../utils/store');
 const fkeys = require('../../utils/family-keys');
 const preset = require('../../utils/setup-preset');
+const nameKit = require('../../utils/family-name-kit');
 
 const randomInvite = preset.randomInvite;
 
@@ -25,6 +26,13 @@ Page({
     nameCursor: '我们的家'.length,
     nameFocus: false,
     stickerMoreOpen: false,
+    familyIcon: '',
+    badgeOptions: [{ value: '', label: '色块' }].concat(preset.ICON_ALLOWED.map(function (v) { return { value: v, label: v }; })),
+    badgePreview: preset.familyBadge('', '我们的家'),
+    dupName: '',
+    dupHint: '',
+    dupSuggestion: '',
+    dupTemplate: '',
     templates: preset.TEMPLATES,
     stickers: preset.STICKERS,
     stickersMore: preset.STICKERS_MORE,
@@ -215,7 +223,7 @@ Page({
           self._addMode = false;
           self.setData({
             loading: false, session: session, ctx: null, familyError: '', addMode: false,
-            needPickFamily: true, familyPicker: r.families,
+            needPickFamily: true, familyPicker: self._decoratePicker(r.families),
           });
           return;
         }
@@ -271,7 +279,45 @@ Page({
     this.setData({ needPickFamily: false, familyPicker: [], familyError: '' });
   },
 
-  // ---------- 家庭名：模板整体替换 + 贴纸光标处插入 ----------
+  // ---------- 家庭名：模板整体替换 + 贴纸光标处插入 + 重名硬拦 + 徽章 ----------
+  _decoratePicker(list) {
+    return (Array.isArray(list) ? list : []).map(function (x) {
+      const b = nameKit.familyBadge(x.familyIcon, x.familyName || '我的家');
+      return Object.assign({}, x, { badgeIcon: b.icon, badgeChar: b.char, badgeColor: b.color });
+    });
+  },
+  _knownFamilies() {
+    const list = (typeof facade.getFamilyList === 'function' ? facade.getFamilyList() : fkeys.readList()) || [];
+    return list.map(function (x) {
+      return { id: x.familyId, name: x.familyName || x.name || '' };
+    });
+  },
+  _syncBadgePreview() {
+    this.setData({ badgePreview: preset.familyBadge(this.data.familyIcon, this.data.familyName) });
+  },
+  // 本人家庭内完全同名硬拦（归一化口径）；命中给「加 · N」与「换模板」一键动作
+  _checkDuplicate(name) {
+    const v = nameKit.normalizeName(name == null ? this.data.familyName : name);
+    const known = this._knownFamilies();
+    const dup = v ? nameKit.findDuplicateFamilyName(known, v) : null;
+    if (!dup) {
+      this.setData({ dupName: '', dupHint: '', dupSuggestion: '', dupTemplate: '' });
+      return false;
+    }
+    const dupName = nameKit.normalizeName(dup.name || dup.familyName || '');
+    let tpl = '';
+    for (let i = 0; i < preset.TEMPLATES.length; i++) {
+      const t = preset.TEMPLATES[i];
+      if (nameKit.normalizeName(t) !== v && !nameKit.findDuplicateFamilyName(known, t)) { tpl = t; break; }
+    }
+    this.setData({
+      dupName: dupName,
+      dupHint: '你已有一个叫「' + dupName + '」的家啦，换个名字，或加个小后缀区分一下？',
+      dupSuggestion: nameKit.suggestUniqueName(known, v),
+      dupTemplate: tpl,
+    });
+    return true;
+  },
   onFamilyName(e) {
     const d = e && e.detail || {};
     const v = String(d.value || '');
@@ -281,7 +327,12 @@ Page({
       nameCursor: d.cursor == null ? v.length : preset.normalizeCursor(v, d.cursor),
       activeTemplate: '',
       familyError: '',
+      dupName: '',
+      dupHint: '',
+      dupSuggestion: '',
+      dupTemplate: '',
     });
+    this._syncBadgePreview();
   },
   onFamilyFocus(e) {
     const d = e && e.detail || {};
@@ -290,7 +341,10 @@ Page({
       nameCursor: d.cursor == null ? this.data.familyName.length : preset.normalizeCursor(this.data.familyName, d.cursor),
     });
   },
-  onFamilyBlur() { this.setData({ nameFocus: false }); },
+  onFamilyBlur() {
+    this.setData({ nameFocus: false });
+    this._checkDuplicate();
+  },
   onFamilySelection(e) {
     const d = e && e.detail || {};
     if (d.cursor != null) {
@@ -300,7 +354,12 @@ Page({
   tapTemplate(e) {
     const tpl = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.value;
     const r = preset.applyTemplate(tpl);
-    this.setData({ familyName: r.familyName, activeTemplate: tpl, familyNameLen: preset.cpLen(r.familyName), nameCursor: r.cursor, nameFocus: true, familyError: '' });
+    const patch = { familyName: r.familyName, activeTemplate: tpl, familyNameLen: preset.cpLen(r.familyName), nameCursor: r.cursor, nameFocus: true, familyError: '' };
+    const icon = preset.iconForTemplate(tpl);
+    if (icon) patch.familyIcon = icon;
+    this.setData(patch);
+    this._syncBadgePreview();
+    this._checkDuplicate(r.familyName);
   },
   // 失焦前锁定光标：用 catchtouchstart 抢在 input blur 之前记录位置
   lockCursor() {
@@ -323,8 +382,39 @@ Page({
       nameFocus: true,
       familyError: '',
     });
+    this._syncBadgePreview();
+    this._checkDuplicate(r.familyName);
   },
   toggleStickerMore() { this.setData({ stickerMoreOpen: !this.data.stickerMoreOpen }); },
+  tapBadge(e) {
+    const v = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.value) || '';
+    if (v !== '' && preset.iconOrDefault(v) === '') return;
+    this.setData({ familyIcon: v, familyError: '' });
+    this._syncBadgePreview();
+  },
+  applyDupSuggestion() {
+    const s = this.data.dupSuggestion;
+    if (!s) return;
+    this.setData({
+      familyName: s, familyNameLen: preset.cpLen(s), nameCursor: s.length, activeTemplate: '',
+      familyError: '', dupName: '', dupHint: '', dupSuggestion: '', dupTemplate: '',
+    });
+    this._syncBadgePreview();
+  },
+  applyDupTemplate() {
+    const t = this.data.dupTemplate;
+    if (!t) return;
+    const r = preset.applyTemplate(t);
+    const patch = {
+      familyName: r.familyName, activeTemplate: t, familyNameLen: preset.cpLen(r.familyName),
+      nameCursor: r.cursor, nameFocus: true,
+      familyError: '', dupName: '', dupHint: '', dupSuggestion: '', dupTemplate: '',
+    };
+    const icon = preset.iconForTemplate(t);
+    if (icon) patch.familyIcon = icon;
+    this.setData(patch);
+    this._syncBadgePreview();
+  },
 
   // ---------- 家里还有谁：chips 可编辑行 + 行内加孩子 ----------
   _syncRows(rows) {
@@ -398,10 +488,14 @@ Page({
   _doCreateFamily() {
     const self = this;
     const code = this.data.inviteCode;
-    const famName = String(this.data.familyName || '').trim().replace(/\s+/g, ' ');
-    const who = (this.data.displayName || '').trim().replace(/\s+/g, ' ');
+    const famName = nameKit.normalizeName(this.data.familyName);
+    const who = nameKit.normalizeName(this.data.displayName);
     if (!famName || Array.from(famName).length > 20) {
       this.setData({ familyError: '家庭名需为 1–20 个字' });
+      return;
+    }
+    if (this._checkDuplicate(famName)) {
+      this.setData({ busy: false, familyError: '你已有一个同名的家，请先换个名字或加个小后缀' });
       return;
     }
     if (!who) {
@@ -423,7 +517,7 @@ Page({
     }
     const names = preset.collectNames(this.data.presetRows, this.data.familyMembersText, who);
     this.setData({ busy: true, familyError: '', familyName: famName, displayName: who });
-    store.createFamily(famName, code, who).then(function (r) {
+    store.createFamily(famName, code, who, this.data.familyIcon).then(function (r) {
       if (r.error) {
         self.setData({ busy: false, familyError: r.error.message || '创建失败，邀请码可能已被占用' });
         return;

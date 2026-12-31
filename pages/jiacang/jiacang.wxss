@@ -231,6 +231,7 @@
   font-size: var(--fs-caption); padding: 4rpx 14rpx; border-radius: var(--r-pill);
   background: var(--brand-subtle); color: var(--brand); white-space: nowrap;
 }
+.source-tag-icon { margin-right: 6rpx; font-size: var(--fs-caption); }
 .ro-badge {
   font-size: var(--fs-caption); padding: 4rpx 12rpx; border-radius: var(--r-pill);
   background: var(--bg-sunken); color: var(--label-3);

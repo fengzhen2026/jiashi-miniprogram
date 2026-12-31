@@ -23,7 +23,10 @@
       <view class="family-pick-list">
         <view wx:for="{{familyPicker}}" wx:key="familyId" class="family-pick-item" bindtap="pickFamily" data-id="{{item.familyId}}">
           <view class="family-pick-main">
-            <text class="family-pick-name">{{item.familyName || '我的家'}}</text>
+            <view class="family-pick-name-row">
+              <text class="family-pick-badge {{item.badgeIcon?'':'color'}}" style="{{item.badgeIcon?'':'background:'+item.badgeColor}}">{{item.badgeIcon || item.badgeChar}}</text>
+              <text class="family-pick-name">{{item.familyName || '我的家'}}</text>
+            </view>
             <text class="family-pick-me">{{item.meName || '我'}} · {{item.role || '成员'}} · {{item.memberCount}} 人</text>
           </view>
           <text class="family-pick-arrow">›</text>
@@ -69,6 +72,30 @@
           <text wx:for="{{stickersMore}}" wx:key="*this" class="chip sticker-chip"
             data-value="{{item}}" catchtouchstart="lockCursor" bindtap="tapSticker">{{item}}</text>
         </view>
+
+        <view wx:if="{{dupHint}}" class="dup-box">
+          <text class="dup-text">{{dupHint}}</text>
+          <view class="dup-actions">
+            <text wx:if="{{dupSuggestion}}" class="dup-btn" bindtap="applyDupSuggestion">改成「{{dupSuggestion}}」</text>
+            <text wx:if="{{dupTemplate}}" class="dup-btn" bindtap="applyDupTemplate">换「{{dupTemplate}}」</text>
+          </view>
+        </view>
+
+        <view class="field-label">
+          <text class="field-label-main">家庭徽章<text class="field-optional">选填</text></text>
+          <text class="field-counter">不选用色块</text>
+        </view>
+        <view class="badge-preview">
+          <text class="badge-preview-mark {{familyIcon?'':'color'}}" style="{{familyIcon?'':'background:'+badgePreview.color}}">{{familyIcon || badgePreview.char}}</text>
+          <text class="badge-preview-name">{{familyName || '我们的家'}}</text>
+        </view>
+        <scroll-view class="chip-scroll" scroll-x="true" enhanced="true" show-scrollbar="false">
+          <view class="chip-row">
+            <text wx:for="{{badgeOptions}}" wx:key="value" class="chip badge-chip {{familyIcon===item.value?'on':''}}"
+              data-value="{{item.value}}" bindtap="tapBadge">{{item.label}}</text>
+          </view>
+        </scroll-view>
+        <text class="field-tip">点「色块」可随时复位；徽章与家庭名分开保存</text>
 
         <input class="field-input" placeholder="家人怎么称呼你（1–12 字），如「妈妈」" value="{{displayName}}" maxlength="-1" bindinput="onDisplayName" />
 

@@ -105,7 +105,7 @@
         <text>超过 3 个月未确认 · 点此确认还在</text>
       </view>
       <view wx:if="{{item.sourceLabel}}" class="source-row">
-        <text class="source-tag">{{item.sourceLabel}}</text>
+        <text class="source-tag"><text wx:if="{{item.sourceIcon}}" class="source-tag-icon">{{item.sourceIcon}}</text>{{item.sourceLabel}}</text>
         <text class="ro-badge">跨家只读</text>
       </view>
       <view class="item-foot">
@@ -145,7 +145,7 @@
         <text class="sheet-close" catchtap="closeRoDetail">×</text>
       </view>
       <view class="source-row">
-        <text class="source-tag">来源：{{roItem.sourceName}}</text>
+        <text class="source-tag"><text wx:if="{{roItem.sourceIcon}}" class="source-tag-icon">{{roItem.sourceIcon}}</text>来源：{{roItem.sourceName}}</text>
         <text class="ro-badge">只读</text>
       </view>
       <view class="ro-line"><text class="ro-label">名称</text>{{roItem.title}}</view>

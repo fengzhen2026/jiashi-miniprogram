@@ -6,6 +6,7 @@ const FAMILY_LIST_KEY = 'jiashi_family_list_v1';
 const FAMILY_EPOCH_KEY = 'jiashi_family_epoch_v1';
 const PENDING_INVITE_KEY = 'jiashi_pending_members_v1';
 const MAX_FAMILY_LIST = 10;
+const nameKit = require('./family-name-kit');
 
 function readRaw(key) {
   try { return wx.getStorageSync(key); } catch (e) { return ''; }
@@ -62,6 +63,7 @@ function listEntry(entry) {
   return {
     familyId: e.familyId,
     familyName: e.familyName || '',
+    familyIcon: nameKit.iconOrDefault(e.familyIcon !== undefined ? e.familyIcon : e.family_icon),
     meId: e.meId || '',
     meName: e.meName || e.displayName || '',
     displayName: e.displayName || e.meName || '',
@@ -84,6 +86,7 @@ function commitFamily(ctx, meta) {
   const entry = listEntry({
     familyId: c.familyId,
     familyName: c.familyName || existing.familyName || m.familyName || '',
+    familyIcon: c.familyIcon !== undefined ? c.familyIcon : (existing.familyIcon || m.familyIcon || ''),
     meId: c.meId || existing.meId || m.meId || '',
     meName: m.displayName || c.meName || existing.meName || '',
     displayName: m.displayName || c.meName || existing.displayName || '',
@@ -111,6 +114,7 @@ function updateCurrent(ctx) {
     hit = true;
     return listEntry(Object.assign({}, x, {
       familyName: ctx.familyName || x.familyName,
+      familyIcon: ctx.familyIcon !== undefined ? ctx.familyIcon : x.familyIcon,
       meName: ctx.meName || x.meName,
       displayName: ctx.meName || x.displayName,
       inviteCode: ctx.inviteCode !== undefined ? ctx.inviteCode : x.inviteCode,

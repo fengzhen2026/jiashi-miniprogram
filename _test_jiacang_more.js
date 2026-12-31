@@ -1,6 +1,8 @@
 // 家记「更多」推荐词面板与分类/敏感派生统一回归：M1-M15
 // 运行：node _test_jiacang_more.js
 // 重点：不污染 defaultSuggests（列表页共用）、分组全覆盖、R1 不套用到全量、6 处复位防幽灵展开
+// 运行目录无关：脚本内使用相对路径读取 pages/，固定到脚本所在目录（2026-12-31 全量回归修复）
+process.chdir(__dirname);
 const fs = require('fs');
 const mem = {};
 let modalAnswer = true;

@@ -151,13 +151,24 @@
   background: var(--bg-sunken);
 }
 .switch-main { display: flex; flex-direction: column; gap: 6rpx; }
+.switch-name-row { display: flex; align-items: center; gap: 12rpx; }
+.switch-badge {
+  width: 40rpx; height: 40rpx; line-height: 40rpx; text-align: center;
+  border-radius: 50%; font-size: 34rpx; flex: none;
+}
+.switch-badge.color { color: #fff; font-size: var(--fs-caption); font-weight: var(--fw-bold); }
 .switch-name { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
 .switch-meta { font-size: var(--fs-caption); color: var(--label-2); }
 .switch-current { font-size: var(--fs-caption); color: var(--brand); font-weight: var(--fw-bold); }
 .switch-arrow { font-size: var(--fs-h2); color: var(--label-3); }
 
-/* 家庭名修改：hero 标题同行右侧入口 + 半屏输入层 */
+/* 家庭名修改：hero 徽章 + 标题同行右侧入口 + 半屏选盘层 */
 .hero-title-row { display: flex; align-items: center; gap: 16rpx; margin-top: var(--sp-3); }
+.hero-badge {
+  width: 56rpx; height: 56rpx; line-height: 56rpx; text-align: center;
+  border-radius: 50%; font-size: 44rpx; flex: none;
+}
+.hero-badge.color { color: #fff; font-size: var(--fs-body); font-weight: var(--fw-bold); }
 .hero-title-row .hero-title {
   margin-top: 0; flex: 1; min-width: 0;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
@@ -177,3 +188,47 @@
 .rename-count { flex-shrink: 0; font-size: var(--fs-caption); color: var(--label-3); }
 .rename-error { font-size: var(--fs-caption); color: #b42318; margin-bottom: var(--sp-3); line-height: 1.5; }
 .rename-save-btn { margin-top: var(--sp-3); }
+
+/* 改名弹层选盘：与建家页逐项对齐 */
+.rename-chip-scroll { width: 100%; white-space: nowrap; margin-bottom: var(--sp-2); }
+.rename-chip-row { display: inline-flex; gap: var(--sp-2); padding-bottom: var(--sp-2); }
+.chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: var(--sp-2) var(--sp-4); border-radius: var(--r-pill);
+  border: 1rpx solid var(--line); background: var(--bg-elevated);
+  font-size: var(--fs-caption); color: var(--label-2); white-space: nowrap;
+}
+.chip.on { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand); font-weight: var(--fw-bold); }
+.sticker-bar { display: flex; align-items: center; gap: var(--sp-2); }
+.sticker-scroll { flex: 1; min-width: 0; }
+.sticker-chip { min-width: 60rpx; font-size: var(--fs-body); }
+.sticker-more { flex: none; font-size: var(--fs-caption); color: var(--brand); padding: var(--sp-2); }
+.sticker-grid { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.field-label { display: flex; align-items: center; justify-content: space-between; margin: var(--sp-3) 0 var(--sp-2); }
+.field-label-main { font-size: var(--fs-caption); font-weight: var(--fw-bold); color: var(--label-1); }
+.field-optional { font-size: var(--fs-caption); font-weight: normal; color: var(--label-3); margin-left: var(--sp-2); }
+.field-counter { font-size: var(--fs-caption); color: var(--label-3); }
+.field-tip { display: block; font-size: var(--fs-caption); color: var(--label-3); margin-bottom: var(--sp-2); }
+.dup-box {
+  border: 1rpx solid var(--brand-line); border-radius: var(--r-card);
+  background: var(--brand-subtle); padding: var(--sp-3) var(--sp-4); margin: var(--sp-2) 0 var(--sp-3);
+}
+.dup-text { display: block; font-size: var(--fs-caption); color: var(--label-1); line-height: 1.5; }
+.dup-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.dup-btn {
+  padding: 6rpx var(--sp-3); border-radius: var(--r-pill);
+  border: 1rpx solid var(--brand); background: var(--bg-elevated);
+  font-size: var(--fs-caption); color: var(--brand); font-weight: var(--fw-bold);
+}
+.badge-preview {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);
+  border: 1rpx solid var(--line); border-radius: var(--r-card); background: var(--bg-elevated);
+}
+.badge-preview-mark {
+  width: 48rpx; height: 48rpx; line-height: 48rpx; text-align: center;
+  border-radius: 50%; font-size: 40rpx; flex: none;
+}
+.badge-preview-mark.color { color: #fff; font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.badge-preview-name { font-size: var(--fs-body); color: var(--label-1); font-weight: var(--fw-bold); }
+.badge-chip { min-width: 64rpx; font-size: var(--fs-body); }

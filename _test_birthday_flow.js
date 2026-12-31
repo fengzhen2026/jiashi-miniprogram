@@ -1,5 +1,7 @@
 // 生日提醒链路定向测试（BF1-BF10）
 // 验证：事务落盘生日字段、关系→隐私/提醒强度映射、农历字段传递、公历零回归。
+// 运行目录无关：脚本内使用相对路径读取 pages/，固定到脚本所在目录（2026-12-31 全量回归修复）
+process.chdir(__dirname);
 const mem = {};
 global.wx = {
   getStorageSync: (k) => (mem[k] === undefined ? '' : mem[k]),

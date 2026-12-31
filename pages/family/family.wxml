@@ -2,6 +2,7 @@
   <view class="hero">
     <text class="hero-eyebrow">家庭空间</text>
     <view class="hero-title-row">
+      <text class="hero-badge {{familyIcon?'':'color'}}" style="{{familyIcon?'':'background:'+badgePreview.color}}">{{familyIcon || badgePreview.char}}</text>
       <text class="hero-title">{{familyName}}</text>
       <text wx:if="{{canRenameFamily}}" class="rename-entry" bindtap="openRenameFamily">改名</text>
     </view>
@@ -126,7 +127,10 @@
       <view class="switch-list">
         <view wx:for="{{familyList}}" wx:key="familyId" class="switch-item" bindtap="switchFamily" data-id="{{item.familyId}}">
           <view class="switch-main">
-            <text class="switch-name">{{item.familyName || '我的家'}}</text>
+            <view class="switch-name-row">
+              <text class="switch-badge {{item.badgeIcon?'':'color'}}" style="{{item.badgeIcon?'':'background:'+item.badgeColor}}">{{item.badgeIcon || item.badgeChar}}</text>
+              <text class="switch-name">{{item.familyName || '我的家'}}</text>
+            </view>
             <text class="switch-meta">{{item.meName || '我'}} · {{item.role || '成员'}} · {{item.memberCount}} 人</text>
           </view>
           <text wx:if="{{item.familyId == currentFamilyId}}" class="switch-current">当前</text>
@@ -146,9 +150,52 @@
       </view>
       <text class="switch-tip">1–20 个字，支持 emoji 与特殊字符；修改后本家庭成员看到的都是新名字。</text>
       <view class="rename-input-wrap">
-        <input class="rename-input" value="{{renameDraft}}" bindinput="onRenameInput" maxlength="-1" focus="{{renameOpen}}" confirm-type="done" bindconfirm="submitRenameFamily" placeholder="输入家庭名，如：我们家、张李之家" placeholder-class="rename-placeholder" />
+        <input class="rename-input" value="{{renameDraft}}" cursor="{{renameCursor}}" focus="{{renameFocus}}" bindfocus="onRenameFocus" bindblur="onRenameBlur" bindselectionchange="onRenameSelection" bindinput="onRenameInput" maxlength="-1" confirm-type="done" bindconfirm="submitRenameFamily" placeholder="输入家庭名，如：我们家、张李之家" placeholder-class="rename-placeholder" />
         <text class="rename-count">{{renameDraftCount}}/20</text>
       </view>
+      <scroll-view class="rename-chip-scroll" scroll-x="true" enhanced="true" show-scrollbar="false">
+        <view class="rename-chip-row">
+          <text wx:for="{{renameTemplates}}" wx:key="*this" class="chip {{renameActiveTemplate===item?'on':''}}"
+            data-value="{{item}}" bindtap="tapRenameTemplate">{{item}}</text>
+        </view>
+      </scroll-view>
+      <text class="field-tip">点模板整体填入；点装饰插入到光标处</text>
+      <view class="sticker-bar">
+        <scroll-view class="rename-chip-scroll sticker-scroll" scroll-x="true" enhanced="true" show-scrollbar="false">
+          <view class="rename-chip-row">
+            <text wx:for="{{renameStickers}}" wx:key="*this" class="chip sticker-chip"
+              data-value="{{item}}" catchtouchstart="lockRenameCursor" bindtap="tapRenameSticker">{{item}}</text>
+          </view>
+        </scroll-view>
+        <text class="sticker-more" catchtouchstart="lockRenameCursor" bindtap="toggleRenameStickerMore">{{renameStickerMoreOpen?'收起':'更多 ›'}}</text>
+      </view>
+      <view wx:if="{{renameStickerMoreOpen}}" class="sticker-grid">
+        <text wx:for="{{renameStickersMore}}" wx:key="*this" class="chip sticker-chip"
+          data-value="{{item}}" catchtouchstart="lockRenameCursor" bindtap="tapRenameSticker">{{item}}</text>
+      </view>
+
+      <view wx:if="{{renameDupHint}}" class="dup-box">
+        <text class="dup-text">{{renameDupHint}}</text>
+        <view class="dup-actions">
+          <text wx:if="{{renameDupSuggestion}}" class="dup-btn" bindtap="applyRenameDupSuggestion">改成「{{renameDupSuggestion}}」</text>
+          <text wx:if="{{renameDupTemplate}}" class="dup-btn" bindtap="applyRenameDupTemplate">换「{{renameDupTemplate}}」</text>
+        </view>
+      </view>
+
+      <view class="field-label">
+        <text class="field-label-main">家庭徽章<text class="field-optional">选填</text></text>
+        <text class="field-counter">不选用色块</text>
+      </view>
+      <view class="badge-preview">
+        <text class="badge-preview-mark {{renameIcon?'':'color'}}" style="{{renameIcon?'':'background:'+renameBadgePreview.color}}">{{renameIcon || renameBadgePreview.char}}</text>
+        <text class="badge-preview-name">{{renameDraft || familyName || '我们的家'}}</text>
+      </view>
+      <scroll-view class="rename-chip-scroll" scroll-x="true" enhanced="true" show-scrollbar="false">
+        <view class="rename-chip-row">
+          <text wx:for="{{badgeOptions}}" wx:key="value" class="chip badge-chip {{renameIcon===item.value?'on':''}}"
+            data-value="{{item.value}}" bindtap="tapRenameBadge">{{item.label}}</text>
+        </view>
+      </scroll-view>
       <view wx:if="{{renameError}}" class="rename-error">{{renameError}}</view>
       <button class="primary-button rename-save-btn" loading="{{renameBusy}}" disabled="{{renameBusy}}" bindtap="submitRenameFamily">保存</button>
     </view>

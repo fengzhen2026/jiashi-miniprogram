@@ -211,8 +211,11 @@ function getFamilyEpoch() {
 function switchFamily(familyId) {
   return isDemo() ? demoReject() : cloudStore.switchFamily(familyId);
 }
-function renameFamily(newName) {
-  return isDemo() ? demoReject() : cloudStore.renameFamily(newName);
+function renameFamily(newName, familyIcon) {
+  return isDemo() ? demoReject() : cloudStore.renameFamily(newName, familyIcon);
+}
+function setFamilyIcon(icon) {
+  return isDemo() ? demoReject() : cloudStore.setFamilyIcon(icon);
 }
 
 // 演示模式下「退出」等价退出演示：清 demo_* 并切回 live，引导卡保留。
@@ -297,6 +300,7 @@ module.exports = {
   getFamilyEpoch,
   switchFamily,
   renameFamily,
+  setFamilyIcon,
   signOut,
   guardError,
   // 纯工具

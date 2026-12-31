@@ -59,6 +59,12 @@
   background: var(--bg-sunken);
 }
 .family-pick-main { display: flex; flex-direction: column; gap: 6rpx; }
+.family-pick-name-row { display: flex; align-items: center; gap: 12rpx; }
+.family-pick-badge {
+  width: 40rpx; height: 40rpx; line-height: 40rpx; text-align: center;
+  border-radius: 50%; font-size: 34rpx; flex: none;
+}
+.family-pick-badge.color { color: #fff; font-size: var(--fs-caption); font-weight: var(--fw-bold); }
 .family-pick-name { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
 .family-pick-me { font-size: var(--fs-caption); color: var(--label-2); }
 .family-pick-arrow { font-size: var(--fs-h2); color: var(--label-3); }
@@ -109,3 +115,37 @@
 .preset-input { flex: 1; min-width: 0; font-size: var(--fs-body); color: var(--label-1); }
 .preset-del { font-size: var(--fs-h2); color: var(--label-3); padding: 0 var(--sp-2); }
 .add-more { display: inline-block; font-size: var(--fs-caption); color: var(--brand); margin: 0 0 var(--sp-4); }
+
+/* ---------- 起名与徽章：重名提示 / 徽章选盘 ---------- */
+.dup-box {
+  border: 1rpx solid var(--brand-line); border-radius: var(--r-card);
+  background: var(--brand-subtle); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4);
+}
+.dup-text { display: block; font-size: var(--fs-caption); color: var(--label-1); line-height: 1.5; }
+.dup-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.dup-btn {
+  padding: 6rpx var(--sp-3); border-radius: var(--r-pill);
+  border: 1rpx solid var(--brand); background: var(--bg-elevated);
+  font-size: var(--fs-caption); color: var(--brand); font-weight: var(--fw-bold);
+}
+.badge-preview {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);
+  border: 1rpx solid var(--line); border-radius: var(--r-card); background: var(--bg-elevated);
+}
+.badge-preview-mark {
+  width: 48rpx; height: 48rpx; line-height: 48rpx; text-align: center;
+  border-radius: 50%; font-size: 40rpx; flex: none;
+}
+.badge-preview-mark.color { color: #fff; font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.badge-preview-name { font-size: var(--fs-body); color: var(--label-1); font-weight: var(--fw-bold); }
+.badge-chip { min-width: 64rpx; font-size: var(--fs-body); }
+
+/* 创建或加入另一个家庭：与 family.wxss 同款次级按钮（2026-12-31 全测补齐，此前 class 无定义落原生样式） */
+.secondary-button {
+  width: 100%;
+  background: var(--bg-elevated);
+  color: var(--brand);
+  border: 1rpx solid var(--brand-line);
+  border-radius: var(--r-control);
+}

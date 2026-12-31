@@ -1,9 +1,12 @@
 const store = require('../../utils/store');
 const preset = require('../../utils/setup-preset');
+const nameKit = require('../../utils/family-name-kit');
 
 Page({
   data: {
     familyName: '我的家',
+    familyIcon: '',
+    badgePreview: preset.familyBadge('', '我的家'),
     members: [],
     realCount: 0,
     virtualCount: 0,
@@ -27,6 +30,20 @@ Page({
     renameDraftCount: 0,
     renameError: '',
     renameBusy: false,
+    // 改名弹层与建家页完全对齐：模板 / 贴纸更多 / 光标链 / 重名硬拦 / 徽章选盘
+    renameIcon: '',
+    renameBadgePreview: preset.familyBadge('', ''),
+    renameTemplates: nameKit.TEMPLATES,
+    renameStickers: nameKit.STICKERS,
+    renameStickersMore: nameKit.STICKERS_MORE,
+    badgeOptions: [{ value: '', label: '色块' }].concat(nameKit.ICON_ALLOWED.map(function (v) { return { value: v, label: v }; })),
+    renameStickerMoreOpen: false,
+    renameFocus: false,
+    renameCursor: 0,
+    renameActiveTemplate: '',
+    renameDupHint: '',
+    renameDupSuggestion: '',
+    renameDupTemplate: '',
     // 占位（待加入）成员改名：本家正式成员可用，RPC 同步更新名下任务冗余称呼
     guestRenameOpen: false,
     guestRenameRowId: 0,
@@ -84,8 +101,12 @@ Page({
       });
       return;
     }
+    const famName = demo ? '演示家庭' : (ctx.familyName || '我的家');
+    const famIcon = demo ? '' : preset.iconOrDefault(ctx.familyIcon);
     this.setData({
-      familyName: demo ? '演示家庭' : (ctx.familyName || '我的家'),
+      familyName: famName,
+      familyIcon: famIcon,
+      badgePreview: preset.familyBadge(famIcon, famName),
       inviteCode: ctx.inviteCode || '',
       inviteCodeDisplay: preset.formatInviteCode(ctx.inviteCode || ''),
       demoMode: demo,
@@ -93,7 +114,7 @@ Page({
       pageState: 'ready',
       membersLoaded: false,
       inviteSheetOpen: false,
-      familyList: familyList,
+      familyList: this._decorateFamilyList(familyList),
       multiFamily: familyList.length >= 2,
       canManageFamily: !demo,
       familySwitchText: demo ? '' : (familyList.length >= 2 ? '切换家庭 · ' + familyList.length + ' 个' : '＋ 新建或加入家庭'),
@@ -192,25 +213,178 @@ Page({
   },
 
   // 家庭切换器：≥2 家时露出；列表项显示家庭名 + 本家称呼 + 角色 + 成员数
+  _decorateFamilyList(list) {
+    return (Array.isArray(list) ? list : []).map(function (x) {
+      const b = preset.familyBadge(x.familyIcon, x.familyName || '我的家');
+      return Object.assign({}, x, { badgeIcon: b.icon, badgeChar: b.char, badgeColor: b.color });
+    });
+  },
+  _knownFamilies() {
+    const list = (typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : []);
+    return list.map(function (x) { return { id: x.familyId, name: x.familyName || x.name || '' }; });
+  },
+  _currentFamilyId() {
+    const ctx = typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
+    return ctx.familyId != null ? ctx.familyId : this.data.currentFamilyId;
+  },
+  _syncRenameBadgePreview() {
+    this.setData({ renameBadgePreview: preset.familyBadge(this.data.renameIcon, this.data.renameDraft) });
+  },
+  // 本人家庭内完全同名硬拦（排除自身，归一化口径）；命中给「加 · N」与「换模板」一键动作
+  _checkRenameDuplicate(name) {
+    const v = nameKit.normalizeName(name == null ? this.data.renameDraft : name);
+    const known = this._knownFamilies();
+    const dup = v ? nameKit.findDuplicateFamilyName(known, v, this._currentFamilyId()) : null;
+    if (!dup) {
+      this.setData({ renameDupHint: '', renameDupSuggestion: '', renameDupTemplate: '' });
+      return false;
+    }
+    const dupName = nameKit.normalizeName(dup.name || dup.familyName || '');
+    let tpl = '';
+    for (let i = 0; i < nameKit.TEMPLATES.length; i++) {
+      const t = nameKit.TEMPLATES[i];
+      if (nameKit.normalizeName(t) !== v && !nameKit.findDuplicateFamilyName(known, t, this._currentFamilyId())) { tpl = t; break; }
+    }
+    this.setData({
+      renameDupHint: '你已有一个叫「' + dupName + '」的家啦，换个名字，或加个小后缀区分一下？',
+      renameDupSuggestion: nameKit.suggestUniqueName(known, v),
+      renameDupTemplate: tpl,
+    });
+    return true;
+  },
   openFamilySwitch() {
     const list = typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : [];
-    this.setData({ familyList: list, multiFamily: list.length >= 2, familySwitchOpen: true });
+    this.setData({ familyList: this._decorateFamilyList(list), multiFamily: list.length >= 2, familySwitchOpen: true });
   },
   closeFamilySwitch() { this.setData({ familySwitchOpen: false }); },
 
-  // 家庭名修改：仅当前家庭创建者；走 rename_family RPC（服务端再校验 owner_id），成功后同步 ctx 与家庭列表。
+  // 家庭名修改：仅当前家庭创建者；与建家页完全对齐（模板/贴纸/光标/重名/徽章），走 rename_family + set_family_icon RPC
   openRenameFamily() {
     if (!this.data.canRenameFamily || this.data.demoMode) return;
     const cur = this.data.familyName || '';
-    this.setData({ renameOpen: true, renameDraft: cur, renameDraftCount: Array.from(cur).length, renameError: '', renameBusy: false });
+    const icon = preset.iconOrDefault(this.data.familyIcon);
+    // 入口同步 epoch，防「打开弹层后切家」再保存导致串写
+    this._epoch = (typeof store.getFamilyEpoch === 'function') ? store.getFamilyEpoch() : this._epoch;
+    this.setData({
+      renameOpen: true,
+      renameDraft: cur,
+      renameDraftCount: preset.cpLen(cur),
+      renameIcon: icon,
+      renameBadgePreview: preset.familyBadge(icon, cur),
+      renameCursor: cur.length,
+      renameFocus: false,
+      renameActiveTemplate: '',
+      renameStickerMoreOpen: false,
+      renameDupHint: '',
+      renameDupSuggestion: '',
+      renameDupTemplate: '',
+      renameError: '',
+      renameBusy: false,
+    });
   },
   closeRenameFamily() {
     if (this.data.renameBusy) return;
     this.setData({ renameOpen: false, renameError: '' });
   },
   onRenameInput(e) {
-    const v = (e && e.detail && typeof e.detail.value === 'string') ? e.detail.value : '';
-    this.setData({ renameDraft: v, renameDraftCount: Array.from(v).length, renameError: '' });
+    const d = e && e.detail || {};
+    const v = String(d.value || '');
+    this.setData({
+      renameDraft: v,
+      renameDraftCount: preset.cpLen(v),
+      renameCursor: d.cursor == null ? v.length : preset.normalizeCursor(v, d.cursor),
+      renameActiveTemplate: '',
+      renameError: '',
+      renameDupHint: '',
+      renameDupSuggestion: '',
+      renameDupTemplate: '',
+    });
+    this._syncRenameBadgePreview();
+  },
+  onRenameFocus(e) {
+    const d = e && e.detail || {};
+    this.setData({
+      renameFocus: true,
+      renameCursor: d.cursor == null ? this.data.renameDraft.length : preset.normalizeCursor(this.data.renameDraft, d.cursor),
+    });
+  },
+  onRenameBlur() {
+    this.setData({ renameFocus: false });
+    this._checkRenameDuplicate();
+  },
+  onRenameSelection(e) {
+    const d = e && e.detail || {};
+    if (d.cursor != null) {
+      this.setData({ renameCursor: preset.normalizeCursor(this.data.renameDraft, d.cursor) });
+    }
+  },
+  tapRenameTemplate(e) {
+    const tpl = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.value;
+    const r = nameKit.applyTemplate(tpl);
+    const patch = {
+      renameDraft: r.familyName, renameActiveTemplate: tpl, renameDraftCount: preset.cpLen(r.familyName),
+      renameCursor: r.cursor, renameFocus: true, renameError: '',
+      renameDupHint: '', renameDupSuggestion: '', renameDupTemplate: '',
+    };
+    const icon = nameKit.iconForTemplate(tpl);
+    if (icon) patch.renameIcon = icon;
+    this.setData(patch);
+    this._syncRenameBadgePreview();
+    this._checkRenameDuplicate(r.familyName);
+  },
+  lockRenameCursor() { this._lockedRenameCursor = this.data.renameCursor; },
+  tapRenameSticker(e) {
+    const st = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.value;
+    const cur = this._lockedRenameCursor != null ? this._lockedRenameCursor : this.data.renameCursor;
+    const r = nameKit.insertSticker(this.data.renameDraft, st, cur);
+    this._lockedRenameCursor = null;
+    if (!r.ok) {
+      this.setData({ renameError: r.error, renameCursor: r.cursor });
+      return;
+    }
+    this.setData({
+      renameDraft: r.familyName,
+      renameActiveTemplate: '',
+      renameDraftCount: preset.cpLen(r.familyName),
+      renameCursor: r.cursor,
+      renameFocus: true,
+      renameError: '',
+      renameDupHint: '',
+      renameDupSuggestion: '',
+      renameDupTemplate: '',
+    });
+    this._syncRenameBadgePreview();
+    this._checkRenameDuplicate(r.familyName);
+  },
+  toggleRenameStickerMore() { this.setData({ renameStickerMoreOpen: !this.data.renameStickerMoreOpen }); },
+  tapRenameBadge(e) {
+    const v = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.value) || '';
+    if (v !== '' && preset.iconOrDefault(v) === '') return;
+    this.setData({ renameIcon: v, renameError: '' });
+    this._syncRenameBadgePreview();
+  },
+  applyRenameDupSuggestion() {
+    const s = this.data.renameDupSuggestion;
+    if (!s) return;
+    this.setData({
+      renameDraft: s, renameDraftCount: preset.cpLen(s), renameCursor: s.length, renameActiveTemplate: '',
+      renameError: '', renameDupHint: '', renameDupSuggestion: '', renameDupTemplate: '',
+    });
+    this._syncRenameBadgePreview();
+  },
+  applyRenameDupTemplate() {
+    const t = this.data.renameDupTemplate;
+    if (!t) return;
+    const r = nameKit.applyTemplate(t);
+    const patch = {
+      renameDraft: r.familyName, renameActiveTemplate: t, renameDraftCount: preset.cpLen(r.familyName),
+      renameCursor: r.cursor, renameFocus: true,
+      renameError: '', renameDupHint: '', renameDupSuggestion: '', renameDupTemplate: '',
+    };
+    const icon = nameKit.iconForTemplate(t);
+    if (icon) patch.renameIcon = icon;
+    this.setData(patch);
+    this._syncRenameBadgePreview();
   },
   submitRenameFamily() {
     const self = this;
@@ -219,17 +393,23 @@ Page({
       this.setData({ renameError: '仅本家庭创建者可修改家庭名' });
       return;
     }
-    // 与 cloud-store normalizeTitle 同口径：去首尾空格、合并连续空白
-    const name = String(this.data.renameDraft || '').trim().replace(/\s+/g, ' ');
-    const len = Array.from(name).length;
+    // 与 cloud-store normalizeTitle / 云端 REGEXP_REPLACE 同口径：去首尾空格、合并连续空白
+    const name = nameKit.normalizeName(this.data.renameDraft);
+    const icon = preset.iconOrDefault(this.data.renameIcon);
+    const len = preset.cpLen(name);
     if (!name) { this.setData({ renameError: '家庭名不能为空' }); return; }
     if (len > 20) { this.setData({ renameError: '家庭名需为 1–20 个字（当前 ' + len + ' 字）' }); return; }
-    if (name === this.data.familyName) { this.setData({ renameOpen: false }); return; }
+    if (this._checkRenameDuplicate(name)) return;
+    const curName = nameKit.normalizeName(this.data.familyName);
+    const curIcon = preset.iconOrDefault(this.data.familyIcon);
+    if (name === curName && icon === curIcon) { this.setData({ renameOpen: false, renameError: '' }); return; }
     const epoch = this._epoch;
     this.setData({ renameBusy: true, renameError: '' });
-    store.renameFamily(name).then(function (r) {
-      // 保存期间切过家则丢弃本次回写并关闭弹层，防止旧家名字覆盖新家标题
-      if (epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== epoch) {
+    // 仅改徽章走独立 RPC；改名走 renameFamily（云端内部仅在徽章变化时追加 set_family_icon）
+    const req = (name === curName) ? store.setFamilyIcon(icon) : store.renameFamily(name, icon);
+    req.then(function (r) {
+      // 保存期间切过家则丢弃本次回写并关闭弹层，防止旧家名字/徽章覆盖新家标题
+      if ((r && r.stale) || (epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== epoch)) {
         self.setData({ renameBusy: false, renameOpen: false });
         return;
       }
@@ -238,14 +418,17 @@ Page({
         return;
       }
       const finalName = (r.data && r.data.familyName) || name;
+      const finalIcon = (r.data && r.data.familyIcon !== undefined) ? preset.iconOrDefault(r.data.familyIcon) : icon;
       self.setData({
         familyName: finalName,
+        familyIcon: finalIcon,
+        badgePreview: preset.familyBadge(finalIcon, finalName),
         renameOpen: false,
         renameBusy: false,
         renameDraft: finalName,
-        familyList: typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : self.data.familyList,
+        familyList: self._decorateFamilyList(typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : self.data.familyList),
       });
-      wx.showToast({ title: '家庭名已修改', icon: 'success' });
+      wx.showToast({ title: name === curName ? '家庭徽章已更新' : '家里换新名字啦', icon: 'success' });
     }).catch(function () {
       self.setData({ renameBusy: false, renameError: '修改失败，请检查网络后重试' });
     });

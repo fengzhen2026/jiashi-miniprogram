@@ -2,6 +2,7 @@
 // 交互：搜索（含旧位置）、按空间浏览、录入（默认私密）、批量整理、整批撤销。
 const home = require('../../utils/home-store');
 const fkeys = require('../../utils/family-keys');
+const nameKit = require('../../utils/family-name-kit');
 
 const VIS_LABEL = { only_me: '🔒 仅自己', core_family: '家人可见', family: '家人可见' };
 // 切家说明条：仅「所属家庭 ≥2 且本会话切过家」出现，用户关闭后本机不再打扰
@@ -393,7 +394,13 @@ Page({
     const store = home.createStore();
     const curFid = (fkeys.readCtx() || {}).familyId;
     const famNameMap = {};
-    fkeys.readList().forEach(function (f) { if (f && f.familyId != null) famNameMap[String(f.familyId)] = f.familyName || ''; });
+    const famIconMap = {};
+    fkeys.readList().forEach(function (f) {
+      if (f && f.familyId != null) {
+        famNameMap[String(f.familyId)] = f.familyName || '';
+        famIconMap[String(f.familyId)] = nameKit.iconOrDefault(f.familyIcon);
+      }
+    });
     let list = self.data.all;
     if (self.data.activeSpace !== 'all') {
       const active = self.data.activeSpace;
@@ -416,6 +423,7 @@ Page({
       const cross = !!(it.familyId && curFid != null && String(curFid) !== '' && String(it.familyId) !== String(curFid));
       out.crossFamily = cross;
       out.sourceName = cross ? (famNameMap[String(it.familyId)] || '所属家庭') : '';
+      out.sourceIcon = cross ? (famIconMap[String(it.familyId)] || '') : '';
       // 来源标签只贴他家共享行；本人私密行 family_id 恒为 null，不会带 sourceLabel → 与「🔒 仅自己」天然互斥
       out.sourceLabel = cross ? ('来源：' + out.sourceName) : '';
       // 他家归属成员 ID 不在本家 nameMap 里时省略归属徽标，不误判为「已离开成员」

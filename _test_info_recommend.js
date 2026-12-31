@@ -1,6 +1,8 @@
 // 家藏信息模式个性化推荐定向测试（IR1-IR12）
 // 验证：L1-L4 分层词池、营业执照降 L4、画像反推、isMe 视角、同族补全、30天过滤、分类 4→7
 // 纯数据层测试：只依赖 home-store 导出，不依赖 cloud / 页面桩
+// 运行目录无关：脚本内使用相对路径读取 pages/，固定到脚本所在目录（2026-12-31 全量回归修复）
+process.chdir(__dirname);
 const mem = {};
 global.wx = {
   getStorageSync: (k) => (mem[k] === undefined ? '' : mem[k]),
