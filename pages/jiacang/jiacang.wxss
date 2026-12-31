@@ -252,3 +252,6 @@
 .quota-k { font-size: 22rpx; color: var(--label-3, #8a93a0); }
 .quota-input { height: 72rpx; background: var(--bg); border: 1rpx solid var(--hairline); border-radius: 12rpx; padding: 0 14rpx; font-size: 26rpx; }
 .quota-tip { display: block; margin-top: 10rpx; font-size: 22rpx; color: var(--label-3, #8a93a0); line-height: 1.5; }
+
+.issuer-hint { display:block; font-size: var(--fs-caption, 22rpx); color: var(--label-3, #999); margin-top: 8rpx; }
+.issuer-missing { color: var(--label-3, #999); }

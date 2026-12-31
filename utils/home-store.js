@@ -114,6 +114,39 @@ function issuerOptions(title, category) {
   });
   return out.slice(0, 8);
 }
+// 软必填：卡券 / 合同 及会员、保单、加油卡等标题建议填平台（不拦截，只在表单与列表提示「未填平台」）
+const ISSUER_REQUIRED_CATS = ['卡券', '合同'];
+const ISSUER_REQUIRED_TITLE = /会员|保单|车险|交强险|礼品卡|加油卡|充电卡|储值卡/;
+function issuerRequired(category, title) {
+  if (ISSUER_REQUIRED_CATS.indexOf(norm(category)) >= 0) return true;
+  const t = norm(title);
+  return !!t && ISSUER_REQUIRED_TITLE.test(t);
+}
+// 云库尚未执行 migrate_home_issuer.sql 时（列不存在）降级：去掉 issuer 重试一次，不阻断保存
+function isMissingIssuerColumn(err) {
+  const msg = String((err && (err.message || err.msg)) || err || '');
+  return /issuer/i.test(msg) && /column|字段|列|schema|does not exist|不存在|PGRST204/i.test(msg);
+}
+function insertHomeRow(row, allowIssuerRetry) {
+  return cloud.database.from('home_items').insert(row).select().then(function (r) {
+    if (r && r.error && allowIssuerRetry && row && row.issuer !== undefined && isMissingIssuerColumn(r.error)) {
+      const row2 = Object.assign({}, row);
+      delete row2.issuer;
+      return insertHomeRow(row2, false);
+    }
+    return r;
+  }).catch(function (e) { return fail(e); });
+}
+function updateHomeRow(row, id, allowIssuerRetry) {
+  return cloud.database.from('home_items').update(row).eq('id', Number(id)).select().then(function (r) {
+    if (r && r.error && allowIssuerRetry && row && row.issuer !== undefined && isMissingIssuerColumn(r.error)) {
+      const row2 = Object.assign({}, row);
+      delete row2.issuer;
+      return updateHomeRow(row2, id, false);
+    }
+    return r;
+  }).catch(function (e) { return fail(e); });
+}
 // 敏感值本地存储（决策 3/9）：默认只存本机；「共享给家人」显式开启后才上云
 function readSecrets() {
   try {
@@ -591,7 +624,7 @@ function suggestLocations(input, items, limit) {
 }
 // 可选 type 参数：同名隔离，避免物品「证件」与信息「证件」互判为同一条（修复 H）
 // 不传 type 时保持旧行为，兼容既有调用与测试
-function findSameTitle(title, items, type) {
+function findSameTitle(title, items, type, issuer) {
   const t = norm(title);
   if (!t) return null;
   let pool = (items || []).filter(function (it) { return norm(it && it.title) === t; });
@@ -599,6 +632,15 @@ function findSameTitle(title, items, type) {
     const sameType = pool.filter(function (it) { return (it && it.type === 'info' ? 'info' : 'item') === type; });
     // 仅当同类型确有命中时按类型收窄；老数据无 type 字段时回退全量，避免漏判
     if (sameType.length) pool = sameType;
+  }
+  // 平台维度（仅信息类）：填了平台就只与同平台的算同名，不同平台（中石化/中石油加油卡）各自独立
+  if (type === 'info') {
+    const iss = norm(issuer);
+    if (iss) {
+      const sameIss = pool.filter(function (it) { return norm(it && it.issuer) === iss; });
+      if (!sameIss.length) return null;
+      pool = sameIss;
+    }
   }
   if (!pool.length) return null;
   return pool.filter(function (it) { return it.canEdit; })[0] || pool[0];
@@ -812,7 +854,7 @@ function createStore() {
         const ctxFull = { session: ctx.session, family: getFamilyContext() };
         const built = itemToRow(payload, ctxFull);
         if (built.error) return { data: null, error: built.error };
-        return safe(cloud.database.from('home_items').insert(built.row).select().then(function (r) {
+        return safe(insertHomeRow(built.row, true).then(function (r) {
           if (r.error) return { data: null, error: r.error };
           const created = Array.isArray(r.data) ? r.data[0] : null;
           if (!created) return { data: null, error: ERR.NOT_FOUND };
@@ -869,10 +911,7 @@ function createStore() {
         // 先取旧行（用于 diff 与可见性判定）；读失败不阻断主更新，仅跳过日志
         return safe(cloud.database.from('home_items').select('*').eq('id', Number(id)).then(function (oldRes) {
           const oldRow = oldRes && !oldRes.error && Array.isArray(oldRes.data) ? oldRes.data[0] : null;
-          return safe(cloud.database.from('home_items').update(row)
-            .eq('id', Number(id))
-            .select()
-            .then(function (r) {
+          return safe(updateHomeRow(row, Number(id), true).then(function (r) {
               if (r.error) return { data: null, error: r.error };
               const affected = Array.isArray(r.data) ? r.data : [];
               if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
@@ -1248,7 +1287,7 @@ module.exports = {
   _diffSummary: diffSummary, _visibilityLabel: visLabel,
   isInfoCategory, isSensitiveCategory, checkValueRedline, expireLabel, organizableItems,
   getSecretValue, setSecretValue,
-  issuerPresets, issuerOptions, touchIssuer, readRecentIssuers, ISSUER_MAX,
+  issuerPresets, issuerOptions, touchIssuer, readRecentIssuers, issuerRequired, ISSUER_MAX,
   INFO_CATEGORIES, SENSITIVE_CATEGORIES,
   inferProfile, INFO_LEVEL_BASE, INFO_FAMILIES, INFO_PROFILE_HINTS,
   _rowToItem: rowToItem,

@@ -97,6 +97,7 @@
       </view>
       <text wx:if="{{item.expire}}" class="expire-tag lv-{{item.expire.level}}">{{item.expire.label}}</text>
       <text wx:if="{{item.issuer}}" class="item-note">平台：{{item.issuer}}</text>
+      <text wx:elif="{{item.issuerMissing}}" class="item-note issuer-missing" data-id="{{item.id}}" catchtap="openEdit">未填平台 · 点此补</text>
       <text wx:if="{{item.category}}" class="item-note">分类：{{item.category}}</text>
       <text wx:if="{{item.note}}" class="item-note">{{item.note}}</text>
       <view wx:if="{{item.matchedOldText}}" class="old-hint">
@@ -232,6 +233,7 @@
         <view wx:if="{{issuerOptions.length}}" class="chip-row chip-row-wrap" style="margin-top:8px;">
           <view wx:for="{{issuerOptions}}" wx:key="*this" class="chip chip-cat {{form.issuer === item ? 'on' : ''}}" data-v="{{item}}" catchtap="onIssuerTap"><text>{{item}}</text></view>
         </view>
+        <text wx:if="{{issuerHint}}" class="issuer-hint">不填平台，以后搜不到 · 建议选一个</text>
       </view>
       <view wx:if="{{formMode === 'info'}}" class="field">
         <text class="field-label">内容值</text>

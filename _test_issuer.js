@@ -6,6 +6,7 @@ global.wx = {
   removeStorageSync: (k) => { delete mem[k]; },
 };
 const calls = [];
+const sim = { noIssuerCol: false };
 let session = { user: { id: 'u1', name: '爸爸' } };
 let tableData = { home_items: [], home_item_moves: [], home_item_old_locations: [], home_item_history: [] };
 function chain(table) {
@@ -16,13 +17,24 @@ function chain(table) {
     order() { return q; },
     insert(rows) {
       const arr = Array.isArray(rows) ? rows : [rows];
+      if (sim.noIssuerCol && arr.some((r) => r && r.issuer !== undefined)) {
+        const res = Promise.resolve({ data: null, error: { code: 'PGRST204', message: "Could not find the 'issuer' column of 'home_items' in the schema cache" } });
+        res.select = () => res;
+        return res;
+      }
       const made = arr.map((r, i) => Object.assign({ id: Date.now() + i, owner_id: session.user.id }, r));
       tableData[table] = tableData[table].concat(made);
       const res = Promise.resolve({ data: made, error: null });
       res.select = () => res;
       return res;
     },
-    update(row) { q._updateRow = row; return q; },
+    update(row) {
+      q._updateRow = row;
+      q._err = (sim.noIssuerCol && row && row.issuer !== undefined)
+        ? { code: 'PGRST204', message: "Could not find the 'issuer' column of 'home_items' in the schema cache" }
+        : null;
+      return q;
+    },
     delete() { q._deleteMode = true; return q; },
     then(onOk, onFail) { return q._final().then(onOk, onFail); },
     _final() {
@@ -34,6 +46,7 @@ function chain(table) {
         });
         return Promise.resolve({ data: removed, error: null });
       }
+      if (q._err) return Promise.resolve({ data: null, error: q._err });
       if (q._updateRow !== undefined) {
         let affected = [];
         tableData[table] = tableData[table].map((r) => {
@@ -123,6 +136,44 @@ store.create({ title: '中石化加油卡', location: '', space: '玄关', categ
   return store.update(itemId, { issuer: '' });
 }).then(function (r7) {
   ok(!r7.error && r7.data.issuer === '', 'P7 清空平台→空串（前端显「未填平台」）', r7 && r7.data);
+}).then(function () {
+  // P8 同名判定加平台维度
+  const items = [
+    { id: 1, title: '加油卡', type: 'info', issuer: '中石化', canEdit: true },
+    { id: 2, title: '加油卡', type: 'info', issuer: '中石油', canEdit: true }
+  ];
+  ok(home.findSameTitle('加油卡', items, 'info', '中石化').id === 1, 'P8a 同平台才算同名');
+  ok(home.findSameTitle('加油卡', items, 'info', '壳牌') === null, 'P8b 不同平台不算同名（中石化/中石油各自独立）');
+  ok(home.findSameTitle('加油卡', items, 'info').id === 1, 'P8c 未传 issuer 保持旧行为');
+  ok(home.findSameTitle('加油卡', items, 'info', '').id === 1, 'P8d 空 issuer 不按平台收窄');
+  ok(home.findSameTitle('加油卡', items, 'item', '中石化') !== null, 'P8e 物品类不吃 issuer 维度');
+  // P9 软必填判定
+  ok(home.issuerRequired('卡券', '随便什么') === true, 'P9a 卡券必提示');
+  ok(home.issuerRequired('合同', '租房') === true, 'P9b 合同必提示');
+  ok(home.issuerRequired('证件', '身份证') === false, 'P9c 证件不提示');
+  ok(home.issuerRequired('', '腾讯视频会员') === true, 'P9d 会员类标题提示');
+  ok(home.issuerRequired('账号', '宽带账号') === false, 'P9e 账号不提示');
+  // P10 空标题 chips 回退（不依赖标题关键词也能看到平台选项）
+  ok(home.issuerPresets('', '').length > 0, 'P10a 空标题给默认预置 chips');
+  ok(home.issuerPresets('', '证件').length === 0, 'P10b 证件仍不给预置');
+  // P11 云库未迁移时 create 降级重试
+  sim.noIssuerCol = true;
+  return store.create({ title: '降级测试卡', location: '', space: '玄关', category: '卡券', type: 'info', value: '1', issuer: '中石化' });
+}).then(function (r8) {
+  sim.noIssuerCol = false;
+  ok(!r8.error && r8.data && r8.data.title === '降级测试卡', 'P11a 未迁移列时 create 降级保存成功', r8 && r8.error);
+  ok(r8.data && r8.data.issuer === '', 'P11b 降级后 issuer 读回为空串');
+  const row8 = tableData.home_items.find(function (x) { return x.title === '降级测试卡'; });
+  ok(row8 && row8.issuer === undefined, 'P11c 降级行不写 issuer 列');
+  const items8 = tableData.home_items.map(function (row) { return home._rowToItem(row, 'u1'); });
+  const it8 = items8.find(function (x) { return x.title === '降级测试卡'; });
+  ok(!!it8 && home.issuerRequired(it8.category, it8.title) === true, 'P11d 未填平台的新卡可被标「未填平台」');
+  // P12 云库未迁移时 update 降级重试
+  sim.noIssuerCol = true;
+  return store.update(it8.id, { issuer: '中石油' });
+}).then(function (r9) {
+  sim.noIssuerCol = false;
+  ok(!r9.error && r9.data && r9.data.title === '降级测试卡', 'P12 未迁移列时 update 降级成功', r9 && r9.error);
 }).then(function () {
   console.log('\nRESULT pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

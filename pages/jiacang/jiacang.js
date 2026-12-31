@@ -467,6 +467,7 @@ Page({
         out.valueShown = self.data.revealedId === it.id;
         out.displayValue = out.valueShown ? localVal : (out.valueMissing ? '值仅存于原设备' : '••••••');
         out.expire = home.expireLabel(it.expireAt);
+        out.issuerMissing = !it.issuer && home.issuerRequired(it.category, it.title);
         out.matchedValueText = it.matchedValue ? '内容命中' : '';
       }
       out.matchedOldText = it.matchedOld ? ('记忆中的位置：' + it.matchedOld + ' · 已移动') : '';
@@ -555,7 +556,7 @@ Page({
   _applySecretPatch(patch) {
     const p = Object.assign({}, patch || {});
     const mergedForm = Object.assign({}, this.data.form || {}, p.form || {});
-    ['category', 'title', 'value'].forEach(function (k) {
+    ['category', 'title', 'value', 'issuer'].forEach(function (k) {
       if (p['form.' + k] !== undefined) mergedForm[k] = p['form.' + k];
     });
     const st = computeSecretFields({
@@ -569,6 +570,9 @@ Page({
     Object.assign(p, st);
     // 平台 chips 随标题/分类变化（常用预置 + 最近用过），选择不打断
     p.issuerOptions = home.issuerOptions(mergedForm.title, mergedForm.category);
+    // 软必填提示：卡券 / 合同 / 会员等未填平台时给一行浅色提醒（不拦截保存）
+    const effMode = p.formMode || this.data.formMode;
+    p.issuerHint = effMode === 'info' && home.issuerRequired(mergedForm.category, mergedForm.title) && !home._norm(mergedForm.issuer);
     this.setData(p);
   },
 
@@ -1025,6 +1029,8 @@ Page({
   // 模式切换后的统一副作用：即时记忆 lastType + 重算分类白名单/图标/推荐池（修复 D/G/I）
   _afterModeChange(mode) {
     home.setLastType(mode);
+    // 物品模式不保留平台输入残留（信息→物品切换后旧值自动清掉）
+    if (mode !== 'info' && this.data.form.issuer) this.setData({ 'form.issuer': '' });
     this._refreshByMode();
   },
 
@@ -1227,7 +1233,7 @@ Page({
       // 显式编辑：保留用户主动修改可见性的能力
       task = store.update(self.data.editId, payload);
     } else {
-      const same = home.findSameTitle(payload.title, self.data.all, payload.type); // 同名按类型隔离（修复 H）
+      const same = home.findSameTitle(payload.title, self.data.all, payload.type, payload.issuer); // 同名按类型 + 平台（不同平台不算同名）隔离
       if (same && same.canEdit) {
         wx.showModal({
           title: '已有同名记录',
