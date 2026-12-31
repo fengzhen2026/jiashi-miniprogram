@@ -2,6 +2,7 @@
 // 流程：校验邀请码 → get_invite_info 查家庭名（非成员受 RLS 限制需 RPC）→ 登录/家庭归属分流 → joinFamily
 //       → 若存在同名「待加入」占位成员，弹确认一键原子认领其任务 → switchTab 回首页。
 const store = require('../../utils/store');
+const preset = require('../../utils/setup-preset');
 
 function safeDecode(v) {
   const s = String(v || '');
@@ -29,11 +30,11 @@ Page({
       store.setMode('live');
     }
     const rawCode = options && (options.inviteCode || options.code);
-    const code = String(rawCode || '').trim().toUpperCase();
+    const code = preset.normalizeInviteCode(rawCode);
     this._suggest = safeDecode(options && options.suggest).trim().slice(0, 12);
     this._namePrefilled = false;
     this.setData({ code: code });
-    if (!/^[A-Z0-9]{6,12}$/.test(code)) {
+    if (!preset.isValidInviteCode(code)) {
       this.setData({ view: 'invalid', errorMsg: '邀请链接缺少有效邀请码' });
       return;
     }

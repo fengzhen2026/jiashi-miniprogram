@@ -62,3 +62,50 @@
 .family-pick-name { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
 .family-pick-me { font-size: var(--fs-caption); color: var(--label-2); }
 .family-pick-arrow { font-size: var(--fs-h2); color: var(--label-3); }
+
+/* ---------- 建家 v2.4：家庭名模板 / 贴纸 / 称呼 chips ---------- */
+.field-label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--sp-3); }
+.field-label-main { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--label-1); }
+.field-optional { font-size: var(--fs-caption); color: var(--label-3); font-weight: normal; margin-left: var(--sp-2); }
+.field-counter { font-size: var(--fs-caption); color: var(--label-3); }
+.group-tip { margin: 0 0 var(--sp-3); }
+.chip-scroll { width: 100%; white-space: nowrap; }
+.chip-row { display: inline-flex; gap: var(--sp-2); padding-bottom: var(--sp-2); }
+.chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: var(--sp-2) var(--sp-4); border-radius: var(--r-pill);
+  border: 1rpx solid var(--line); background: var(--bg-elevated);
+  font-size: var(--fs-caption); color: var(--label-2); white-space: nowrap;
+}
+.chip.on { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand); font-weight: var(--fw-bold); }
+.sticker-bar { display: flex; align-items: center; gap: var(--sp-2); }
+.sticker-scroll { flex: 1; min-width: 0; }
+.sticker-chip { min-width: 60rpx; font-size: var(--fs-body); }
+.sticker-more { flex: none; font-size: var(--fs-caption); color: var(--brand); padding: var(--sp-2); }
+.sticker-grid { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.ic-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); margin-bottom: var(--sp-4); }
+.ic-chip {
+  display: flex; align-items: center; justify-content: center; gap: 6rpx;
+  padding: var(--sp-2) 6rpx; border-radius: var(--r-pill);
+  border: 1rpx solid var(--line); background: var(--bg-elevated);
+  font-size: var(--fs-caption); color: var(--label-2); white-space: nowrap;
+}
+.ic-chip.on { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand); font-weight: var(--fw-bold); }
+.ic-badge {
+  width: 32rpx; height: 32rpx; line-height: 32rpx; text-align: center;
+  border-radius: 50%; color: #fff; font-size: 20rpx; flex: none;
+}
+.ic-badge.off { opacity: .45; filter: grayscale(.4); }
+.preset-rows { margin-bottom: var(--sp-3); }
+.preset-row {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2);
+  border: 1rpx solid var(--line); border-radius: var(--r-card); background: var(--bg-elevated);
+}
+.preset-badge {
+  width: 44rpx; height: 44rpx; line-height: 44rpx; text-align: center;
+  border-radius: 50%; color: #fff; font-size: var(--fs-caption); flex: none;
+}
+.preset-input { flex: 1; min-width: 0; font-size: var(--fs-body); color: var(--label-1); }
+.preset-del { font-size: var(--fs-h2); color: var(--label-3); padding: 0 var(--sp-2); }
+.add-more { display: inline-block; font-size: var(--fs-caption); color: var(--brand); margin: 0 0 var(--sp-4); }

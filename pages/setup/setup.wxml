@@ -42,15 +42,64 @@
       </view>
 
       <block wx:if="{{tab==='create'}}">
-        <input class="field-input" placeholder="家庭名称（1–20 字），如「我们的家」" value="{{familyName}}" maxlength="-1" bindinput="onFamilyName" />
-        <input class="field-input" placeholder="家人怎么称呼你（1–12 字），如「妈妈」" value="{{displayName}}" maxlength="-1" bindinput="onDisplayName" />
-        <input class="field-input" placeholder="家里还有谁？选填，如「爸爸、朵朵」" value="{{familyMembersText}}" bindinput="onFamilyMembers" />
-        <text class="field-tip">只记为待邀请名单；创建后把邀请码发给他们，各自用微信加入即可。</text>
-        <view class="field-input invite-auto">
-          <text class="invite-auto-code">{{inviteCode}}</text>
-          <text class="invite-auto-shuffle" bindtap="shuffleInvite">换一个</text>
+        <view class="field-label">
+          <text class="field-label-main">家庭名称</text>
+          <text class="field-counter">{{familyNameLen}} / ≤20</text>
         </view>
-        <text class="field-tip">邀请码自动生成（排除易混字符），不建议手改——简单码可能被他人猜中。</text>
+        <input class="field-input" placeholder="如「我们的家」" value="{{familyName}}" maxlength="-1"
+          cursor="{{nameCursor}}" focus="{{nameFocus}}" bindfocus="onFamilyFocus" bindblur="onFamilyBlur"
+          bindselectionchange="onFamilySelection" bindinput="onFamilyName" />
+        <scroll-view class="chip-scroll" scroll-x="true" enhanced="true" show-scrollbar="false">
+          <view class="chip-row">
+            <text wx:for="{{templates}}" wx:key="*this" class="chip {{activeTemplate===item?'on':''}}"
+              data-value="{{item}}" bindtap="tapTemplate">{{item}}</text>
+          </view>
+        </scroll-view>
+        <text class="field-tip">点模板整体填入；点装饰插入到光标处</text>
+        <view class="sticker-bar">
+          <scroll-view class="chip-scroll sticker-scroll" scroll-x="true" enhanced="true" show-scrollbar="false">
+            <view class="chip-row">
+              <text wx:for="{{stickers}}" wx:key="*this" class="chip sticker-chip"
+                data-value="{{item}}" catchtouchstart="lockCursor" bindtap="tapSticker">{{item}}</text>
+            </view>
+          </scroll-view>
+          <text class="sticker-more" catchtouchstart="lockCursor" bindtap="toggleStickerMore">{{stickerMoreOpen?'收起':'更多 ›'}}</text>
+        </view>
+        <view wx:if="{{stickerMoreOpen}}" class="sticker-grid">
+          <text wx:for="{{stickersMore}}" wx:key="*this" class="chip sticker-chip"
+            data-value="{{item}}" catchtouchstart="lockCursor" bindtap="tapSticker">{{item}}</text>
+        </view>
+
+        <input class="field-input" placeholder="家人怎么称呼你（1–12 字），如「妈妈」" value="{{displayName}}" maxlength="-1" bindinput="onDisplayName" />
+
+        <view class="field-label">
+          <text class="field-label-main">家里还有谁？<text class="field-optional">选填</text></text>
+          <text class="field-counter">已选 {{rowCount}} / ≤10</text>
+        </view>
+        <text class="field-tip group-tip">除你之外的家人</text>
+        <view class="ic-chips">
+          <view wx:for="{{chips}}" wx:key="label" class="ic-chip {{item.on?'on':''}}" data-label="{{item.label}}" bindtap="tapChip">
+            <text class="ic-badge {{item.on?'':'off'}}" style="background:{{item.color}}">{{item.on ? item.char : '+'}}</text>
+            <text>{{item.label}}</text>
+          </view>
+        </view>
+        <view wx:if="{{presetRows.length}}" class="preset-rows">
+          <view wx:for="{{presetRows}}" wx:key="id" class="preset-row">
+            <text class="preset-badge" style="background:{{item.badgeColor}}">{{item.badgeChar}}</text>
+            <input class="preset-input" value="{{item.name}}" placeholder="{{item.type==='孩子'?'填小名，如朵朵':'称呼'}}"
+              data-id="{{item.id}}" bindinput="onPresetName" maxlength="-1" />
+            <text class="preset-del" data-id="{{item.id}}" bindtap="removePresetRow">×</text>
+          </view>
+        </view>
+        <text wx:if="{{rowCount < 10}}" class="add-more" bindtap="addChildRow">＋ 再加一个孩子</text>
+        <input class="field-input" placeholder="也可直接输入：爸爸、朵朵、豆豆" value="{{familyMembersText}}" bindinput="onFamilyMembers" />
+        <text class="field-tip">顿号隔开，按最终称呼去重、排除本人；留空即零占位。</text>
+
+        <view class="field-input invite-auto" bindtap="copyInvite">
+          <text class="invite-auto-code">{{inviteDisplay || inviteCode}}</text>
+          <text class="invite-auto-shuffle" catchtap="shuffleInvite">换一个</text>
+        </view>
+        <text class="field-tip">6 位邀请码（排除易混字符），点码即复制纯 6 位码。</text>
         <button class="primary-button" bindtap="createFamily" loading="{{busy}}" disabled="{{busy}}">创建并进入</button>
       </block>
 

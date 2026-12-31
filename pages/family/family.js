@@ -1,4 +1,5 @@
 const store = require('../../utils/store');
+const preset = require('../../utils/setup-preset');
 
 Page({
   data: {
@@ -8,6 +9,7 @@ Page({
     virtualCount: 0,
     activeName: '我',
     inviteCode: '',
+    inviteCodeDisplay: '',
     demoMode: false,
     canSwitch: false,
     // ready 正常展示 / noFamily 未创建也未加入家庭（给出路，不再展示无效邀请码卡）
@@ -67,6 +69,7 @@ Page({
     this.setData({
       familyName: demo ? '演示家庭' : (ctx.familyName || '我的家'),
       inviteCode: ctx.inviteCode || '',
+      inviteCodeDisplay: preset.formatInviteCode(ctx.inviteCode || ''),
       demoMode: demo,
       membersError: '',
       pageState: 'ready',
@@ -109,7 +112,7 @@ Page({
     if (!demo && typeof store.getInviteCode === 'function') {
       store.getInviteCode().then(function (code) {
         if (code && (typeof store.getFamilyEpoch !== 'function' || store.getFamilyEpoch() === self._epoch)) {
-          self.setData({ inviteCode: code });
+          self.setData({ inviteCode: code, inviteCodeDisplay: preset.formatInviteCode(code) });
         }
       }).catch(function () {});
     }
@@ -251,7 +254,7 @@ Page({
             return;
           }
           if (r && r.data) {
-            self.setData({ inviteCode: r.data });
+            self.setData({ inviteCode: r.data, inviteCodeDisplay: preset.formatInviteCode(r.data) });
             wx.showToast({ title: '已重置，旧码已作废', icon: 'none' });
           }
         });

@@ -75,7 +75,7 @@ mem['jiashi_onboarding_v1'] = true;
 (() => {
   const { inst, routes } = runOnLoad();
   check('SEN-06 正式+已引导 → 不拦截，留在登录页', routes.length === 0, JSON.stringify(routes));
-  check('SEN-07 正常路径生成邀请码', !!inst.data.inviteCode && inst.data.inviteCode.length === 8, inst.data.inviteCode);
+  check('SEN-07 正常路径生成 6 位邀请码', !!inst.data.inviteCode && inst.data.inviteCode.length === 6, inst.data.inviteCode);
   check('SEN-08 正常路径未置 _redirected', !inst._redirected);
 })();
 

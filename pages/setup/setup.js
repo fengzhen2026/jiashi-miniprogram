@@ -2,25 +2,12 @@ const store = require('../../utils/cloud-store');
 // 只读设备本地状态（模式 / 是否已引导），不触发任何云端请求。
 const facade = require('../../utils/store');
 const fkeys = require('../../utils/family-keys');
+const preset = require('../../utils/setup-preset');
 
-function randomInvite() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  for (let i = 0; i < 8; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
-  return out;
-}
+const randomInvite = preset.randomInvite;
 
-// 正式模式的成员表由「对方用微信加入」产生，不能由管理员凭空插入。
-// 因此建家庭时的「家里还有谁？」只记成待邀请名单（设备本地），不是已加入成员。
-function parseInviteNames(text, selfName) {
-  const out = [];
-  String(text || '').split(/[，,、;；\s]+/).forEach(function (part) {
-    const n = part.trim();
-    if (!n || n === selfName || out.indexOf(n) !== -1) return;
-    if (out.length < 8) out.push(n);
-  });
-  return out;
-}
+// 兼容既有静态约束：自由输入解析与本地待邀请名单入口保留
+function parseInviteNames(text, selfName) { return preset.parseInviteNames(text, selfName); }
 function readPendingInvites(familyId) { return fkeys.readPending(familyId); }
 function savePendingInvites(familyId, names) { fkeys.writePending(familyId, names); }
 
@@ -33,7 +20,19 @@ Page({
     ctx: null,
     tab: 'create',
     familyName: '我们的家',
+    activeTemplate: '我们的家',
+    familyNameLen: preset.cpLen('我们的家'),
+    nameCursor: '我们的家'.length,
+    nameFocus: false,
+    stickerMoreOpen: false,
+    templates: preset.TEMPLATES,
+    stickers: preset.STICKERS,
+    stickersMore: preset.STICKERS_MORE,
+    chips: preset.chipsState([]),
+    presetRows: [],
+    rowCount: 0,
     inviteCode: '',
+    inviteDisplay: '',
     joinCode: '',
     displayName: '',
     familyMembersText: '',
@@ -248,12 +247,111 @@ Page({
     this.setData({ needPickFamily: false, familyPicker: [], familyError: '' });
   },
 
-  onFamilyName(e) { this.setData({ familyName: e.detail.value }); },
-  // 邀请码改为服务端一致的随机码，去掉自选输入：简单自选码（如 AAAAAA）可被穷举猜中。
-  shuffleInvite() { this.setData({ inviteCode: randomInvite() }); },
+  // ---------- 家庭名：模板整体替换 + 贴纸光标处插入 ----------
+  onFamilyName(e) {
+    const d = e && e.detail || {};
+    const v = String(d.value || '');
+    this.setData({
+      familyName: v,
+      familyNameLen: preset.cpLen(v),
+      nameCursor: d.cursor == null ? v.length : preset.normalizeCursor(v, d.cursor),
+      activeTemplate: '',
+      familyError: '',
+    });
+  },
+  onFamilyFocus(e) {
+    const d = e && e.detail || {};
+    this.setData({
+      nameFocus: true,
+      nameCursor: d.cursor == null ? this.data.familyName.length : preset.normalizeCursor(this.data.familyName, d.cursor),
+    });
+  },
+  onFamilyBlur() { this.setData({ nameFocus: false }); },
+  onFamilySelection(e) {
+    const d = e && e.detail || {};
+    if (d.cursor != null) {
+      this.setData({ nameCursor: preset.normalizeCursor(this.data.familyName, d.cursor) });
+    }
+  },
+  tapTemplate(e) {
+    const tpl = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.value;
+    const r = preset.applyTemplate(tpl);
+    this.setData({ familyName: r.familyName, activeTemplate: tpl, familyNameLen: preset.cpLen(r.familyName), nameCursor: r.cursor, nameFocus: true, familyError: '' });
+  },
+  // 失焦前锁定光标：用 catchtouchstart 抢在 input blur 之前记录位置
+  lockCursor() {
+    this._lockedCursor = this.data.nameCursor;
+  },
+  tapSticker(e) {
+    const st = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.value;
+    const cur = this._lockedCursor != null ? this._lockedCursor : this.data.nameCursor;
+    const r = preset.insertSticker(this.data.familyName, st, cur);
+    this._lockedCursor = null;
+    if (!r.ok) {
+      this.setData({ familyError: r.error, nameCursor: r.cursor });
+      return;
+    }
+    this.setData({
+      familyName: r.familyName,
+      activeTemplate: '',
+      familyNameLen: preset.cpLen(r.familyName),
+      nameCursor: r.cursor,
+      nameFocus: true,
+      familyError: '',
+    });
+  },
+  toggleStickerMore() { this.setData({ stickerMoreOpen: !this.data.stickerMoreOpen }); },
+
+  // ---------- 家里还有谁：chips 可编辑行 + 行内加孩子 ----------
+  _syncRows(rows) {
+    this.setData({ presetRows: rows, rowCount: rows.length, chips: preset.chipsState(rows), familyError: '' });
+  },
+  tapChip(e) {
+    const label = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.label;
+    const rows = this.data.presetRows || [];
+    const idx = rows.findIndex(function (r) { return r.type === label; });
+    if (idx >= 0) {
+      this._syncRows(preset.removeRow(rows, rows[idx].id));
+      return;
+    }
+    if (rows.length >= preset.MAX_PRESET_ROWS) {
+      this.setData({ familyError: '最多预置 10 位待加入家人' });
+      return;
+    }
+    this._syncRows(rows.concat([preset.makeRow(label)]));
+  },
+  addChildRow() {
+    const rows = this.data.presetRows || [];
+    if (rows.length >= preset.MAX_PRESET_ROWS) {
+      this.setData({ familyError: '最多预置 10 位待加入家人' });
+      return;
+    }
+    const last = rows[rows.length - 1];
+    this._syncRows(rows.concat([preset.makeRow(last ? last.type : '孩子')]));
+  },
+  onPresetName(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    const v = e && e.detail && e.detail.value;
+    this._syncRows(preset.setRowName(this.data.presetRows, id, v));
+  },
+  removePresetRow(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    this._syncRows(preset.removeRow(this.data.presetRows, id));
+  },
+  onFamilyMembers(e) { this.setData({ familyMembersText: e.detail.value }); },
+
+  // 邀请码改为服务端一致的随机 6 位码，去掉自选输入：简单自选码可被穷举猜中。
+  shuffleInvite() {
+    const code = randomInvite();
+    this.setData({ inviteCode: code, inviteDisplay: preset.formatInviteCode(code) });
+  },
+  copyInvite() {
+    const code = this.data.inviteCode;
+    if (!code) return;
+    wx.setClipboardData({ data: code, success() { wx.showToast({ title: '邀请码已复制', icon: 'success' }); } });
+  },
   onJoinCode(e) { this.setData({ joinCode: e.detail.value.trim().toUpperCase() }); },
   onDisplayName(e) { this.setData({ displayName: e.detail.value }); },
-  onFamilyMembers(e) { this.setData({ familyMembersText: e.detail.value }); },
 
   // 多家庭下创建/加入均为「追加并切换」，先显式确认，避免覆盖用户对当前家的心理预期
   _confirmAddFamily(action) {
@@ -290,22 +388,48 @@ Page({
       this.setData({ familyError: '称呼需为 1–12 个字' });
       return;
     }
-    if (!/^[A-Z0-9]{6,12}$/.test(code)) {
-      this.setData({ familyError: '邀请码需为 6–12 位字母或数字' });
+    if (!/^[A-Z0-9]{6}$/.test(code)) {
+      this.setData({ familyError: '邀请码需为 6 位字母或数字' });
       return;
     }
+    // chips 可编辑行 + 自由输入合并：按最终称呼去重、排除本人、≤10 软上限、≤12 字
+    if (preset.hasOverlongName(this.data.presetRows, this.data.familyMembersText)) {
+      this.setData({ familyError: '家人称呼需为 1–12 个字' });
+      return;
+    }
+    const names = preset.collectNames(this.data.presetRows, this.data.familyMembersText, who);
     this.setData({ busy: true, familyError: '', familyName: famName, displayName: who });
     store.createFamily(famName, code, who).then(function (r) {
-      self.setData({ busy: false });
       if (r.error) {
-        self.setData({ familyError: r.error.message || '创建失败，邀请码可能已被占用' });
+        self.setData({ busy: false, familyError: r.error.message || '创建失败，邀请码可能已被占用' });
         return;
       }
-      // 待邀请名单按家庭分键，只存本地：成员必须由对方用邀请码加入，不能代替对方写成员表。
-      const names = parseInviteNames(self.data.familyMembersText, who);
+      // 待邀请名单按家庭分键存本地；同时按名单批量建云端 guest 占位（可被派活/改名/认领合并）。
       savePendingInvites(r.data.familyId, names);
-      self.setData({ ctx: r.data, needPickFamily: false, familyPicker: [], pendingInviteNames: names, pendingInviteText: names.join('、') });
-      self.maybeImportPending(r.data);
+      const step = function (i, ok, failed) {
+        if (i >= names.length) {
+          self.setData({
+            busy: false, ctx: r.data, needPickFamily: false, familyPicker: [],
+            pendingInviteNames: ok.map(function (x) { return x.name; }),
+            pendingInviteText: ok.map(function (x) { return x.name; }).join('、'),
+          });
+          if (failed.length) {
+            wx.showToast({ title: '已建 ' + ok.length + ' 个占位，' + failed.length + ' 个失败', icon: 'none', duration: 2000 });
+          }
+          self.maybeImportPending(r.data);
+          return;
+        }
+        Promise.resolve(store.addGuestMember(names[i])).then(function (gr) {
+          if (gr && !gr.error && gr.data) ok.push(gr.data); else failed.push(names[i]);
+          step(i + 1, ok, failed);
+        }).catch(function () {
+          failed.push(names[i]);
+          step(i + 1, ok, failed);
+        });
+      };
+      step(0, [], []);
+    }).catch(function () {
+      self.setData({ busy: false, familyError: '创建失败，请稍后重试' });
     });
   },
 
@@ -316,9 +440,13 @@ Page({
 
   _doJoinFamily() {
     const self = this;
-    const code = this.data.joinCode;
+    const code = preset.normalizeInviteCode(this.data.joinCode);
     if (!code) {
       this.setData({ familyError: '请输入邀请码' });
+      return;
+    }
+    if (!preset.isValidInviteCode(code)) {
+      this.setData({ familyError: '邀请码格式不正确（应为 6 位字母数字）' });
       return;
     }
     const who = (this.data.displayName || '').trim();
@@ -363,6 +491,9 @@ Page({
       wx.reLaunch({ url: '/pages/onboarding/onboarding' });
       return;
     }
-    if (!this.data.inviteCode) this.setData({ inviteCode: randomInvite() });
+    if (!this.data.inviteCode) {
+      const code = randomInvite();
+      this.setData({ inviteCode: code, inviteDisplay: preset.formatInviteCode(code) });
+    }
   },
 });
