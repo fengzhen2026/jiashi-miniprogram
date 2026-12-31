@@ -89,7 +89,7 @@
 
   <!-- 压岁钱时机提示条（P2-①）：小年 / 春节 / 元宵窗口各 1 次，全年 ≤3 次；关闭当年不再出 -->
   <view wx:if="{{viewState === 'ready' && giftTip}}" class="gift-tip" hover-class="gift-tip-hover" hover-stay-time="80" bindtap="goGiftTip">
-    <view class="gift-tip-icon"><text class="gift-tip-glyph">红</text></view>
+    <view class="gift-tip-icon"><text class="gift-tip-glyph">🧧</text></view>
     <view class="gift-tip-body">
       <text class="gift-tip-title">{{giftTip.title}}</text>
       <text class="gift-tip-sub">{{giftTip.sub}}</text>

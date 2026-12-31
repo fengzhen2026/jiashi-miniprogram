@@ -7,7 +7,7 @@ const SCENES = [
   { key: 'expire', icon: '⏰', name: '到期提醒', desc: '驾照 · 年检 · 护照 · 卡券', status: 'ready', url: '/pages/archive-expire/archive-expire' },
   { key: 'gift', icon: '🧧', name: '压岁钱', desc: '谁给的 · 日期 · 金额只在本机', status: 'ready', url: '/pages/archive-gift/archive-gift' },
   { key: 'bills', icon: '💳', name: '账单与订阅', desc: '订阅扣费 · 生活缴费', status: 'ready', url: '/pages/archive-bills/archive-bills' },
-  { key: 'schedule', icon: '🗓', name: '课程表', desc: '按周查看孩子的课', status: 'ready', url: '/pages/archive-schedule/archive-schedule' },
+  { key: 'schedule', icon: '🗓\uFE0F', name: '课程表', desc: '按周查看孩子的课', status: 'ready', url: '/pages/archive-schedule/archive-schedule' },
 ];
 const STATUS_LABEL = { ready: '已支持' };
 

@@ -548,7 +548,7 @@
 .gift-tip { display: flex; align-items: center; margin: 0 0 24rpx; padding: 20rpx 24rpx; background: #fff6f5; border: 1rpx solid #f9d6d2; border-radius: 16rpx; }
 .gift-tip-hover { background: #fdeceb; }
 .gift-tip-icon { width: 52rpx; height: 52rpx; border-radius: 14rpx; background: #fde3e0; display: flex; align-items: center; justify-content: center; margin-right: 16rpx; flex: none; }
-.gift-tip-glyph { font-size: 26rpx; font-weight: 700; color: #b42318; }
+.gift-tip-glyph { font-size: 34rpx; font-weight: 400; color: #b42318; line-height: 1; }
 .gift-tip-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .gift-tip-title { font-size: 27rpx; font-weight: 700; color: #8f1d14; }
 .gift-tip-sub { font-size: 21rpx; color: #a4574f; margin-top: 4rpx; }

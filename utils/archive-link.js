@@ -23,6 +23,8 @@ const rc = require('./recycle-util');
 const DERIVED_KINDS = ['expire', 'return', 'draw', 'birthday', 'bill', 'course'];
 const SOURCE_KINDS = ['expire', 'return', 'draw', 'bill', 'course']; // 带 sourceId 的派生待办
 const KIND_LABEL = { expire: '到期', return: '还书', draw: '摇号', birthday: '生日', bill: '扣费', course: '上课' };
+// 派生待办来源标用小图标：与档案页场景卡一一对应（🗓️ 带 VS16 保证小 tag 内彩色渲染）
+const KIND_ICON = { expire: '⏰', return: '📚', draw: '🎲', birthday: '🎂', bill: '💳', course: '🗓\uFE0F' };
 const LEAD_OPTIONS = [0, 1, 3, 7, 15, 30, 90]; // 提前天数可选项（当天 / 提前1/3/7/15/30/90天）
 
 function isDemoGuard(demo) { return !!demo; }
@@ -85,6 +87,16 @@ function isArchiveTask(t) {
   return false;
 }
 function archiveTagOf(t) { return isArchiveTask(t) ? '档案' : ''; }
+
+// 跟进页来源标升级：带场景小图标 + kind 文案（「📚 还书」「⏰ 到期」），无图标/文案可用的 kind 回退通用「档案」
+function archiveKindTagOf(t) {
+  if (!isArchiveTask(t)) return '';
+  const k = (t && t.kind) || '';
+  const icon = KIND_ICON[k];
+  const label = KIND_LABEL[k];
+  if (!icon || !label) return '档案';
+  return icon + ' ' + label;
+}
 
 // ---------- 提醒对象边界（INV-4） ----------
 /** 允许的提醒对象：仅自己（owner）；条目共享时才可以选 家人共享 或 已加入且非虚拟成员 */
@@ -757,6 +769,8 @@ module.exports = {
   derivedBySource: derivedBySource,
   isArchiveTask: isArchiveTask,
   archiveTagOf: archiveTagOf,
+  archiveKindTagOf: archiveKindTagOf,
+  KIND_ICON: KIND_ICON,
   allowedRemindTargets: allowedRemindTargets,
   normalizeRemindTo: normalizeRemindTo,
   expireDesired: expireDesired,

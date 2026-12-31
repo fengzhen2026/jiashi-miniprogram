@@ -178,7 +178,7 @@ Page({
         stateClass: STATE_CLASS[t.state] || 'tag-gray',
         dueText: dueText, location: t.location || '', repeat: t.repeat || '',
         relLabel: relLabel,
-        srcTag: archiveLink.archiveTagOf(t),
+        srcTag: archiveLink.archiveKindTagOf(t) || archiveLink.archiveTagOf(t),
         overdue: overdueUtil.isOverdue(t, nowTs),
       };
     };

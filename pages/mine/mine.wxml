@@ -43,7 +43,7 @@
       </view>
     </picker>
     <view wx:if="{{cityName}}" class="menu-item" bindtap="clearCity">
-      <text class="menu-icon">☁</text>
+      <text class="menu-icon">☁️</text>
       <text class="menu-text">清除城市（首页不再显示天气）</text>
       <text class="menu-value">›</text>
     </view>
@@ -57,7 +57,7 @@
       <text class="menu-value {{appLock ? 'green' : ''}}">{{appLock ? '已开启' : '未开启'}}</text>
     </view>
     <view class="menu-item" bindtap="showPrivacy">
-      <text class="menu-icon">🛡</text>
+      <text class="menu-icon">🛡️</text>
       <text class="menu-text">隐私说明</text>
       <text class="menu-value">›</text>
     </view>
@@ -81,7 +81,7 @@
       <text class="menu-value">›</text>
     </view>
     <view class="menu-item" bindtap="showRecycle">
-      <text class="menu-icon">🗑</text>
+      <text class="menu-icon">🗑️</text>
       <text class="menu-text">回收站（30 天可恢复）</text>
       <text class="menu-value">›</text>
     </view>
