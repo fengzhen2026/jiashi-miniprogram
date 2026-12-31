@@ -183,20 +183,24 @@ async function main() {
   ok(gift.getAmount(u1.data[0].id) === 350, 'T5g updateGift 同步本机金额');
   ok(!('amount' in be2._rows[0]), 'T5h update 行仍无金额字段');
 
-  // remove 成功：云行删 + 本机键删
+  // 回收站二期：removeGift 改软删（写 deleted_at，行保留、本机金额保留）；彻底删除才物理删 + 清本机
   const rm1 = await gift.removeGift(u1.data[0].id);
-  ok(rm1.data && rm1.data.removed === 1 && gift.getAmount(u1.data[0].id) === 0 && be2._rows.length === 0, 'T5i removeGift 云删成功 → 本机金额键同步删除');
+  ok(rm1.data && rm1.data.removed === 1 && rm1.data.soft === true && be2._rows.length === 1 && Number(be2._rows[0].deleted_at) > 0 && gift.getAmount(u1.data[0].id) === 350,
+    'T5i removeGift 软删：云行保留并写 deleted_at，本机金额保留（Q3）', rm1.data);
+  const pg1 = await gift.purgeGift(u1.data[0].id);
+  ok(pg1.data && pg1.data.purged === 1 && be2._rows.length === 0 && gift.getAmount(u1.data[0].id) === 0,
+    'T5i2 purgeGift 彻底删除：物理删云行并清本机金额键', pg1.data);
 
-  // remove 失败：本机键保留
+  // 软删失败：本机键保留
   const be3 = makeBackend();
   gift._useBackend(be3);
   const r3 = await be3.insert({ giver: '舅舅', gift_date: '2026-02-18', belong_to: '', belong_name: '', note: '', visibility: 'only_me', family_id: null, owner_name: '我' });
   gift.setAmount(r3.data[0].id, 888);
-  const beFail = makeBackend({ failRemove: true });
+  const beFail = makeBackend({ failUpdate: true });
   beFail._rows.push(be3._rows[0]);
   gift._useBackend(beFail);
   const rm2 = await gift.removeGift(r3.data[0].id);
-  ok(rm2.error && gift.getAmount(r3.data[0].id) === 888, 'T5j 云删失败 → 保留本机金额键');
+  ok(rm2.error && gift.getAmount(r3.data[0].id) === 888, 'T5j 软删失败 → 保留本机金额键');
 
   // listGifts：家庭 + 年份隔离
   const be4 = makeBackend();

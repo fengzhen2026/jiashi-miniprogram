@@ -203,8 +203,8 @@ Page({
     wx.showModal({
       title: '删除这张借阅卡？',
       content: card.count > 0
-        ? '卡面与名下 ' + card.count + ' 条在借记录会一起删除，删除后无法找回。'
-        : '卡面（证号、有效期）会一起删除，删除后无法找回。',
+        ? '卡面与名下 ' + card.count + ' 条在借记录会一起移入回收站，30 天内可恢复。'
+        : '卡面（证号、有效期）会移入回收站，30 天内可恢复。',
       confirmColor: '#b42318',
       success: function (r) {
         if (!r.confirm) return;

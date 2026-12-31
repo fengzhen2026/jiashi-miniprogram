@@ -4,14 +4,16 @@
  * 红线：金额只落本机 storage（正式 jiashi_archive_amount_v1 / 演示 demo_archive_amount_v1），
  * 云端表没有 amount 列，任何写入路径都不带金额。
  * 时序：新增 = 云端 insert 成功 → 写本机金额（云端失败不写本机，避免孤儿键）；
- *       删除 = 删云行成功 → 删本机金额键（删云失败保留本机键）；
+ *       删除 = 软删（写 deleted_at，保留本机金额；彻底删除 / 过期清理时才清本机键）；
  *       编辑 = 云行更新成功 → 更新本机金额。
+ * 回收站二期：deleted_at > 0 为软删；list 过滤已删；listDeleted / restoreGift / purgeGift / purgeExpiredGifts。
  * 权限：仅记录人（owner_id === meId）可编辑/删除；家人记录的条目只读，金额显示「— · 仅记录人可见」。
  */
 'use strict';
 
 const { cloud } = require('./cloud');
 const fkeys = require('./family-keys');
+const rc = require('./recycle-util');
 
 const KEY_LIVE = 'jiashi_archive_amount_v1';
 const KEY_DEMO = 'demo_archive_amount_v1';
@@ -23,6 +25,8 @@ const ERR = {
   INVALID_ID: { code: 'INVALID_ID', message: '缺少记录 id' },
   INVALID_PAYLOAD: { code: 'INVALID_PAYLOAD', message: '请填写谁给的、金额和日期' },
   NOT_FOUND: { code: 'NOT_FOUND', message: '没有保存成功，这条记录可能已被删除或无权修改' },
+  EXPIRED: rc.EXPIRED_ERR,
+  FORBIDDEN: { code: 'FORBIDDEN', message: '仅记录人可处理这条记录' },
 };
 const REDLINE = ['支付密码', '银行卡密码', '交易密码', '取款密码', '查询密码', 'cvv'];
 
@@ -219,6 +223,7 @@ function rowToGift(row, me) {
     note: row.note || '',
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
+    deletedAt: Number(row.deleted_at) || 0,
     canEdit: me ? String(row.owner_id || '') === String(me) : false,
   };
 }
@@ -293,7 +298,7 @@ function listGifts(opts) {
     const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
     return safe(api().list().then(function (r) {
       if (r.error) return { data: null, error: r.error };
-      let rows = (r.data || []).map(function (row) { return rowToGift(row, me); });
+      let rows = (r.data || []).filter(function (row) { return !rc.isDeleted(row); }).map(function (row) { return rowToGift(row, me); });
       // 按当前家庭隔离：共享条目只留当前家庭；无家庭归属的个人私密条目跟随本人显示
       const fid = (o.familyId === undefined || o.familyId === null || o.familyId === '') ? '' : String(o.familyId);
       rows = rows.filter(function (g) {
@@ -379,13 +384,139 @@ function removeGift(id) {
   if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
   return requireSession().then(function (ctx) {
     if (ctx.error) return { data: null, error: ctx.error };
-    return safe(api().remove(id).then(function (r) {
+    const ts = Date.now();
+    return safe(api().update(id, { deleted_at: ts, updated_at: nowIso() }).then(function (r) {
+      if (r.error) {
+        // 软删列缺失降级：回旧硬删，保持删除可用
+        if (rc.isMissingColError(r.error)) {
+          return api().remove(id).then(function (r2) {
+            if (r2.error) return { data: null, error: r2.error };
+            const rm = Array.isArray(r2.data) ? r2.data : [];
+            if (!rm.length) return { data: null, error: ERR.NOT_FOUND };
+            removeAmount(id);
+            return { data: { removed: rm.length, soft: false }, error: null };
+          });
+        }
+        return { data: null, error: r.error };
+      }
+      const affected = Array.isArray(r.data) ? r.data : [];
+      if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+      // 软删期间保留本机金额（Q3）：彻底删除 / 过期清理时才清
+      return { data: { removed: affected.length, soft: true, deletedAt: ts }, error: null };
+    }));
+  });
+}
+
+/** 按 id 取原始行（不过滤软删）：回收站恢复 / 彻底删除校验用 */
+function fetchGiftRow(id) {
+  return safe(api().list().then(function (r) {
+    if (r.error) return { data: null, error: r.error };
+    const row = (r.data || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    return row ? { data: row, error: null } : { data: null, error: ERR.NOT_FOUND };
+  }));
+}
+
+/** 回收站列表：30 天内软删记录，按 deleted_at 倒序 */
+function listDeletedGifts(opts) {
+  const o = opts || {};
+  return requireSession().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+    return safe(api().list().then(function (r) {
       if (r.error) return { data: null, error: r.error };
-      const removed = Array.isArray(r.data) ? r.data : [];
-      if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
-      // 云行删成功后才删本机金额键：云删失败保留本机键（避免云行还在、金额没了）
-      removeAmount(id);
-      return { data: { removed: removed.length }, error: null };
+      const cutoff = rc.recycleCutoff();
+      let rows = (r.data || []).filter(function (row) {
+        const d = rc.deletedAtOf(row);
+        return d > 0 && d >= cutoff;
+      });
+      rows = rows.filter(function (row) {
+        const owner = row.owner_id || '';
+        const vis = (row.visibility && row.visibility !== 'only_me') ? 'family' : 'only_me';
+        if (owner !== String(me) && vis === 'only_me') return false;
+        return true;
+      });
+      const fid = (o.familyId === undefined || o.familyId === null || o.familyId === '') ? '' : String(o.familyId);
+      if (fid) {
+        rows = rows.filter(function (row) {
+          return String(row.family_id || '') === fid || (row.owner_id === String(me) && !row.family_id);
+        });
+      }
+      rows.sort(function (a, b) { return rc.deletedAtOf(b) - rc.deletedAtOf(a); });
+      return { data: rows.map(function (row) { return rowToGift(row, me); }), error: null };
+    }));
+  });
+}
+
+/** 恢复：校验过期 → 清 deleted_at；本机金额一直保留，恢复后照常显示 */
+function restoreGift(id) {
+  if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+  return requireSession().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+    return fetchGiftRow(id).then(function (r0) {
+      if (r0.error) return { data: null, error: r0.error };
+      const row = r0.data;
+      if (me && String(row.owner_id || '') !== String(me)) return { data: null, error: ERR.FORBIDDEN };
+      const d = rc.deletedAtOf(row);
+      if (!d) return { data: null, error: ERR.NOT_FOUND };
+      if (d < rc.recycleCutoff()) return { data: null, error: ERR.EXPIRED };
+      return safe(api().update(id, { deleted_at: 0, updated_at: nowIso() }).then(function (r) {
+        if (r.error) return { data: null, error: r.error };
+        const affected = Array.isArray(r.data) ? r.data : [];
+        if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+        return { data: { restored: affected.length }, error: null };
+      }));
+    });
+  });
+}
+
+/** 彻底删除：仅软删行可彻底删；物理删云行 → 清本机金额键 */
+function purgeGift(id) {
+  if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+  return requireSession().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+    return fetchGiftRow(id).then(function (r0) {
+      if (r0.error) return { data: null, error: r0.error };
+      if (me && String(r0.data.owner_id || '') !== String(me)) return { data: null, error: ERR.FORBIDDEN };
+      if (!rc.isDeleted(r0.data)) return { data: null, error: ERR.NOT_FOUND };
+      return safe(api().remove(id).then(function (r) {
+        if (r.error) return { data: null, error: r.error };
+        const removed = Array.isArray(r.data) ? r.data : [];
+        if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
+        removeAmount(id);
+        return { data: { purged: removed.length }, error: null };
+      }));
+    });
+  });
+}
+
+/** 过期清理：物理删 deleted_at < 30 天截止线的软删行，并清本机金额键 */
+function purgeExpiredGifts() {
+  return requireSession().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+    return safe(api().list().then(function (r) {
+      if (r.error) return { data: null, error: r.error };
+      const cutoff = rc.recycleCutoff();
+      const expired = (r.data || []).filter(function (row) {
+        const d = rc.deletedAtOf(row);
+        if (me && String(row.owner_id || '') !== String(me)) return false;
+        return d > 0 && d < cutoff;
+      });
+      let purged = 0;
+      return expired.reduce(function (p, row) {
+        return p.then(function () {
+          return safe(api().remove(row.id).then(function (rr) {
+            if (!rr.error && Array.isArray(rr.data) && rr.data.length) {
+              purged += rr.data.length;
+              removeAmount(row.id);
+            }
+          }));
+        });
+      }, Promise.resolve()).then(function () {
+        return { data: { purged: purged }, error: null };
+      });
     }));
   });
 }
@@ -396,6 +527,10 @@ function createStore() {
     create: createGift,
     update: updateGift,
     remove: removeGift,
+    listDeleted: listDeletedGifts,
+    restore: restoreGift,
+    purge: purgeGift,
+    purgeExpired: purgeExpiredGifts,
   };
 }
 
@@ -405,6 +540,10 @@ module.exports = {
   createGift: createGift,
   updateGift: updateGift,
   removeGift: removeGift,
+  listDeletedGifts: listDeletedGifts,
+  restoreGift: restoreGift,
+  purgeGift: purgeGift,
+  purgeExpiredGifts: purgeExpiredGifts,
   // 本机金额
   readAmounts: readAmounts,
   writeAmounts: writeAmounts,

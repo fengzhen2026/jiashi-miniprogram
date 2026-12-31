@@ -158,8 +158,18 @@ function ok(name, cond, extra) {
   home.setSecretValue(2, 'wifi-secret-2');
   calls.length = 0;
   r = await store.remove(1);
-  ok('删除成功', !r.error, r.error);
-  ok('删除后清理该条本机密文（不误伤其他条）', home.getSecretValue(1) === '' && home.getSecretValue(2) === 'wifi-secret-2', { s1: home.getSecretValue(1), s2: home.getSecretValue(2) });
+  ok('软删成功', !r.error && r.data && r.data.soft === true, r.error);
+  // 回收站二期：软删期间保留本机密文与三表历史（恢复后完整）；彻底删除才清
+  ok('软删保留本机密文', home.getSecretValue(1) === 'wifi-secret-1' && home.getSecretValue(2) === 'wifi-secret-2', { s1: home.getSecretValue(1), s2: home.getSecretValue(2) });
+  ok('软删保留 history', tableData.home_item_history.filter(x => x.item_id === 1).length === hBefore);
+  ok('软删保留 moves', tableData.home_item_moves.filter(x => x.item_id === 1).length === mBefore);
+  ok('软删保留 old_locations', tableData.home_item_old_locations.filter(x => x.item_id === 1).length === oBefore);
+  const row1soft = tableData.home_items.find(x => x.id === 1);
+  ok('软删写 deleted_at 且行仍在', row1soft && Number(row1soft.deleted_at) > 0);
+  // 彻底删除：物理删行 + 清该条本机密文 + 级联清 history / moves / old_locations
+  r = await store.purge(1);
+  ok('彻底删除成功', !r.error && r.data && r.data.purged === 1, r.error);
+  ok('彻底删除清本机密文（不误伤其他条）', home.getSecretValue(1) === '' && home.getSecretValue(2) === 'wifi-secret-2', { s1: home.getSecretValue(1), s2: home.getSecretValue(2) });
   ok('级联删 history', tableData.home_item_history.filter(x => x.item_id === 1).length === 0);
   ok('级联删 moves', tableData.home_item_moves.filter(x => x.item_id === 1).length === 0);
   ok('级联删 old_locations', tableData.home_item_old_locations.filter(x => x.item_id === 1).length === 0);

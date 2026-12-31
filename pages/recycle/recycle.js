@@ -1,36 +1,16 @@
-// 家序 · 回收站：软删除事务的 30 天可恢复列表。
-const store = require('../../utils/store');
-const taskStore = store.createTaskStore();
+// 家序 · 回收站（二期）：5 类已删内容（待办 / 家藏 / 摇号 / 压岁钱 / 账单）30 天可恢复。
+const recycle = require('../../utils/recycle-store');
 
 const RECYCLE_DAYS = 30;
-
-const ARCHIVE_REASON = {
-  replaced: '来源档案改期，旧提醒已作废',
-  closed: '来源档案已关闭提醒',
-  deleted: '来源档案已删除',
-};
-function reasonTextOf(t) {
-  const r = t && t.meta && t.meta.reason;
-  return (r && ARCHIVE_REASON[r]) ? ARCHIVE_REASON[r] : '';
-}
-
-function remainDays(deletedAt) {
-  const t = Number(deletedAt) || 0;
-  if (!t) return 0;
-  const left = RECYCLE_DAYS * 86400000 - (Date.now() - t);
-  return Math.max(0, Math.ceil(left / 86400000));
-}
-
-function formatTime(ts) {
-  const d = new Date(Number(ts) || 0);
-  if (isNaN(d.getTime())) return '';
-  const p = function (v) { return v < 10 ? '0' + v : String(v); };
-  return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
-}
+const CHIPS = recycle.TYPES.map(function (t) { return { key: t.key, label: t.label }; });
 
 Page({
   data: {
     items: [],
+    chips: CHIPS,
+    counts: { all: 0, task: 0, item: 0, lottery: 0, gift: 0, bill: 0 },
+    activeType: 'all',
+    emptyText: '回收站是空的',
     viewState: 'loading', // loading | ready | error
     errorText: '',
     busy: false,
@@ -39,57 +19,79 @@ Page({
   onShow() { this.load(); },
 
   onPullDownRefresh() {
-    const self = this;
     this.load(function () { wx.stopPullDownRefresh(); });
   },
 
   load(done) {
     const self = this;
-    taskStore.listDeleted().then(function (r) {
+    recycle.listAll().then(function (r) {
       if (typeof done === 'function') done();
       if (r && r.error) {
+        self._all = [];
         self.setData({ viewState: 'error', errorText: (r.error && r.error.message) || '加载失败', items: [] });
         return;
       }
-      const items = (r && r.data) || [];
-      const view = items.map(function (t) {
-        return {
-          id: t.id,
-          title: t.title,
-          assignee: t.assignee || '',
-          deletedText: formatTime(t.deletedAt),
-          remainDays: remainDays(t.deletedAt),
-          reasonText: reasonTextOf(t),
-          // 云端行带 isCreator；demo 数据无此字段，按单机可用处理。
-          canPurge: t.isCreator !== false,
-        };
+      const d = (r && r.data) || {};
+      self._all = d.items || [];
+      self.setData({ viewState: 'ready', errorText: '', counts: d.counts || self.data.counts }, function () {
+        self.applyFilter();
       });
-      self.setData({ viewState: 'ready', items: view, errorText: '' });
-      // 过期软删项无需保留：best-effort 清理，失败不影响本次列表展示。
-      if (typeof taskStore.purgeExpired === 'function') {
-        Promise.resolve(taskStore.purgeExpired()).catch(function () {});
-      }
+      // 过期软删项无需保留：5 源 best-effort 清理，失败不影响本次列表展示
+      Promise.resolve(recycle.purgeExpired()).catch(function () {});
     }).catch(function (e) {
       if (typeof done === 'function') done();
+      self._all = [];
       self.setData({ viewState: 'error', errorText: (e && e.message) || '加载失败', items: [] });
     });
   },
 
-  // 恢复：二次确认后清空删除标记，再从当前列表移除。
+  applyFilter() {
+    const type = this.data.activeType;
+    const all = this._all || [];
+    const counts = this.data.counts || {};
+    const chips = CHIPS.map(function (c) {
+      return Object.assign({}, c, {
+        count: c.key === 'all' ? (counts.all || 0) : (counts[c.key] || 0),
+        active: c.key === type,
+      });
+    });
+    const items = type === 'all' ? all : all.filter(function (x) { return x.type === type; });
+    this.setData({
+      items: items,
+      chips: chips,
+      emptyText: type === 'all' ? '回收站是空的' : '这个分类里没有已删除的内容',
+    });
+  },
+
+  onChip(e) {
+    const key = e.currentTarget.dataset.key;
+    if (!key || key === this.data.activeType) return;
+    this.setData({ activeType: key }, this.applyFilter.bind(this));
+  },
+
+  // 恢复：二次确认 → 按 type 分发恢复（来源档案会自动级联恢复被一起删掉的提醒待办）
   onRestore(e) {
     const self = this;
     const id = e.currentTarget.dataset.id;
-    const cur = (self.data.items || []).filter(function (x) { return String(x.id) === String(id); })[0];
-    const reasonNote = cur && cur.reasonText ? (cur.reasonText + '；恢复后不再自动联动。') : '';
+    const type = e.currentTarget.dataset.type;
+    const cur = (self.data.items || []).filter(function (x) {
+      return String(x.id) === String(id) && x.type === type;
+    })[0];
+    if (cur && !cur.canRestore) {
+      wx.showToast({ title: cur.lockedText || '仅记录人可处理', icon: 'none' });
+      return;
+    }
+    const tail = cur && cur.reasonText ? (cur.reasonText + '，恢复后会一并恢复相关提醒待办') : '恢复到原来的列表';
     wx.showModal({
-      title: '恢复事务', content: reasonNote || '恢复到原来的事务列表，确认吗？', confirmText: '恢复',
+      title: '恢复', content: tail + '，确认吗？', confirmText: '恢复',
       success: function (res) {
         if (!res.confirm || self.data.busy) return;
         self.setData({ busy: true });
-        taskStore.restore(id).then(function (r) {
+        recycle.restore(type, id).then(function (r) {
           self.setData({ busy: false });
           if (r && r.error) { wx.showToast({ title: (r.error && r.error.message) || '恢复失败', icon: 'none' }); return; }
-          wx.showToast({ title: '已恢复', icon: 'success' });
+          const cascaded = r && r.data && r.data.cascaded;
+          wx.showToast({ title: cascaded ? '已恢复，相关提醒一并恢复' : '已恢复', icon: 'success' });
           self.load();
         }).catch(function () {
           self.setData({ busy: false });
@@ -103,17 +105,20 @@ Page({
   onPurge(e) {
     const self = this;
     const id = e.currentTarget.dataset.id;
+    const type = e.currentTarget.dataset.type;
+    const cur = (self.data.items || []).filter(function (x) {
+      return String(x.id) === String(id) && x.type === type;
+    })[0];
+    if (cur && !cur.canPurge) return;
     wx.showModal({
-      title: '彻底删除', content: '删除后无法恢复，确认彻底删除吗？', confirmText: '彻底删除',
+      title: '彻底删除', content: '彻底删除后无法恢复，本机保存的金额 / 尾号 / 密文也会一并清除，确认吗？', confirmText: '彻底删除',
       confirmColor: '#b42318',
       success: function (res) {
         if (!res.confirm || self.data.busy) return;
         self.setData({ busy: true });
-        taskStore.purge(id).then(function (r) {
+        recycle.purge(type, id).then(function (r) {
           self.setData({ busy: false });
           if (r && r.error) { wx.showToast({ title: (r.error && r.error.message) || '删除失败', icon: 'none' }); return; }
-          // 彻底删除：同步清掉本机金额记录，避免孤儿键长期残留
-          try { require('../../utils/task-amount').removeAmount(id); } catch (e) {}
           wx.showToast({ title: '已彻底删除', icon: 'success' });
           self.load();
         }).catch(function () {
@@ -125,4 +130,9 @@ Page({
   },
 });
 
-module.exports = { reasonTextOf: reasonTextOf, remainDays: remainDays };
+// 兼容既有引用 / 测试
+module.exports = {
+  reasonTextOf: recycle.reasonTextOf,
+  remainDays: require('../../utils/recycle-util').remainDays,
+  RECYCLE_DAYS: RECYCLE_DAYS,
+};

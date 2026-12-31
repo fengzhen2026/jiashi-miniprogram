@@ -4,11 +4,13 @@
  * 与 home-store 同口径：私密仅 owner 可读；共享家庭成员可读、仅 owner 可写（RLS 兜底）。
  * 提醒状态存在行上：remind_before = NULL 未开 / 0 当天 / N 提前N天；remind_off = 用户关提醒标记。
  * 派生待办（tasks kind='draw'）由 utils/archive-link.js 负责，本模块只管档案行。
+ * 回收站二期：deleted_at > 0 为软删；list 过滤已删；listDeleted / restore / purge / purgeExpired。
  */
 'use strict';
 
 const { cloud } = require('./cloud');
 const fkeys = require('./family-keys');
+const rc = require('./recycle-util');
 
 const ERR = {
   NO_SESSION: { code: 'NO_SESSION', message: '请先登录后再使用家庭档案' },
@@ -16,6 +18,8 @@ const ERR = {
   INVALID_ID: { code: 'INVALID_ID', message: '缺少记录 id' },
   INVALID_PAYLOAD: { code: 'INVALID_PAYLOAD', message: '请填写事项名和摇号日' },
   NOT_FOUND: { code: 'NOT_FOUND', message: '没有保存成功，这条记录可能已被删除或无权修改' },
+  EXPIRED: rc.EXPIRED_ERR,
+  FORBIDDEN: { code: 'FORBIDDEN', message: '仅记录人可处理这条记录' },
 };
 
 const VISIBILITY = ['only_me', 'family'];
@@ -75,6 +79,7 @@ function rowToLottery(row, me) {
     familyId: row.family_id === undefined ? null : row.family_id,
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
+    deletedAt: Number(row.deleted_at) || 0,
     canEdit: me ? String(row.owner_id || '') === String(me) : false,
   };
 }
@@ -117,7 +122,8 @@ function createStore() {
           .order('created_at', { ascending: false })
           .then(function (r) {
             if (r.error) return { data: null, error: r.error };
-            return { data: (r.data || []).map(function (row) { return rowToLottery(row, me); }), error: null };
+            const rows = (r.data || []).filter(function (row) { return !rc.isDeleted(row); });
+            return { data: rows.map(function (row) { return rowToLottery(row, me); }), error: null };
           }));
       });
     },
@@ -182,11 +188,120 @@ function createStore() {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       return requireSession().then(function (ctx) {
         if (ctx.error) return { data: null, error: ctx.error };
-        return safe(cloud.database.from('archive_lottery').delete().eq('id', Number(id)).select().then(function (r) {
+        const ts = Date.now();
+        return safe(cloud.database.from('archive_lottery')
+          .update({ deleted_at: ts, updated_at: nowIso() })
+          .eq('id', Number(id))
+          .select()
+          .then(function (r) {
+            if (r.error) {
+              // 软删列缺失降级：回旧硬删
+              if (rc.isMissingColError(r.error)) {
+                return cloud.database.from('archive_lottery').delete().eq('id', Number(id)).select().then(function (r2) {
+                  if (r2.error) return { data: null, error: r2.error };
+                  const rm = Array.isArray(r2.data) ? r2.data : [];
+                  if (!rm.length) return { data: null, error: ERR.NOT_FOUND };
+                  return { data: { removed: rm.length, soft: false }, error: null };
+                });
+              }
+              return { data: null, error: r.error };
+            }
+            const affected = Array.isArray(r.data) ? r.data : [];
+            if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+            return { data: { removed: affected.length, soft: true, deletedAt: ts }, error: null };
+          }));
+      });
+    },
+
+    // 回收站列表：30 天内软删记录，按 deleted_at 倒序
+    listDeleted() {
+      return requireSession().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+        return safe(cloud.database.from('archive_lottery').select('*').then(function (r) {
           if (r.error) return { data: null, error: r.error };
-          const removed = Array.isArray(r.data) ? r.data : [];
-          if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
-          return { data: { removed: removed.length }, error: null };
+          const cutoff = rc.recycleCutoff();
+          const rows = (r.data || []).filter(function (row) {
+            const d = rc.deletedAtOf(row);
+            return d > 0 && d >= cutoff;
+          }).sort(function (a, b) { return rc.deletedAtOf(b) - rc.deletedAtOf(a); });
+          return { data: rows.map(function (row) { return rowToLottery(row, me); }), error: null };
+        }));
+      });
+    },
+
+    // 恢复：校验过期 → 清 deleted_at
+    restore(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return requireSession().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+        return safe(cloud.database.from('archive_lottery').select('*').eq('id', Number(id)).then(function (r0) {
+          if (r0.error) return { data: null, error: r0.error };
+          const row = (r0.data || [])[0];
+          if (!row) return { data: null, error: ERR.NOT_FOUND };
+          if (me && String(row.owner_id || '') !== String(me)) return { data: null, error: ERR.FORBIDDEN };
+          const d = rc.deletedAtOf(row);
+          if (!d) return { data: null, error: ERR.NOT_FOUND };
+          if (d < rc.recycleCutoff()) return { data: null, error: ERR.EXPIRED };
+          return safe(cloud.database.from('archive_lottery')
+            .update({ deleted_at: 0, updated_at: nowIso() })
+            .eq('id', Number(id))
+            .select()
+            .then(function (r) {
+              if (r.error) return { data: null, error: r.error };
+              const affected = Array.isArray(r.data) ? r.data : [];
+              if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+              return { data: { restored: affected.length }, error: null };
+            }));
+        }));
+      });
+    },
+
+    // 彻底删除：仅软删行可彻底删；物理删云行
+    purge(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return requireSession().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+        return safe(cloud.database.from('archive_lottery').select('*').eq('id', Number(id)).then(function (r0) {
+          if (r0.error) return { data: null, error: r0.error };
+          const row = (r0.data || [])[0];
+          if (me && row && String(row.owner_id || '') !== String(me)) return { data: null, error: ERR.FORBIDDEN };
+          if (!row || !rc.isDeleted(row)) return { data: null, error: ERR.NOT_FOUND };
+          return safe(cloud.database.from('archive_lottery').delete().eq('id', Number(id)).select().then(function (r) {
+            if (r.error) return { data: null, error: r.error };
+            const removed = Array.isArray(r.data) ? r.data : [];
+            if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
+            return { data: { purged: removed.length }, error: null };
+          }));
+        }));
+      });
+    },
+
+    // 过期清理：物理删 deleted_at < 30 天截止线的软删行
+    purgeExpired() {
+      return requireSession().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+        return safe(cloud.database.from('archive_lottery').select('*').then(function (r) {
+          if (r.error) return { data: null, error: r.error };
+          const cutoff = rc.recycleCutoff();
+          const expired = (r.data || []).filter(function (row) {
+            const d = rc.deletedAtOf(row);
+            if (me && String(row.owner_id || '') !== String(me)) return false;
+            return d > 0 && d < cutoff;
+          });
+          let purged = 0;
+          return expired.reduce(function (p, row) {
+            return p.then(function () {
+              return safe(cloud.database.from('archive_lottery').delete().eq('id', Number(row.id)).select().then(function (rr) {
+                if (rr && !rr.error && Array.isArray(rr.data)) purged += rr.data.length;
+              }));
+            });
+          }, Promise.resolve()).then(function () {
+            return { data: { purged: purged }, error: null };
+          });
         }));
       });
     },
@@ -195,6 +310,7 @@ function createStore() {
 
 module.exports = {
   createStore: createStore,
+  RECYCLE_DAYS: rc.RECYCLE_DAYS,
   VISIBILITY: VISIBILITY.slice(),
   STATUSES: STATUSES.slice(),
   STATUS_LABEL: STATUS_LABEL,

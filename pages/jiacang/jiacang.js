@@ -1447,8 +1447,8 @@ Page({
     wx.showModal({
       title: '删除这条记录？',
       content: hasLocalSecret
-        ? '删除后，这条记录在云端的名称、分类、位置会被清除；保存在本机的密码值也会同步销毁，无法找回。'
-        : '删除后无法恢复。',
+        ? '删除后会移入回收站，30 天内可恢复；保存在本机的密码值保留，彻底删除时才一并销毁。'
+        : '删除后会移入回收站，30 天内可恢复。',
       success: function (r) {
         if (!r.confirm) return;
         home.createStore().remove(id).then(function (res) {

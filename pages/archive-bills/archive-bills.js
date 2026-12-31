@@ -305,14 +305,14 @@ Page({
     if (!f.id) return;
     wx.showModal({
       title: '删除这条账单？',
-      content: '关联的扣费提醒待办会一起删除；本机保存的金额和尾号也会清掉。删除后无法找回。',
+      content: '关联的扣费提醒待办会一起移入回收站，30 天内可恢复；彻底删除后才清掉本机的金额和尾号。',
       confirmColor: '#b42318',
       success: function (r) {
         if (!r.confirm) return;
         Promise.resolve(bill.removeBill(f.id)).then(function (res) {
           if (!res || res.error) { wx.showToast({ title: (res && res.error && res.error.message) || '没删成功，请再试一次', icon: 'none' }); return; }
           return archiveLink.removeDerivedBySource(taskStore, String(f.id), 'bill').then(function () {
-            bill.clearLocal(f.id);
+            // 软删期间保留本机金额与尾号（回收站二期 Q3）：彻底删除 / 过期清理时才清
             wx.showToast({ title: '已删除', icon: 'success' });
             self.setData({ sheetVisible: false });
             self.load();

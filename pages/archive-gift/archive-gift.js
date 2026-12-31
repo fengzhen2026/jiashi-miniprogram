@@ -262,7 +262,7 @@ Page({
     if (!f.id) return;
     wx.showModal({
       title: '删除这笔记录？',
-      content: '条目和这台手机上的金额会一起删除，删除后无法找回。',
+      content: '条目会移入回收站，30 天内可恢复；这台手机上的金额在彻底删除后才清除。',
       confirmColor: '#b42318',
       success: function (r) {
         if (!r.confirm) return;

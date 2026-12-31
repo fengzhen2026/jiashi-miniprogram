@@ -7,6 +7,7 @@
 const { cloud } = require('./cloud');
 
 const fkeys = require('./family-keys');
+const rc = require('./recycle-util');
 const FAMILY_KEY = fkeys.FAMILY_KEY;
 const ERR = {
   NO_SESSION: { code: 'NO_SESSION', message: '请先登录后再使用家记' },
@@ -14,6 +15,8 @@ const ERR = {
   INVALID_ID: { code: 'INVALID_ID', message: '缺少记录 id' },
   INVALID_PAYLOAD: { code: 'INVALID_PAYLOAD', message: '请填写名称和位置' },
   NOT_FOUND: { code: 'NOT_FOUND_OR_FORBIDDEN', message: '没有保存成功，这条记录可能已被删除或无权修改' },
+  EXPIRED: rc.EXPIRED_ERR,
+  FORBIDDEN: { code: 'FORBIDDEN', message: '仅记录人可处理这条记录' },
 };
 
 const VISIBILITY = ['only_me', 'core_family', 'family'];
@@ -801,6 +804,7 @@ function rowToItem(row, me) {
     familyId: row.family_id || null,
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
+    deletedAt: Number(row.deleted_at) || 0,
     updatedBy: row.updated_by || '',
     updatedByName: row.updated_by_name || row.owner_name || '',
     // 只有创建者可改（RLS update/delete = owner_id = auth.uid()），前端据此隐藏操作按钮
@@ -852,6 +856,63 @@ function itemToRow(payload, ctx) {
   return { row: row };
 }
 
+// ---------- 回收站二期：级联与彻底删除辅助 ----------
+function cascadeRemoveTasks(id) {
+  try {
+    const archiveLink = require('./archive-link');
+    const taskStore = require('./cloud-store').createTaskStore();
+    return archiveLink.removeDerivedBySource(taskStore, String(id), ['return', 'expire']).then(function () {
+      return { table: 'archive_tasks', error: null };
+    }, function () { return { table: 'archive_tasks', error: null }; });
+  } catch (e) { return Promise.resolve({ table: 'archive_tasks', error: null }); }
+}
+
+// 彻底删除单行：物理删 home_items → 清该条本机密文 + 历史 / 移动 / 旧位置三表
+function purgeHomeRow(id) {
+  return safe(cloud.database.from('home_items').delete().eq('id', Number(id)).select().then(function (r) {
+    if (r.error) return { data: null, error: r.error };
+    const removed = Array.isArray(r.data) ? r.data : [];
+    if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
+    setSecretValue(Number(id), '');
+    const cleanups = ['home_item_history', 'home_item_moves', 'home_item_old_locations'].map(function (t) {
+      return safe(cloud.database.from(t).delete().eq('item_id', Number(id)).select().then(function (cr) {
+        return { table: t, error: cr && cr.error ? cr.error : null };
+      }));
+    });
+    return Promise.all(cleanups).then(function (rs) {
+      const out = { data: { purged: removed.length }, error: null };
+      const failed = rs.filter(function (x) { return x && x.error; }).map(function (x) { return x.table; });
+      if (failed.length) out.warning = '记录已彻底删除，但部分历史未清理：' + failed.join('、');
+      return out;
+    });
+  }));
+}
+
+// 旧硬删（软删列缺失时降级）：物理删行 + 清本机密文 + 三表历史 + 级联删派生待办
+function hardRemoveHome(id) {
+  return safe(cloud.database.from('home_items').delete()
+    .eq('id', Number(id))
+    .select()
+    .then(function (r) {
+      if (r.error) return { data: null, error: r.error };
+      const removed = Array.isArray(r.data) ? r.data : [];
+      if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
+      setSecretValue(Number(id), '');
+      const cleanups = ['home_item_history', 'home_item_moves', 'home_item_old_locations'].map(function (t) {
+        return safe(cloud.database.from(t).delete().eq('item_id', Number(id)).select().then(function (cr) {
+          return { table: t, error: cr && cr.error ? cr.error : null };
+        }));
+      });
+      cleanups.push(cascadeRemoveTasks(id));
+      return Promise.all(cleanups).then(function (rs) {
+        const out = { data: { removed: removed.length, soft: false }, error: null };
+        const failed = rs.filter(function (x) { return x && x.error; }).map(function (x) { return x.table; });
+        if (failed.length) out.warning = '记录已删除，但部分历史未清理：' + failed.join('、');
+        return out;
+      });
+    }));
+}
+
 function createStore() {
   return require('./chat-sync').wrapStore({
     // 不带 familyId：RLS 全量可见集（本人私密 + 所属各家共享），供跨家只读搜索/镜像使用。
@@ -869,7 +930,7 @@ function createStore() {
           .order('created_at', { ascending: false })
           .then(function (r) {
             if (r.error) return { data: null, error: r.error };
-            let items = (r.data || []).map(function (row) { return rowToItem(row, me); });
+            let items = (r.data || []).filter(function (row) { return !rc.isDeleted(row); }).map(function (row) { return rowToItem(row, me); });
             if (fid !== undefined && fid !== null && String(fid) !== '') {
               items = items.filter(function (it) {
                 return !it.familyId || String(it.familyId) === String(fid);
@@ -1049,41 +1110,119 @@ function createStore() {
       return this.update(id, safePatch);
     },
 
+    // 软删：写 deleted_at，保留历史 / 旧位置 / 本机密文（回收站二期 Q3）；
+    // 名下派生待办（还书 / 到期）同步移入回收站并写 meta.reason=deleted，供恢复时级联还原。
     remove(id) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       return requireSession().then(function (ctx) {
         if (ctx.error) return { data: null, error: ctx.error };
-        return safe(cloud.database.from('home_items').delete()
+        const ts = Date.now();
+        return safe(cloud.database.from('home_items')
+          .update({ deleted_at: ts, updated_at: nowIso() })
           .eq('id', Number(id))
           .select()
           .then(function (r) {
-            if (r.error) return { data: null, error: r.error };
-            const removed = Array.isArray(r.data) ? r.data : [];
-            if (!removed.length) return { data: null, error: ERR.NOT_FOUND };
-            // 删除成功即清理该条的本机密文，避免已删记录的口令以孤儿形态滞留本地存储
-            setSecretValue(Number(id), '');
-            const cleanups = ['home_item_history', 'home_item_moves', 'home_item_old_locations'].map(function (t) {
-              return safe(cloud.database.from(t).delete().eq('item_id', Number(id)).select().then(function (cr) {
-                return { table: t, error: cr && cr.error ? cr.error : null };
-              }));
-            });
-            // 家庭档案 P1：删除条目 / 借阅卡 → 级联清理名下派生待办（还书 / 到期），失败不阻断删除
-            cleanups.push((function () {
-              try {
-                const archiveLink = require('./archive-link');
-                const taskStore = require('./cloud-store').createTaskStore();
-                return archiveLink.removeDerivedBySource(taskStore, String(id)).then(function () {
-                  return { table: 'archive_tasks', error: null };
-                }, function () { return { table: 'archive_tasks', error: null }; });
-              } catch (e) { return Promise.resolve({ table: 'archive_tasks', error: null }); }
-            })());
-            return Promise.all(cleanups).then(function (rs) {
-              const out = { data: { removed: removed.length }, error: null };
-              const failed = rs.filter(function (x) { return x && x.error; }).map(function (x) { return x.table; });
-              if (failed.length) out.warning = '记录已删除，但部分历史未清理：' + failed.join('、');
+            if (r.error) {
+              // 软删列缺失降级：回旧硬删（删行 + 清历史 + 清本机密文 + 级联删待办），保持删除可用
+              if (rc.isMissingColError(r.error)) return hardRemoveHome(id);
+              return { data: null, error: r.error };
+            }
+            const affected = Array.isArray(r.data) ? r.data : [];
+            if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+            return cascadeRemoveTasks(id).then(function (t) {
+              const out = { data: { removed: affected.length, soft: true, deletedAt: ts }, error: null };
+              if (t && t.error) out.warning = '记录已移入回收站，但相关提醒待办未同步移入';
               return out;
             });
           }));
+      });
+    },
+
+    // 回收站列表：30 天内软删记录，按 deleted_at 倒序
+    listDeleted() {
+      return requireSession().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+        return safe(cloud.database.from('home_items').select('*').order('created_at', { ascending: false }).then(function (r) {
+          if (r.error) return { data: null, error: r.error };
+          const cutoff = rc.recycleCutoff();
+          const rows = (r.data || []).filter(function (row) {
+            const d = rc.deletedAtOf(row);
+            return d > 0 && d >= cutoff;
+          }).sort(function (a, b) { return rc.deletedAtOf(b) - rc.deletedAtOf(a); });
+          return { data: rows.map(function (row) { return rowToItem(row, me); }), error: null };
+        }));
+      });
+    },
+
+    // 恢复：校验过期 → 清 deleted_at；派生待办级联恢复由 recycle-store 统一编排
+    restore(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return requireSession().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+        return safe(cloud.database.from('home_items').select('*').eq('id', Number(id)).then(function (r0) {
+          if (r0.error) return { data: null, error: r0.error };
+          const row = (r0.data || [])[0];
+          if (!row) return { data: null, error: ERR.NOT_FOUND };
+          if (me && String(row.owner_id || '') !== String(me)) return { data: null, error: ERR.FORBIDDEN };
+          const d = rc.deletedAtOf(row);
+          if (!d) return { data: null, error: ERR.NOT_FOUND };
+          if (d < rc.recycleCutoff()) return { data: null, error: ERR.EXPIRED };
+          return safe(cloud.database.from('home_items')
+            .update({ deleted_at: 0, updated_at: nowIso() })
+            .eq('id', Number(id))
+            .select()
+            .then(function (r) {
+              if (r.error) return { data: null, error: r.error };
+              const affected = Array.isArray(r.data) ? r.data : [];
+              if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
+              return { data: { restored: affected.length }, error: null };
+            }));
+        }));
+      });
+    },
+
+    // 彻底删除：仅软删行可彻底删；物理删云行 → 清本机密文 + 历史 / 移动 / 旧位置三表
+    purge(id) {
+      if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+      return requireSession().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+        return safe(cloud.database.from('home_items').select('*').eq('id', Number(id)).then(function (r0) {
+          if (r0.error) return { data: null, error: r0.error };
+          const row = (r0.data || [])[0];
+          if (!row || !rc.isDeleted(row)) return { data: null, error: ERR.NOT_FOUND };
+          if (me && String(row.owner_id || '') !== String(me)) return { data: null, error: ERR.FORBIDDEN };
+          return purgeHomeRow(id);
+        }));
+      });
+    },
+
+    // 过期清理：best-effort 物理删 deleted_at < 30 天截止线的软删行，并清本机与历史
+    purgeExpired() {
+      return requireSession().then(function (ctx) {
+        if (ctx.error) return { data: null, error: ctx.error };
+        const me = ctx.session && ctx.session.user ? ctx.session.user.id : '';
+        return safe(cloud.database.from('home_items').select('*').then(function (r) {
+          if (r.error) return { data: null, error: r.error };
+          const cutoff = rc.recycleCutoff();
+          const expired = (r.data || []).filter(function (row) {
+            const d = rc.deletedAtOf(row);
+            if (me && String(row.owner_id || '') !== String(me)) return false;
+            return d > 0 && d < cutoff;
+          });
+          let purged = 0;
+          return expired.reduce(function (p, row) {
+            return p.then(function () {
+              return purgeHomeRow(row.id).then(function (pr) {
+                if (pr && !pr.error && pr.data && pr.data.purged) purged += pr.data.purged;
+              });
+            });
+          }, Promise.resolve()).then(function () {
+            return { data: { purged: purged }, error: null };
+          });
+        }));
       });
     },
 

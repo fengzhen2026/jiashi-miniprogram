@@ -210,7 +210,8 @@ async function main() {
   const u3 = await bill.updateBill(1, { billType: 'subscription' });
   ok(u3.data && u3.data.visibility === 'only_me', 'T4g 改回订阅 → 可见性收口 only_me');
   const r1 = await bill.removeBill(2);
-  ok(r1.data && r1.data.removed === 1 && be._rows.length === 1, 'T4h 删除成功');
+  ok(r1.data && r1.data.removed === 1 && r1.data.soft === true && be._rows.length === 2 && be._rows.some(function (x) { return x.id === 2 && Number(x.deleted_at) > 0; }),
+    'T4h 软删成功（行保留并写 deleted_at）', r1.data);
 
   // 家庭隔离：他人私密条目不返回
   const be2 = makeBackend();

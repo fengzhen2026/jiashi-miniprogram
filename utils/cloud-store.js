@@ -989,7 +989,19 @@ function createTaskStore() {
                   return c ? { data: null, error: c } : null;
                 }));
             };
-            return srcGuard().then(function (g) {
+            // 孤儿守卫：来源档案仍在回收站 / 已不存在时拒绝恢复派生待办（回收站二期）
+            const orphanGuard = function () {
+              if (!row.kind || !row.source_id) return Promise.resolve(null);
+              const arc = require('./archive-link');
+              return arc.sourceState(row.kind, String(row.source_id)).then(function (st) {
+                const oe = arc.orphanError(st && st.state);
+                return oe ? { data: null, error: oe } : null;
+              });
+            };
+            return orphanGuard().then(function (og) {
+              if (og) return og;
+              return srcGuard();
+            }).then(function (g) {
               if (g) return g;
               if (!pk) return doRestore();
               return safe(cloud.database.from('tasks').select('id')

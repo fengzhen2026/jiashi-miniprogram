@@ -543,36 +543,49 @@ function createTaskStore() {
         return { data: deleted, error: null };
       });
     },
-    // 恢复：清空删除标记，过期记录拒绝恢复。
+    // 恢复：清空删除标记，过期记录拒绝恢复；孤儿守卫：来源档案在回收站 / 已不存在时拒绝（回收站二期）。
     restore(id) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
-      return safely(function () {
-        const K = keys();
-        const items = read(K.TASK) || [];
-        const target = items.find(function (t) {
-          return String(t.id) === String(id) && t.deletedAt && t.deletedAt >= recycleCutoff();
-        });
-        if (!target) return { data: null, error: ERR.NOT_FOUND };
-        // 家庭档案派生待办：同来源已有活跃派生待办时拒绝恢复（与云端 restore 同口径）
-        const arcConflict = require('./archive-link').restoreConflict(target, items, id);
-        if (arcConflict) return { data: null, error: arcConflict };
-        // 同 periodKey 已有活跃任务时拒绝恢复，与云端唯一索引口径一致
-        if (target.periodKey && items.some(function (t) {
-          return !t.deletedAt && t.periodKey === target.periodKey && String(t.id) !== String(id);
-        })) {
-          return { data: null, error: { code: 'PERIOD_CONFLICT', message: '同一周期已有一条进行中的事务，无法恢复这条记录' } };
-        }
-        let hit = 0;
-        const next = items.map(function (t) {
-          if (String(t.id) === String(id) && t.deletedAt && t.deletedAt >= recycleCutoff()) {
-            hit++;
-            return Object.assign({}, t, { deletedAt: 0 });
+      const preItems = read(keys().TASK) || [];
+      const preTarget = preItems.find(function (t) {
+        return String(t.id) === String(id) && t.deletedAt && t.deletedAt >= recycleCutoff();
+      });
+      const arc = require('./archive-link');
+      const orphanCheck = (preTarget && preTarget.kind && preTarget.sourceId)
+        ? Promise.resolve(arc.sourceState(preTarget.kind, String(preTarget.sourceId))).then(function (st) {
+            return arc.orphanError(st && st.state);
+          }).catch(function () { return null; })
+        : Promise.resolve(null);
+      return orphanCheck.then(function (oe) {
+        if (oe) return { data: null, error: oe };
+        return safely(function () {
+          const K = keys();
+          const items = read(K.TASK) || [];
+          const target = items.find(function (t) {
+            return String(t.id) === String(id) && t.deletedAt && t.deletedAt >= recycleCutoff();
+          });
+          if (!target) return { data: null, error: ERR.NOT_FOUND };
+          // 家庭档案派生待办：同来源已有活跃派生待办时拒绝恢复（与云端 restore 同口径）
+          const arcConflict = arc.restoreConflict(target, items, id);
+          if (arcConflict) return { data: null, error: arcConflict };
+          // 同 periodKey 已有活跃任务时拒绝恢复，与云端唯一索引口径一致
+          if (target.periodKey && items.some(function (t) {
+            return !t.deletedAt && t.periodKey === target.periodKey && String(t.id) !== String(id);
+          })) {
+            return { data: null, error: { code: 'PERIOD_CONFLICT', message: '同一周期已有一条进行中的事务，无法恢复这条记录' } };
           }
-          return t;
+          let hit = 0;
+          const next = items.map(function (t) {
+            if (String(t.id) === String(id) && t.deletedAt && t.deletedAt >= recycleCutoff()) {
+              hit++;
+              return Object.assign({}, t, { deletedAt: 0 });
+            }
+            return t;
+          });
+          if (!hit) return { data: null, error: ERR.NOT_FOUND };
+          write(K.TASK, next);
+          return { data: { restored: hit }, error: null };
         });
-        if (!hit) return { data: null, error: ERR.NOT_FOUND };
-        write(K.TASK, next);
-        return { data: { restored: hit }, error: null };
       });
     },
     // 彻底删除：物理移除，仅用于回收站二次确认。

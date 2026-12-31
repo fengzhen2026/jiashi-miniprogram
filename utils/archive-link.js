@@ -18,6 +18,7 @@
 'use strict';
 
 const remind = require('./remind');
+const rc = require('./recycle-util');
 
 const DERIVED_KINDS = ['expire', 'return', 'draw', 'birthday', 'bill'];
 const SOURCE_KINDS = ['expire', 'return', 'draw', 'bill']; // 带 sourceId 的派生待办
@@ -477,12 +478,115 @@ function restoreConflict(row, rows, selfId) {
     : null;
 }
 
-/** 删除某来源名下全部派生待办（含已完成），用于删卡/删条目/删摇号记录级联 */
+// ---------- 回收站二期：来源状态（孤儿守卫）与级联恢复（L-06） ----------
+
+/** kind → 来源表：同 kind 唯一对应一张表，避免不同表 id 相同串查 */
+const SOURCE_TABLES = { return: 'home_items', expire: 'home_items', draw: 'archive_lottery', bill: 'archive_bills' };
+
+/**
+ * 来源档案状态：active 正常 | deleted 在回收站 | missing 已不存在 | unknown 查询失败（fail-open）
+ * adapters.fetch(table, id) 可注入（单测用），返回 { rows } 或 { error }。
+ */
+function sourceState(kind, sourceId, adapters) {
+  const table = SOURCE_TABLES[kind || ''] || '';
+  if (!table || !sourceId) return Promise.resolve({ state: 'active', error: null });
+  const a = adapters || {};
+  const fetch = a.fetch || function (t, id) {
+    return Promise.resolve(require('./cloud').cloud.database.from(t).select('id, deleted_at').eq('id', Number(id)))
+      .then(function (r) {
+        if (r && r.error) return { error: r.error };
+        return { rows: (r && r.data) || [] };
+      })
+      .catch(function (e) { return { error: { message: (e && e.message) || String(e) } }; });
+  };
+  return Promise.resolve(fetch(table, sourceId)).then(function (r) {
+    if (!r || r.error) return { state: 'unknown', error: (r && r.error) || null };
+    const rows = Array.isArray(r.rows) ? r.rows : (Array.isArray(r.data) ? r.data : []);
+    if (!rows.length) return { state: 'missing', error: null };
+    if (rc.deletedAtOf(rows[0]) > 0) return { state: 'deleted', error: null };
+    return { state: 'active', error: null };
+  });
+}
+
+/** 孤儿守卫：来源在回收站 / 已不存在时拒绝恢复派生待办；unknown / active 放行 */
+function orphanError(state) {
+  if (state === 'deleted') return { code: 'ARCHIVE_ORPHAN', message: '这条提醒的来源档案还在回收站，请先恢复来源档案' };
+  if (state === 'missing') return { code: 'ARCHIVE_ORPHAN', message: '这条提醒的来源档案已不存在，无法恢复' };
+  return null;
+}
+
+/**
+ * 恢复来源档案时级联恢复被一起删掉的派生待办：
+ *   - 只认 meta.reason='deleted'（级联删除标记）且仍在 30 天内的软删待办；replaced / closed 旧条永不复活
+ *   - 同 kind + source 已有活跃派生待办则跳过（INV-2：同一时刻仅 1 条活跃）
+ *   - kinds 限定本次来源对应的派生类型（home_items → return/expire；archive_lottery → draw；archive_bills → bill），
+ *     避免不同表 id 相同时误恢复
+ */
+function restoreDerivedBySource(taskStore, sourceId, kinds, adapters) {
+  const a = adapters || {};
+  const sid = String(sourceId || '');
+  if (!taskStore || !sid || typeof taskStore.restore !== 'function' || typeof taskStore.listDeleted !== 'function') {
+    return Promise.resolve({ data: { restored: 0, skipped: 0, failed: 0 }, error: null });
+  }
+  const allow = Array.isArray(kinds) ? kinds : (kinds ? [kinds] : SOURCE_KINDS);
+  const now = a.now || Date.now();
+  const cutoff = rc.recycleCutoff(now);
+  return Promise.resolve(taskStore.listDeleted()).then(function (dl) {
+    const deleted = (dl && dl.data) || [];
+    const mine = deleted.filter(function (t) {
+      if (!t || sourceIdOf(t) !== sid) return false;
+      if (allow.indexOf(t.kind || '') < 0) return false;
+      if (!t.meta || t.meta.reason !== 'deleted') return false;
+      const dt = Number(t.deletedAt) || 0;
+      return dt > 0 && dt >= cutoff;
+    });
+    if (!mine.length) return { data: { restored: 0, skipped: 0, failed: 0 }, error: null };
+    return Promise.resolve(taskStore.list()).then(function (al) {
+      const active = (al && al.data) || [];
+      let restored = 0, skipped = 0, failed = 0;
+      return mine.reduce(function (p, t) {
+        return p.then(function () {
+          const dup = active.some(function (x) {
+            if (!x || sourceIdOf(x) !== sid) return false;
+            if ((x.kind || '') !== (t.kind || '')) return false;
+            if (x.deletedAt) return false;
+            return x.state !== 'done' && x.state !== 'declined';
+          });
+          if (dup) { skipped++; return null; }
+          // 清掉级联删除标记：恢复后若用户再手动删除，不会又被下一次源恢复误复活
+          const meta = Object.assign({}, t.meta || {});
+          delete meta.reason;
+          const prep = (typeof taskStore.update === 'function')
+            ? Promise.resolve(taskStore.update(t.id, { meta: meta })).then(function () { return null; }, function () { return null; })
+            : Promise.resolve(null);
+          return prep.then(function () {
+            return Promise.resolve(taskStore.restore(t.id)).then(function (rr) {
+              if (rr && rr.error) failed++;
+              else { restored++; active.push(t); }
+            }, function () { failed++; });
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        return { data: { restored: restored, skipped: skipped, failed: failed }, error: null };
+      });
+    });
+  }).catch(function (e) {
+    return { data: { restored: 0, skipped: 0, failed: 1 }, error: { code: 'CLIENT_EXCEPTION', message: (e && e.message) || String(e) } };
+  });
+}
+
+/**
+ * 删除某来源名下全部派生待办（含已完成），用于删卡/删条目/删摇号记录级联。
+ * kind 可为单个 kind 或数组（home_items 同表含 return + expire，需传 ['return','expire']）；
+ * 必须按 kind 限定，避免不同表 id 相同（home_items id=1 与 archive_lottery id=1）时误删他表派生待办。
+ */
 function removeDerivedBySource(taskStore, sourceId, kind) {
   if (!taskStore || !sourceId) return Promise.resolve({ data: { removed: 0 }, error: null });
+  const kinds = Array.isArray(kind) ? kind : (kind ? [kind] : null);
   return Promise.resolve(taskStore.list()).then(function (res) {
     if (res && res.error) return { data: null, error: res.error };
-    const mine = derivedBySource((res && res.data) || [], sourceId, kind);
+    let mine = derivedBySource((res && res.data) || [], sourceId, Array.isArray(kind) ? '' : kind);
+    if (kinds) mine = mine.filter(function (t) { return kinds.indexOf(t.kind || '') >= 0; });
     return removeAll(taskStore, mine, 'deleted').then(function () {
       return { data: { removed: mine.length }, error: null };
     });
@@ -555,6 +659,10 @@ module.exports = {
   renewReturnTask: renewReturnTask,
   completeReturnTask: completeReturnTask,
   removeDerivedBySource: removeDerivedBySource,
+  restoreDerivedBySource: restoreDerivedBySource,
+  sourceState: sourceState,
+  orphanError: orphanError,
+  SOURCE_TABLES: SOURCE_TABLES,
   restoreConflict: restoreConflict,
   onDerivedTaskRemoved: onDerivedTaskRemoved,
 };
