@@ -90,5 +90,12 @@ if (config.DEMO_MODE_ENABLED) {
   })();
 }
 
+(function () {
+  // 口播防混守卫：生成侧字符集必须排除 I/O/0/1（存量老码不受影响——校验走宽口径 A-Z0-9）
+  const CH = require('./utils/setup-preset').INVITE_CHARS;
+  check('SEN-10 邀请码字符集 32 位且排除易混字符 I/O/0/1',
+    CH.length === 32 && ['I', 'O', '0', '1'].every(function (c) { return CH.indexOf(c) === -1; }) && /^[A-HJ-NP-Z2-9]+$/.test(CH), CH);
+})();
+
 console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');
 process.exit(fail === 0 ? 0 : 1);

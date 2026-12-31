@@ -83,6 +83,7 @@
     <view class="code-box" bindtap="copyInvite">
       <text class="invite-code">{{inviteCodeDisplay || inviteCode || '—'}}</text>
       <text class="code-hint">点一下邀请码即可复制 · 一码一家的钥匙</text>
+        <text class="code-hint">口播提示：无字母 O、I，无数字 0、1，报码不混淆</text>
     </view>
     <text class="invite-hint">发微信卡片给家人，对方点开填称呼即可加入；也可以复制邀请码让对方手动输入。</text>
     <button class="invite-share-btn" open-type="share" disabled="{{!inviteCode}}">发微信邀请卡片</button>
@@ -110,6 +111,7 @@
       <view class="code-box" bindtap="copyInvite">
         <text class="invite-code">{{inviteCodeDisplay || inviteCode || '—'}}</text>
         <text class="code-hint">点一下邀请码即可复制 · 一码一家的钥匙</text>
+        <text class="code-hint">口播提示：无字母 O、I，无数字 0、1，报码不混淆</text>
       </view>
       <button class="invite-share-btn" open-type="share" disabled="{{!inviteCode}}">发微信邀请卡片</button>
       <text wx:if="{{myRoleIsAdmin}}" class="reset-link" bindtap="resetInvite">重置邀请码（旧码立即作废）</text>
