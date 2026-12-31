@@ -48,7 +48,7 @@ Page({
     const self = this;
     if (!this.data.list.length) this.setData({ viewState: 'loading' });
     const membersP = Promise.resolve(store.listMembers()).catch(function () { return []; });
-    return Promise.resolve(home.createStore().list()).then(function (res) {
+    return Promise.resolve(home.createStore().list({ familyId: (store.getFamilyContext() || {}).familyId })).then(function (res) {
       if (!res || res.error) {
         if (res && res.error && store.guardError && store.guardError(res.error)) return;
         self.setData({ viewState: 'error', list: [] });
@@ -93,7 +93,7 @@ Page({
     const self = this;
     let item = (this._items || []).filter(function (x) { return String(x.id) === String(id); })[0];
     // 以当前列表行还原最少信息：打开时重新拉一次列表保证 remindTo/visibility 最新
-    Promise.resolve(home.createStore().list()).then(function (res) {
+    Promise.resolve(home.createStore().list({ familyId: (store.getFamilyContext() || {}).familyId })).then(function (res) {
       const all = (res && res.data) || [];
       self._items = all;
       item = all.filter(function (x) { return String(x.id) === String(id); })[0];

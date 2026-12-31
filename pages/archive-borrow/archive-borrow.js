@@ -38,7 +38,7 @@ Page({
     const self = this;
     if (!this.data.cards.length) this.setData({ viewState: 'loading' });
     return Promise.all([
-      Promise.resolve(home.createStore().list()),
+      Promise.resolve(home.createStore().list({ familyId: (store.getFamilyContext() || {}).familyId })),
       Promise.resolve(taskStore.list()).catch(function () { return { data: [] }; }),
     ]).then(function (pair) {
       const hres = pair[0];
