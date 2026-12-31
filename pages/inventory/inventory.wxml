@@ -42,6 +42,10 @@
     <!-- 物品 -->
     <view class="sec" wx:if="{{secCounts.item > 0}}">
       <view class="sec-head"><text class="sec-title">物品 · {{secCounts.item}} 件</text></view>
+      <view class="chips" wx:if="{{itemCatChips.length > 0}}">
+        <view class="chip {{cs.active ? 'on' : ''}}" wx:for="{{itemCatChips}}" wx:key="cat" wx:for-item="cs"
+              data-sec="item" data-cat="{{cs.cat}}" bindtap="pickCatChip">{{cs.cat}} {{cs.n}}</view>
+      </view>
       <view class="chips" wx:if="{{itemSpaceChips.length > 0}}">
         <view class="chip {{cs.active ? 'on' : ''}}" wx:for="{{itemSpaceChips}}" wx:key="space" wx:for-item="cs"
               data-space="{{cs.space}}" bindtap="pickSpaceChip">{{cs.space}} {{cs.n}}</view>
@@ -58,6 +62,10 @@
     <!-- 信息 -->
     <view class="sec" wx:if="{{secCounts.info > 0}}">
       <view class="sec-head"><text class="sec-title">信息 · {{secCounts.info}} 件</text></view>
+      <view class="chips" wx:if="{{infoCatChips.length > 0}}">
+        <view class="chip {{cs.active ? 'on' : ''}}" wx:for="{{infoCatChips}}" wx:key="cat" wx:for-item="cs"
+              data-sec="info" data-cat="{{cs.cat}}" bindtap="pickCatChip">{{cs.cat}} {{cs.n}}</view>
+      </view>
       <view class="entry" wx:for="{{pInfos}}" wx:key="id" data-route="{{item.route}}" data-id="{{item.id}}" bindtap="openEntry" hover-class="entry-hover">
         <view class="entry-main">
           <text class="entry-title">{{item.title}}</text>
@@ -70,6 +78,10 @@
     <!-- 档案 -->
     <view class="sec" wx:if="{{pArchives.length > 0}}">
       <view class="sec-head"><text class="sec-title">档案 · {{secCounts.archive}} 项</text><text class="sec-sub">礼薄 / 摇号 / 课表 / 账单 / 生日</text></view>
+      <view class="chips" wx:if="{{archiveCatChips.length > 0}}">
+        <view class="chip {{cs.active ? 'on' : ''}}" wx:for="{{archiveCatChips}}" wx:key="cat" wx:for-item="cs"
+              data-sec="archive" data-cat="{{cs.cat}}" bindtap="pickCatChip">{{cs.cat}} {{cs.n}}</view>
+      </view>
       <view class="entry" wx:for="{{pArchives}}" wx:key="id" data-route="{{item.route}}" data-id="{{item.id}}" bindtap="openEntry" hover-class="entry-hover">
         <view class="entry-main">
           <text class="entry-title">{{item.title}}</text>
@@ -104,6 +116,7 @@
   <block wx:elif="{{!spaceOpen}}">
 
     <view class="summary">全家 <b>{{totals.item + totals.info}}</b> 件家藏（物品 {{totals.item}} · 信息 {{totals.info}}）· 另有档案 {{totals.archive}} 项</view>
+    <view class="compose" wx:if="{{composeText}}">{{composeText}}</view>
 
     <view class="sgrid">
       <view class="scard {{item.empty ? 'empty' : ''}}" wx:for="{{spaceCards}}" wx:key="space"
@@ -158,6 +171,10 @@
     <!-- 物品按归属分组 -->
     <view class="sec" wx:if="{{d.itemGroups.length > 0}}">
       <view class="sec-head"><text class="sec-title">物品 · {{d.itemN}} 件</text><text class="sec-sub">按归属分组</text></view>
+      <view class="chips" wx:if="{{d.itemCatChips.length > 1}}">
+        <view class="chip {{cs.active ? 'on' : ''}}" wx:for="{{d.itemCatChips}}" wx:key="cat" wx:for-item="cs"
+              data-sec="item" data-cat="{{cs.cat}}" bindtap="pickDetailCat">{{cs.name}} {{cs.n}}</view>
+      </view>
       <block wx:for="{{d.itemGroups}}" wx:key="id" wx:for-item="grp">
         <view class="grp {{grp.clickable ? '' : 'plain'}}" data-id="{{grp.id}}" bindtap="onGroupTap">
           <view class="grp-av" style="background:{{grp.color}}">{{grp.first}}</view>
@@ -179,6 +196,10 @@
     <!-- 信息按归属分组 -->
     <view class="sec" wx:if="{{d.infoGroups.length > 0}}">
       <view class="sec-head"><text class="sec-title">信息 · {{d.infoN}} 件</text></view>
+      <view class="chips" wx:if="{{d.infoCatChips.length > 1}}">
+        <view class="chip {{cs.active ? 'on' : ''}}" wx:for="{{d.infoCatChips}}" wx:key="cat" wx:for-item="cs"
+              data-sec="info" data-cat="{{cs.cat}}" bindtap="pickDetailCat">{{cs.name}} {{cs.n}}</view>
+      </view>
       <block wx:for="{{d.infoGroups}}" wx:key="id" wx:for-item="grp">
         <view class="grp {{grp.clickable ? '' : 'plain'}}" data-id="{{grp.id}}" bindtap="onGroupTap">
           <view class="grp-av" style="background:{{grp.color}}">{{grp.first}}</view>

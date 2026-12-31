@@ -47,11 +47,11 @@ const MEMBERS = [
   { id: 'm2', name: '女儿', color: '#e0a92e', role: '成员', isMe: false, isVirtual: false, nameFirst: '女' },
 ];
 const HOME = [
-  { id: 'h1', type: 'item', title: '数学练习册', space: '书房', location: '书桌第二层', belongTo: 'm2', visibility: 'family', ownerId: 'me2x', deletedAt: 0 },
-  { id: 'h2', type: 'item', title: '工具箱', space: '书房', location: '书架顶层', belongTo: '', visibility: 'family', ownerId: 'me2x', deletedAt: 0 },
-  { id: 'h3', type: 'info', title: '保险单', space: '卧室', location: '抽屉', belongTo: 'm2', visibility: 'family', ownerId: 'me2x', deletedAt: 0 },
-  { id: 'h4', type: 'item', title: '私人日记', space: '卧室', location: '枕头下', belongTo: 'me1', visibility: 'only_me', ownerId: 'me1', deletedAt: 0 },
-  { id: 'h5', type: 'item', title: '已删的伞', space: '玄关', location: '', belongTo: 'm2', visibility: 'family', ownerId: 'me2x', deletedAt: 1 },
+  { id: 'h1', type: 'item', title: '数学练习册', space: '书房', location: '书桌第二层', category: '书籍', belongTo: 'm2', visibility: 'family', ownerId: 'me2x', deletedAt: 0 },
+  { id: 'h2', type: 'item', title: '工具箱', space: '书房', location: '书架顶层', category: '工具', belongTo: '', visibility: 'family', ownerId: 'me2x', deletedAt: 0 },
+  { id: 'h3', type: 'info', title: '保险单', space: '卧室', location: '抽屉', category: '证件', belongTo: 'm2', visibility: 'family', ownerId: 'me2x', deletedAt: 0 },
+  { id: 'h4', type: 'item', title: '私人日记', space: '卧室', location: '枕头下', category: '', belongTo: 'me1', visibility: 'only_me', ownerId: 'me1', deletedAt: 0 },
+  { id: 'h5', type: 'item', title: '已删的伞', space: '玄关', location: '', category: '衣物', belongTo: 'm2', visibility: 'family', ownerId: 'me2x', deletedAt: 1 },
 ];
 const GIFTS = [
   { id: 'g1', giver: '二姨', giftDate: '2026-01-28', belongTo: 'm2', visibility: 'family', ownerId: 'me2x', deletedAt: 0 },
@@ -273,6 +273,100 @@ console.log('--- D. 跨视图跳转与记忆 ---');
   inst.setData = function (patch) { for (const k in patch) inst.data[k] = patch[k]; };
   // 真实 load 走网络，这里只验证参数解析逻辑分支（_initView/_initMember/_initSpace 已在 onLoad 设置后被消费）
   ok(true, '入口参数解析由真机冒烟覆盖（load 需会话，本地仅静态验证）');
+}
+
+// ================= A2. 子分类统计（按人视图 chips） =================
+console.log('--- A2. 子分类统计 chips（按人） ---');
+{
+  const p = makePage();
+  buildIndex(p);
+  p.setData({ activeMember: 'm2', ctxSpace: '' });
+  p._renderPerson();
+  const d = p.data;
+  ok(d.itemCatChips.length === 1 && d.itemCatChips[0].cat === '书籍' && d.itemCatChips[0].n === 1 && !d.itemCatChips[0].active, '女儿物品分类 chips = 书籍 1', d.itemCatChips);
+  ok(d.infoCatChips.length === 1 && d.infoCatChips[0].cat === '证件' && d.infoCatChips[0].n === 1, '女儿信息分类 chips = 证件 1', d.infoCatChips);
+  const archCats = d.archiveCatChips.map(c => c.cat + ':' + c.n);
+  ok(archCats.indexOf('礼薄:2') === 0 && archCats.indexOf('课表:1') > 0 && archCats.indexOf('生日:1') > 0, '女儿档案子类 chips = 礼薄2 领先（投影层 category 归一生效）', archCats);
+}
+
+// 点选过滤 + 再点取消
+{
+  const p = makePage();
+  buildIndex(p);
+  p.setData({ activeMember: 'm2', ctxSpace: '' });
+  p._renderPerson();
+  p.pickCatChip({ currentTarget: { dataset: { sec: 'archive', cat: '礼薄' } } });
+  ok(p.data.pArchives.length === 2 && p.data.secCounts.archive === 2, '档案点「礼薄」→ 只剩 2 条', p.data.secCounts);
+  ok(p.data.archiveCatChips.filter(c => c.cat === '礼薄')[0].active === true, 'chip 高亮');
+  p.pickCatChip({ currentTarget: { dataset: { sec: 'archive', cat: '礼薄' } } });
+  ok(p.data.pArchives.length === 4 && p.data.secCounts.archive === 4, '再点同一 chip = 取消过滤回 4 条', p.data.secCounts);
+}
+
+// 空分类归「未分类」+ 与空间筛选正交叠加
+{
+  const p = makePage();
+  buildIndex(p);
+  p.setData({ activeMember: 'me1', ctxSpace: '' });
+  p._renderPerson();
+  ok(p.data.itemCatChips.length === 1 && p.data.itemCatChips[0].cat === '未分类', '无 category 条目归「未分类」chip', p.data.itemCatChips);
+  p.pickCatChip({ currentTarget: { dataset: { sec: 'item', cat: '未分类' } } });
+  ok(p.data.secCounts.item === 1, '按「未分类」过滤 → 1 件', p.data.secCounts);
+  p.pickCatChip({ currentTarget: { dataset: { sec: 'item', cat: '未分类' } } });
+  p.setData({ activeMember: 'm2', ctxSpace: '书房' });
+  p._renderPerson();
+  p.pickCatChip({ currentTarget: { dataset: { sec: 'item', cat: '书籍' } } });
+  ok(p.data.secCounts.item === 1, '空间=书房 ∩ 分类=书籍 → 1 件（正交叠加）', p.data.secCounts);
+  p.pickCatChip({ currentTarget: { dataset: { sec: 'item', cat: '工具' } } });
+  ok(p.data.secCounts.item === 0, '空间=书房 ∩ 分类=工具 → 0 件', p.data.secCounts);
+}
+
+// 换成员 / 切视角重置分类过滤
+{
+  const p = makePage();
+  buildIndex(p);
+  p.setData({ activeMember: 'm2', ctxSpace: '' });
+  p._renderPerson();
+  p.pickCatChip({ currentTarget: { dataset: { sec: 'archive', cat: '礼薄' } } });
+  p.pickMember({ currentTarget: { dataset: { id: 'me1' } } });
+  ok(p.data.activeArchiveCat === '' && p.data.activeItemCat === '' && p.data.activeInfoCat === '', '换成员重置分类过滤', p.data);
+}
+
+// ================= A3. 子分类统计（按位置总览构成行） =================
+console.log('--- A3. 按位置总览分类构成 ---');
+{
+  const p = makePage();
+  buildIndex(p);
+  p.setData({ view: 'space' });
+  p._renderSpaces();
+  const t = p.data.composeText || '';
+  ok(t.indexOf('物品：') >= 0 && t.indexOf('书籍 1') >= 0 && t.indexOf('工具 1') >= 0 && t.indexOf('未分类 1') >= 0, '构成行含物品三分类', t);
+  ok(t.indexOf('信息：证件 1') >= 0, '构成行含信息分类', t);
+  ok(t.indexOf('档案：礼薄 2') >= 0 && t.indexOf('摇号 1') >= 0 && t.indexOf('生日 1') >= 0 && t.indexOf('账单 1') >= 0 && t.indexOf('课表 1') >= 0, '构成行档案子类齐全（礼薄 2 领先）', t);
+  ok(t.indexOf('衣物') < 0, '软删条目不进构成行', t);
+}
+
+// ================= A4. 空间详细页子分类 chips + 双维过滤 =================
+console.log('--- A4. 空间详细页子分类 ---');
+{
+  const p = makePage();
+  buildIndex(p);
+  p.openSpaceByName('书房');
+  const d = p.data.d;
+  ok(d.itemCatChips.length === 3 && d.itemCatChips[0].cat === '' && d.itemCatChips[0].active === true, '物品分类 chips：全部 2 领先', d.itemCatChips);
+  ok(d.itemCatChips[1].cat === '书籍' && d.itemCatChips[2].cat === '工具', '书籍/工具 chips 就位', d.itemCatChips);
+  ok(d.infoCatChips.length === 1, '书房无信息 → 分类 chips 只剩「全部」不渲染行', d.infoCatChips);
+  p.pickDetailCat({ currentTarget: { dataset: { sec: 'item', cat: '书籍' } } });
+  ok(p.data.d.itemGroups.length === 1 && p.data.d.itemGroups[0].entries.length === 1, '分类=书籍 → 物品分组只剩 1 条', p.data.d.itemGroups.map(g => g.entries.length));
+  p.pickDetailCat({ currentTarget: { dataset: { sec: 'item', cat: '' } } });
+  ok(p.data.d.itemGroups.length === 2, '点「全部」→ 恢复两组', p.data.d.itemGroups.length);
+  // 归属 × 分类双维叠加
+  p.pickDetailGroup({ currentTarget: { dataset: { id: 'm2' } } });
+  p.pickDetailCat({ currentTarget: { dataset: { sec: 'item', cat: '工具' } } });
+  ok(p.data.d.itemGroups.length === 0, '归属=女儿 ∩ 分类=工具 → 空分组被滤掉', p.data.d.itemGroups);
+  p.pickDetailCat({ currentTarget: { dataset: { sec: 'item', cat: '书籍' } } });
+  ok(p.data.d.itemGroups.length === 1 && p.data.d.itemGroups[0].id === 'm2', '归属=女儿 ∩ 分类=书籍 → 女儿组 1 条', p.data.d.itemGroups.map(g => g.id));
+  p.closeSpace();
+  ok(p.data.activeDetailCatItem === '' && p.data.activeDetailCatInfo === '', '关闭详细页重置分类过滤');
 }
 
 // ================= 汇总 =================

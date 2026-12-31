@@ -158,6 +158,14 @@ const eT7 = g1.tasks[0];
 eq(eT7.kind, 'expire', '派生待办进负责区（不计档案）');
 ok(!g1.archives.some(e => e.id === 't7'), '派生待办不重复计入档案');
 
+// 档案子分类归一（子分类统计投影：kind → 展示分类）
+eq(eG1.category, '礼薄', '礼薄 category 归一');
+eq(eB1.category, '账单', '账单 category 归一');
+eq(eS1.category, '课表', '课表 category 归一');
+eq(eT4.category, '生日', '生日 category 归一');
+const eL1 = idx.familyGroup.archives.find(e => e.id === 'l1') || g1.archives.find(e => e.id === 'l1');
+eq(eL1 && eL1.category, '摇号', '摇号 category 归一');
+
 // ---------- 空间分布 ----------
 const spaces = idx.spaces;
 eq(spaces.length, 2, '空间数 = 2（书房+玄关；卧室只有不可见条目）');

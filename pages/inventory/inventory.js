@@ -40,6 +40,18 @@ function fmtDate(ts) {
   return (d.getMonth() + 1) + '/' + d.getDate();
 }
 
+// 子分类 chips（只含当前集合里出现过的分类，空值归「未分类」，按数量降序）
+function catChipsOf(entries, active) {
+  const map = {};
+  (entries || []).forEach(function (e) {
+    const c = (e && e.category) || '未分类';
+    map[c] = (map[c] || 0) + 1;
+  });
+  return Object.keys(map).map(function (c) {
+    return { cat: c, n: map[c], active: c === active };
+  }).sort(function (a, b) { return b.n - a.n || (a.cat < b.cat ? -1 : 1); });
+}
+
 Page({
   data: {
     loading: true,
@@ -53,6 +65,8 @@ Page({
     activeName: '',
     summaryText: '',
     itemSpaceChips: [],
+    itemCatChips: [], infoCatChips: [], archiveCatChips: [],
+    activeItemCat: '', activeInfoCat: '', activeArchiveCat: '',
     ctxSpace: '',
     ctxText: '',
     pItems: [], pInfos: [], pArchives: [], pTasks: [],
@@ -61,6 +75,7 @@ Page({
     // 按位置视图
     totals: { item: 0, info: 0, archive: 0 },
     spaceCards: [],
+    composeText: '',
     // 空间详细页（页内二级视图）
     spaceOpen: false,
     d: null,
@@ -146,6 +161,7 @@ Page({
       self._initSpace = null;
 
       self.setData({ loading: false, view: view, activeMember: member, ctxSpace: '' });
+      self._resetCatFilters();
       self._renderPerson();
       self._renderSpaces();
       if (view === 'space' && initSpace) {
@@ -187,18 +203,31 @@ Page({
       return { space: sp, n: spaceMap[sp], active: ctxSpace ? sp === ctxSpace : false };
     }).sort(function (a, b) { return b.n - a.n; });
 
+    // 子分类 chips（与空间筛选正交；chips 计数取该分区全集，点选就地过滤、再点取消）
+    const activeItemCat = this.data.activeItemCat || '';
+    const activeInfoCat = this.data.activeInfoCat || '';
+    const activeArchiveCat = this.data.activeArchiveCat || '';
+    const itemCatChips = catChipsOf(g.items, activeItemCat);
+    const infoCatChips = catChipsOf(g.infos, activeInfoCat);
+    const archiveCatChips = catChipsOf(g.archives, activeArchiveCat);
+    const inCat = function (e, cat) { return !cat || ((e.category || '未分类') === cat); };
+
     const sec = { item: 0, info: 0, archive: 0, task: 0 };
     const items = g.items.filter(function (e) {
       if (ctxSpace && (e.space || '其他') !== ctxSpace) return false;
+      if (!inCat(e, activeItemCat)) return false;
       sec.item++; return true;
     }).map(this._entryView.bind(this));
     const infos = g.infos.filter(function (e) {
       if (ctxSpace && (e.space || '其他') !== ctxSpace) return false;
+      if (!inCat(e, activeInfoCat)) return false;
       sec.info++; return true;
     }).map(this._entryView.bind(this));
     // 档案无空间字段：带空间上下文时隐藏并提示（口径与预览一致）
-    const archives = ctxSpace ? [] : g.archives.map(this._entryView.bind(this));
-    if (!ctxSpace) sec.archive = g.archives.length;
+    const archives = ctxSpace ? [] : g.archives.filter(function (e) {
+      if (!inCat(e, activeArchiveCat)) return false;
+      sec.archive++; return true;
+    }).map(this._entryView.bind(this));
     const tasks = g.tasks.map(function (t) {
       return { id: t.id, title: t.title, dueText: fmtDate(t.dueAt), kind: t.kind, route: '/pages/detail/detail?id=' + encodeURIComponent(t.id) };
     });
@@ -221,6 +250,9 @@ Page({
       activeName: g.name,
       summaryText: summaryText,
       itemSpaceChips: spaceChips,
+      itemCatChips: itemCatChips,
+      infoCatChips: infoCatChips,
+      archiveCatChips: archiveCatChips,
       pItems: items, pInfos: infos, pArchives: archives, pTasks: tasks,
       secCounts: sec,
       emptyPerson: emptyPerson,
@@ -259,13 +291,14 @@ Page({
     if (v === this.data.view) return;
     writeKey(VIEW_KEY, v);
     if (v === 'space') this.setData({ view: 'space', spaceOpen: false, ctxSpace: '' });
-    else { this.setData({ view: 'person', ctxSpace: '' }); this._renderPerson(); }
+    else { this._resetCatFilters(); this.setData({ view: 'person', ctxSpace: '' }); this._renderPerson(); }
   },
 
   pickMember(e) {
     const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
     if (!id || id === this.data.activeMember) return;
     this.setData({ activeMember: id, ctxSpace: '' });
+    this._resetCatFilters();
     this._renderPerson();
   },
 
@@ -276,6 +309,23 @@ Page({
     const cur = this.data.ctxSpace;
     this.setData({ ctxSpace: cur === sp ? '' : sp });
     this._renderPerson();
+  },
+
+  // 子分类 chips（按人视图）：点选就地过滤、再点取消；换成员 / 切视角 / 重进时重置
+  pickCatChip(e) {
+    const ds = e && e.currentTarget && e.currentTarget.dataset;
+    if (!ds) return;
+    const cat = ds.cat || '';
+    const sec = ds.sec;
+    if (sec === 'item') this.setData({ activeItemCat: this.data.activeItemCat === cat ? '' : cat });
+    else if (sec === 'info') this.setData({ activeInfoCat: this.data.activeInfoCat === cat ? '' : cat });
+    else if (sec === 'archive') this.setData({ activeArchiveCat: this.data.activeArchiveCat === cat ? '' : cat });
+    else return;
+    this._renderPerson();
+  },
+
+  _resetCatFilters() {
+    this.setData({ activeItemCat: '', activeInfoCat: '', activeArchiveCat: '' });
   },
 
   clearCtxSpace() {
@@ -319,9 +369,27 @@ Page({
     })).sort(function (a, b) { return b.count - a.count; });
 
     const t = index.totals || {};
+    // 全家分类构成（只展示不下钻，口径与 22:20 确认一致）
+    const all = index.members.concat([index.familyGroup, index.goneGroup]);
+    const itemMap = {}, infoMap = {}, archMap = {};
+    all.forEach(function (g) {
+      g.items.forEach(function (e) { const c = e.category || '未分类'; itemMap[c] = (itemMap[c] || 0) + 1; });
+      g.infos.forEach(function (e) { const c = e.category || '未分类'; infoMap[c] = (infoMap[c] || 0) + 1; });
+      g.archives.forEach(function (e) { const c = e.category || '未分类'; archMap[c] = (archMap[c] || 0) + 1; });
+    });
+    const fmtMap = function (map) {
+      return Object.keys(map).map(function (k) { return [k, map[k]]; })
+        .sort(function (a, b) { return b[1] - a[1] || (a[0] < b[0] ? -1 : 1); })
+        .map(function (x) { return x[0] + ' ' + x[1]; }).join(' · ');
+    };
+    const parts = [];
+    if (t.item) parts.push('物品：' + fmtMap(itemMap));
+    if (t.info) parts.push('信息：' + fmtMap(infoMap));
+    if (t.archive) parts.push('档案：' + fmtMap(archMap));
     this.setData({
       totals: { item: t.item || 0, info: t.info || 0, archive: t.archive || 0 },
       spaceCards: cards,
+      composeText: parts.join('　'),
     });
   },
 
@@ -333,31 +401,58 @@ Page({
   },
 
   openSpaceByName(sp) {
-    const self = this;
     const index = this._index;
     if (!index) return;
     const detail = pi.spaceDetailOf(index, sp);
     if (!detail.count) return;
-    const ic = home.spaceIconView(detail.space);
-    // 归属分布条（线段比例，WXML 不能算术 → 全部预算好；「全家/已离开」图例不可点）
-    const clickable = function (gid) { return gid !== pi.FAMILY_ID && gid !== pi.GONE_ID; };
-    const distSegs = detail.dist.map(function (d) {
-      return { id: d.id, name: d.name, n: d.n, pct: Math.round((d.n / detail.count) * 100), bg: self._groupBg(d.id), clickable: clickable(d.id) };
-    });
-    const chips = [{ id: 'all', name: '全部', n: detail.count, active: true }].concat(
-      detail.dist.map(function (d) {
-        return { id: d.id, name: d.name, n: d.n, active: false };
-      })
-    );
     this.setData({
       spaceOpen: true,
       activeDetailGroup: 'all',
+      activeDetailCatItem: '', activeDetailCatInfo: '',
+      d: { space: sp },
+    });
+    this._renderDetail();
+  },
+
+  // 空间详细页渲染：归属（activeDetailGroup）× 子分类（activeDetailCatItem/Info）双维过滤，
+  // 全部由 detail 重投影派生，保证筛选叠加后计数一致
+  _renderDetail() {
+    const self = this;
+    const index = this._index;
+    const d = this.data.d;
+    if (!index || !d) return;
+    const detail = pi.spaceDetailOf(index, d.space);
+    if (!detail.count) return;
+    const ic = home.spaceIconView(d.space);
+    const gid = this.data.activeDetailGroup || 'all';
+    const catItem = this.data.activeDetailCatItem || '';
+    const catInfo = this.data.activeDetailCatInfo || '';
+    // 归属分布条（线段比例，WXML 不能算术 → 全部预算好；「全家/已离开」图例不可点）
+    const clickable = function (id) { return id !== pi.FAMILY_ID && id !== pi.GONE_ID; };
+    const distSegs = detail.dist.map(function (dd) {
+      return { id: dd.id, name: dd.name, n: dd.n, pct: Math.round((dd.n / detail.count) * 100), bg: self._groupBg(dd.id), clickable: clickable(dd.id) };
+    });
+    const chips = [{ id: 'all', name: '全部', n: detail.count, active: gid === 'all' }].concat(
+      detail.dist.map(function (dd) {
+        return { id: dd.id, name: dd.name, n: dd.n, active: dd.id === gid };
+      })
+    );
+    const allEntriesOf = function (groups) {
+      const out = [];
+      (groups || []).forEach(function (g) { g.entries.forEach(function (e) { out.push(e); }); });
+      return out;
+    };
+    const keepGroup = function (gs) { return gid === 'all' ? gs : gs.filter(function (g) { return g.id === gid; }); };
+    const itemCatChips = [{ cat: '', name: '全部', n: detail.item, active: !catItem }].concat(catChipsOf(allEntriesOf(detail.itemGroups), catItem));
+    const infoCatChips = [{ cat: '', name: '全部', n: detail.info, active: !catInfo }].concat(catChipsOf(allEntriesOf(detail.infoGroups), catInfo));
+    this.setData({
       d: {
-        space: detail.space, count: detail.count, itemN: detail.item, infoN: detail.info,
+        space: d.space, count: detail.count, itemN: detail.item, infoN: detail.info,
         char: ic.char, bg: ic.bg, fg: ic.fg,
         distSegs: distSegs, chips: chips,
-        itemGroups: this._detailGroups(detail.itemGroups),
-        infoGroups: this._detailGroups(detail.infoGroups),
+        itemCatChips: itemCatChips, infoCatChips: infoCatChips,
+        itemGroups: this._detailGroups(keepGroup(detail.itemGroups), catItem),
+        infoGroups: this._detailGroups(keepGroup(detail.infoGroups), catInfo),
       },
     });
   },
@@ -371,42 +466,40 @@ Page({
     return '#8f9bb3';
   },
 
-  _detailGroups(groups) {
+  _detailGroups(groups, cat) {
     const self = this;
     return (groups || []).map(function (g) {
+      const entries = cat ? g.entries.filter(function (e) { return ((e.category || '未分类') === cat); }) : g.entries;
       return {
         id: g.id, name: g.name,
         first: (g.name || '?').charAt(0),
         color: self._groupBg(g.id),
         clickable: g.id !== pi.FAMILY_ID && g.id !== pi.GONE_ID,
-        entries: g.entries.map(self._entryView.bind(self)),
+        entries: entries.map(self._entryView.bind(self)),
       };
-    });
+    }).filter(function (g) { return !cat || g.entries.length > 0; });
   },
 
   closeSpace() {
-    this.setData({ spaceOpen: false, d: null, activeDetailGroup: 'all' });
+    this.setData({ spaceOpen: false, d: null, activeDetailGroup: 'all', activeDetailCatItem: '', activeDetailCatInfo: '' });
   },
 
   pickDetailGroup(e) {
     const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
     if (!id || !this.data.d) return;
-    const d = this.data.d;
-    const chips = d.chips.map(function (c) { return { id: c.id, name: c.name, n: c.n, active: c.id === id }; });
-    const detail = pi.spaceDetailOf(this._index, d.space);
-    const keep = function (gs) {
-      if (id === 'all') return gs.map(function (g) { return { id: g.id, name: g.name }; });
-      return gs.filter(function (g) { return g.id === id; }).map(function (g) { return { id: g.id, name: g.name }; });
-    };
-    const want = { item: new Set(keep(detail.itemGroups).map(function (g) { return g.id; })), info: new Set(keep(detail.infoGroups).map(function (g) { return g.id; })) };
-    this.setData({
-      activeDetailGroup: id,
-      d: Object.assign({}, d, {
-        chips: chips,
-        itemGroups: this._detailGroups(detail.itemGroups).filter(function (g) { return want.item.has(g.id); }),
-        infoGroups: this._detailGroups(detail.infoGroups).filter(function (g) { return want.info.has(g.id); }),
-      }),
-    });
+    this.setData({ activeDetailGroup: id });
+    this._renderDetail();
+  },
+
+  // 空间详细页子分类 chips（物品 / 信息各自独立）：cat 空 = 全部
+  pickDetailCat(e) {
+    const ds = e && e.currentTarget && e.currentTarget.dataset;
+    if (!ds || !this.data.d) return;
+    const cat = ds.cat || '';
+    if (ds.sec === 'item') this.setData({ activeDetailCatItem: cat });
+    else if (ds.sec === 'info') this.setData({ activeDetailCatInfo: cat });
+    else return;
+    this._renderDetail();
   },
 
   // 空间详细页 → 按人（带空间上下文，双向闭环）；守卫：全家共有 / 已离开成员不可跳
@@ -417,6 +510,7 @@ Page({
     writeKey(VIEW_KEY, 'person');
     writeKey(MEMBER_KEY, id);
     this.setData({ view: 'person', spaceOpen: false, d: null, activeMember: id, ctxSpace: space || '' });
+    this._resetCatFilters();
     this._renderPerson();
   },
 

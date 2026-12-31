@@ -18,6 +18,8 @@
 /* 摘要条 */
 .summary { font-size: var(--fs-callout); color: var(--label-2); background: var(--bg-elevated); border: 1rpx solid var(--hairline); border-radius: var(--r-block); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4); line-height: 1.6; }
 .summary b { color: var(--brand); }
+/* 全家分类构成行（按位置总览，只展示不下钻） */
+.compose { font-size: var(--fs-caption); color: var(--label-3); margin: calc(-1 * var(--sp-3)) 0 var(--sp-4); line-height: 1.6; padding: 0 var(--sp-2); }
 
 /* 上下文筛选条（从空间详细页带空间进入） */
 .ctxbar { display: flex; align-items: center; justify-content: space-between; background: var(--warning-subtle); border: 1rpx solid var(--warning); border-radius: var(--r-block); padding: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-4); }

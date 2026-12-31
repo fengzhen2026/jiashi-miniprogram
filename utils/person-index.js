@@ -101,7 +101,12 @@ function buildInventoryIndex(opts) {
   groups[GONE_ID] = newGroup(GONE_ID, null);
 
   function groupOf(gid) { return groups[gid] || groups[FAMILY_ID]; }
-  function pushArchive(e) { var g = groupOf(e.belongId); g.counts.archive++; g.archives.push(e); }
+  // 档案子分类归一：kind → 展示分类（与页面 KIND_LABEL 同源口径），供分类 chips 统计复用
+  var ARCHIVE_CATEGORY = { gift: '礼薄', lottery: '摇号', course: '课表', bill: '账单', birthday: '生日' };
+  function pushArchive(e) {
+    e.category = ARCHIVE_CATEGORY[e.kind] || '';
+    var g = groupOf(e.belongId); g.counts.archive++; g.archives.push(e);
+  }
 
   // 家藏：物品 / 信息（互斥）
   (o.homeItems || []).forEach(function (it) {
