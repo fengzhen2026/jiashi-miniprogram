@@ -259,6 +259,35 @@ async function main() {
   const winCount = ['2026-02-10', '2026-02-17', '2026-03-01'].filter(function (s) { return !!tip.windowOf.apply(null, s.split('-').map(Number)); }).length;
   ok(winCount === 3, 'T6r 全年仅小年 / 春节 / 元宵 3 个出条窗口（≤3 次）', winCount);
 
+  // ---------- T6p 收集页轮播卡借位（仅春节窗口，独立频控键） ----------
+  delete mem[tip.KEY_LIVE]; delete mem[tip.KEY_DEMO];
+  delete mem[tip.PROMO_KEY_LIVE]; delete mem[tip.PROMO_KEY_DEMO];
+  const tsCvEve = new Date(2026, 1, 16, 10).getTime();
+  const tsMay = new Date(2026, 4, 1, 9).getTime();
+  ok(tip.promoDecide({ nowTs: new Date(2026, 1, 10, 9).getTime(), isDemo: false }).reason === 'no-window', 'P1 小年窗口不借位（提示条专属）');
+  ok(tip.promoDecide({ nowTs: tsYx, isDemo: false }).reason === 'no-window', 'P2 元宵窗口不借位（提示条专属）');
+  ok(tip.promoDecide({ nowTs: tsMay, isDemo: false }).reason === 'no-window', 'P3 平时不借位');
+  const p0 = tip.promoDecide({ nowTs: tsCj, isDemo: false });
+  ok(p0.active === true && p0.reason === 'show' && p0.key === '2026-chunjie', 'P4 春节窗口首次 → 借出', p0);
+  tip.markPromoShown(p0.key, tsCj, false);
+  ok(tip.readPromoState(tsCj, false).shown.indexOf('2026-chunjie') >= 0, 'P5 markPromoShown 写入独立键（不占提示条次数）');
+  ok(tip.promoDecide({ nowTs: tsCj, isDemo: false }).reason === 'shown', 'P6 同窗口第二次 → 不再借（同页二次刷新防闪变依赖）');
+  ok(tip.promoDecide({ nowTs: tsCvEve, isDemo: false }).reason === 'shown', 'P7 除夕与初一同一 key，跨天不重复借');
+  const pd = tip.promoDecide({ nowTs: tsCj, isDemo: true });
+  ok(pd.active === true && pd.reason === 'show', 'P8 demo 照出（卡片无金额外发风险，可演示触点）');
+  tip.markPromoShown(pd.key, tsCj, true);
+  ok(tip.promoDecide({ nowTs: tsCj, isDemo: true }).reason === 'shown', 'P9 demo 频控独立生效');
+  ok((mem[tip.PROMO_KEY_DEMO] || {}).year === 2026 && (mem[tip.PROMO_KEY_LIVE] || {}).shown.length === 1, 'P10 demo / 正式分键互不污染');
+  delete mem[tip.PROMO_KEY_LIVE];
+  tip.markClosed(tsCj, false);
+  ok(tip.promoDecide({ nowTs: tsCj, isDemo: false }).reason === 'closed', 'P11 提示条 × 关闭后借位也不出（兑现当年承诺）');
+  delete mem[tip.PROMO_KEY_LIVE]; delete mem[tip.KEY_LIVE];
+  const p27 = tip.promoDecide({ nowTs: cj27Ts, isDemo: false });
+  ok(p27.active === true && p27.key === '2027-chunjie', 'P12 次年春节窗口恢复借出');
+  tip.markPromoShown(p27.key, cj27Ts, false);
+  ok(tip.promoDecide({ nowTs: cj27Ts, isDemo: false }).reason === 'shown', 'P13 次年频控独立记 shown');
+  ok(tip.normalizePromoState({ year: 2026, shown: ['2026-chunjie'] }, 2027).shown.length === 0, 'P14 normalizePromoState 跨年清空');
+
   // ---------- T7 页面纯函数 ----------
   ok(giftPage.shortDate('2026-02-17') === '02-17' && giftPage.shortDate('') === '', 'T7a shortDate MM-DD');
   ok(/^\d{4}-\d{2}-\d{2}$/.test(giftPage.todayStr()), 'T7b todayStr YYYY-MM-DD');
@@ -297,6 +326,16 @@ async function main() {
   ok(archiveSrc.indexOf("key: 'gift'") >= 0 && archiveSrc.indexOf('/pages/archive-gift/archive-gift') >= 0, 'T9c 档案页第 5 张场景卡已接入');
   const indexWxml = fs.readFileSync('pages/index/index.wxml', 'utf8');
   ok(indexWxml.indexOf('giftTip') >= 0 && indexWxml.indexOf('goGiftTip') >= 0, 'T9d 首页提示条模板已接线');
+
+  // ---------- T9e 收集页借位接线（静态口径） ----------
+  const collectJs = fs.readFileSync('pages/collect/collect.js', 'utf8');
+  const collectWxml = fs.readFileSync('pages/collect/collect.wxml', 'utf8');
+  ok(collectJs.indexOf('giftTip.promoDecide') >= 0 && collectJs.indexOf('giftTip.markPromoShown') >= 0, 'P15 onShow 判定一次并立即写频控（防同页二次刷新闪变）');
+  ok(collectJs.indexOf("r === 0 && !(this._swapOffset || 0) && this._giftPromo && this._giftPromo.active") >= 0, 'P16 借位只占生日位且无页内偏移（换一个恢复生日卡）');
+  ok(collectJs.indexOf("kind === 'gift'") >= 0 && collectJs.indexOf('/pages/archive-gift/archive-gift?open=add') >= 0, 'P17 借位卡点击直达礼薄开新增抽屉（Q-03：不解析、不调 LLM）');
+  ok(collectWxml.indexOf("featureCard.kind === 'gift'") >= 0 && collectWxml.indexOf("(featureCard.kind === 'cap' || featureCard.kind === 'gift')") >= 0, 'P18 wxml gift 块存在且 promo-light 条件扩展到 gift');
+  ok(collectWxml.indexOf('{{featureCard.eyebrow}}') >= 0 && collectJs.indexOf('PROMO_EYEBROW') >= 0, 'P19 gift 眉题绑定 eyebrow（春节收了压岁钱？）');
+  ok(collectJs.indexOf('PROMO_SAMPLE') >= 0 && tip.PROMO_SAMPLE.indexOf('压岁钱') >= 0 && tip.PROMO_SAMPLE.indexOf('1000') >= 0, 'P20 样例文案=记一笔压岁钱，姑姑给了 1000');
 
   console.log('\nRESULT pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

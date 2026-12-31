@@ -13,6 +13,7 @@ const config = require('../../utils/config');
 const repeatEngine = require('../../utils/repeat');
 const amountEngine = require('../../utils/amount');
 const taskAmount = require('../../utils/task-amount');
+const giftTip = require('../../utils/gift-tip');
 const taskStore = store.createTaskStore();
 
 // 生日关系 → 提醒强度 + 默认可见性（方案 §4.4：隐私随关系亲疏分级）
@@ -261,6 +262,12 @@ Page({
     // 「换一个」的页内偏移每次进页归零，不影响 6 次恒定周期。
     this._swapOffset = 0;
     this._advanceFeatureCursor();
+    // 春节窗口借位判定只做一次（此刻写频控 shown），_refreshFeature 只读标志：
+    // onShow 后成员上下文异步回来会再刷一次，若每次刷新都判定+写频控，第二次会读成已 shown 而闪回生日卡。
+    this._giftPromo = giftTip.promoDecide({ isDemo: !!this.data.demoMode });
+    if (this._giftPromo.active) {
+      giftTip.markPromoShown(this._giftPromo.key, undefined, !!this.data.demoMode);
+    }
     this._refreshFeature();
     this.loadHeaderCityWeather();
     // 非首次 onShow（如发完邀请从会话返回）：静默刷新成员 chips，不重跑解析、不抢手动派单。
@@ -386,6 +393,21 @@ Page({
     const k = Math.floor((cursor - 1) / PROMO_CYCLE);
     const r = (cursor - 1) % PROMO_CYCLE;
     if (r === 0 || !pool.length) {
+      // 春节窗口借位：只借生日位（r===0 且无「换一个」页内偏移），不挤占能力卡；
+      // 借位卡上点「换一个」→ offset>0 → 落回生日卡，与生日位原语义一致。频控已在 onShow 判定时写。
+      if (r === 0 && !(this._swapOffset || 0) && this._giftPromo && this._giftPromo.active) {
+        this.setData({
+          featureCard: {
+            kind: 'gift',
+            icon: '🧧',
+            title: giftTip.PROMO_TITLE,
+            eyebrow: giftTip.PROMO_EYEBROW,
+            sample: giftTip.PROMO_SAMPLE,
+            result: giftTip.PROMO_SUB,
+          },
+        });
+        return;
+      }
       this.setData({ featureCard: { kind: 'birth', title: '记一个生日', icon: '🎂', sample: '', result: '' } });
       return;
     }
@@ -411,11 +433,17 @@ Page({
     this._refreshFeature();
   },
 
-  // 原位主卡统一入口：生日态打开生日弹层，能力态填入话术并现场解析。
+  // 原位主卡统一入口：生日态打开生日弹层，能力态填入话术并现场解析，借位态直达压岁钱礼薄。
   onPromoTap() {
     const card = this.data.featureCard;
     if (card && card.kind === 'cap') this.applyFeature();
+    else if (card && card.kind === 'gift') this.openGiftPromo();
     else this.openBirthday();
+  },
+
+  // 借位卡点击：直达压岁钱礼薄并自动开新增抽屉（Q-03 红线：不进 NLP 草稿、不调解析，金额文本无外发路径）。
+  openGiftPromo() {
+    wx.navigateTo({ url: '/pages/archive-gift/archive-gift?open=add' });
   },
 
   applyFeature() {

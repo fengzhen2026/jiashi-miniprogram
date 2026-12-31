@@ -21,11 +21,22 @@
 
   <!-- 原位轮询：原「记一个生日」卡位每次进页换一张（生日每 6 次出现 1 次，其余为能力卡）；
        能力态弱化为引导试试 + 换一个，解析能力位在点击后的草稿卡回显；草稿出现时隐藏 -->
-  <view wx:if="{{!draft}}" class="birthday-entry {{featureCard && featureCard.kind === 'cap' ? 'promo-light' : ''}}" hover-class="birthday-entry-hover" bindtap="onPromoTap">
+  <view wx:if="{{!draft}}" class="birthday-entry {{featureCard && (featureCard.kind === 'cap' || featureCard.kind === 'gift') ? 'promo-light' : ''}}" hover-class="birthday-entry-hover" bindtap="onPromoTap">
     <block wx:if="{{featureCard && featureCard.kind === 'cap'}}">
       <view class="promo-text">
         <view class="promo-head">
           <text class="promo-eyebrow">试试这句，看它怎么拆</text>
+          <text class="promo-swap" catchtap="swapFeature">换一个 ↻</text>
+        </view>
+        <text class="promo-sample">「{{featureCard.sample}}」</text>
+      </view>
+      <text class="birthday-entry-arrow">›</text>
+    </block>
+    <block wx:elif="{{featureCard && featureCard.kind === 'gift'}}">
+      <text class="birthday-entry-icon">🧧</text>
+      <view class="promo-text">
+        <view class="promo-head">
+          <text class="promo-eyebrow">{{featureCard.eyebrow}}</text>
           <text class="promo-swap" catchtap="swapFeature">换一个 ↻</text>
         </view>
         <text class="promo-sample">「{{featureCard.sample}}」</text>
