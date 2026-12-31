@@ -126,13 +126,13 @@
           <text class="invite-auto-code">{{inviteDisplay || inviteCode}}</text>
           <text class="invite-auto-shuffle" catchtap="shuffleInvite">换一个</text>
         </view>
-        <text class="field-tip">6 位邀请码（无字母 O、I，无数字 0、1，报码不混淆），点码即复制纯码。</text>
+        <text class="field-tip">6 位邀请码，无字母 O、I 与数字 0、1，点码即复制。</text>
         <button class="primary-button" bindtap="createFamily" loading="{{busy}}" disabled="{{busy}}">创建并进入</button>
       </block>
 
       <block wx:else>
         <input class="field-input" placeholder="输入家人的邀请码" value="{{joinCode}}" bindinput="onJoinCode" />
-        <text class="field-tip">口播提示：码内没有字母 O、I，也没有数字 0、1。</text>
+        <text class="field-tip">口播提示：无字母 O、I，无数字 0、1</text>
         <input class="field-input" placeholder="家人怎么称呼你" value="{{displayName}}" bindinput="onDisplayName" />
         <button class="primary-button" bindtap="joinFamily" loading="{{busy}}" disabled="{{busy}}">加入家庭</button>
       </block>

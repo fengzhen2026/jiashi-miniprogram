@@ -266,7 +266,7 @@
     <view class="member-sec-title member-sec-2">方式二：发给本人微信加入</view>
     <button class="dup-btn member-share-btn" open-type="share" disabled="{{!inviteCodeText}}">发微信邀请卡片给 TA</button>
     <button class="dup-btn dup-ghost member-copy-btn" bindtap="copyMemberInvite">复制邀请码和加入方法{{inviteCodeText ? '（' + inviteCodeText + '）' : ''}}</button>
-    <view class="member-note">口播提示：邀请码里没有字母 O、I，也没有数字 0、1，报码不混淆。</view>
+    <view class="member-note">口播提示：邀请码无字母 O、I，无数字 0、1</view>
     <view class="member-note">对方点卡片加入后，可把「待加入」名下的任务一键转给本人。当前草稿会自动保留。</view>
   </view>
 </view>
