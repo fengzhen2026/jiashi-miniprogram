@@ -553,6 +553,9 @@ function createTaskStore() {
           return String(t.id) === String(id) && t.deletedAt && t.deletedAt >= recycleCutoff();
         });
         if (!target) return { data: null, error: ERR.NOT_FOUND };
+        // 家庭档案派生待办：同来源已有活跃派生待办时拒绝恢复（与云端 restore 同口径）
+        const arcConflict = require('./archive-link').restoreConflict(target, items, id);
+        if (arcConflict) return { data: null, error: arcConflict };
         // 同 periodKey 已有活跃任务时拒绝恢复，与云端唯一索引口径一致
         if (target.periodKey && items.some(function (t) {
           return !t.deletedAt && t.periodKey === target.periodKey && String(t.id) !== String(id);

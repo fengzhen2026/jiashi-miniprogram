@@ -13,6 +13,7 @@
       <view class="item-main">
         <text class="item-title">{{item.title}}</text>
         <text class="item-meta">{{item.assignee ? item.assignee + ' · ' : ''}}{{item.deletedText}} 删除</text>
+        <text wx:if="{{item.reasonText}}" class="item-reason">{{item.reasonText}}</text>
       </view>
       <view class="item-side">
         <text class="remain {{item.remainDays <= 3 ? 'remain-urgent' : ''}}">剩 {{item.remainDays}} 天</text>

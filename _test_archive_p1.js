@@ -299,6 +299,57 @@ Promise.resolve()
     ok(link.archiveTagOf(list[0]) === '档案' && link.archiveTagOf(list[1]) === '', 'T9c 跟进行来源标 档案');
   })
   .then(function () {
+    // ---------- T10 软删前写入 meta.reason（回收站来源提示） ----------
+    const rows = [];
+    const st2 = {
+      list: function () { return Promise.resolve({ data: rows.slice(), error: null }); },
+      create: function (p) { const t = Object.assign({}, p, { id: 't' + (rows.length + 1) }); rows.push(t); return Promise.resolve({ data: t, error: null }); },
+      update: function (id, patch) {
+        const i = rows.findIndex(function (x) { return String(x.id) === String(id); });
+        if (i < 0) return Promise.resolve({ data: null, error: { code: 'NOT_FOUND' } });
+        rows[i] = Object.assign({}, rows[i], patch);
+        return Promise.resolve({ data: rows[i], error: null });
+      },
+      remove: function (id) {
+        const i = rows.findIndex(function (x) { return String(x.id) === String(id); });
+        if (i >= 0) rows[i] = Object.assign({}, rows[i], { deletedAt: Date.now() }); // 模拟软删：保留行、标记删除时间
+        return Promise.resolve({ data: { removed: i >= 0 ? 1 : 0 }, error: null });
+      },
+    };
+    const it2 = { id: 7, type: 'info', title: '驾照', expireAt: '2028-03-01', remindBefore: 7, remindTo: 'owner', remindOff: false, visibility: 'only_me' };
+    const c2 = { meId: 'me1', meName: '我', members: members };
+    return link.syncExpireTask(st2, it2, c2)
+      .then(function () { return link.syncExpireTask(st2, Object.assign({}, it2, { expireAt: '2028-04-01' }), c2); })
+      .then(function (r) {
+        const old = rows.filter(function (t) { return t.deletedAt && t.meta && t.meta.reason === 'replaced'; });
+        ok(r.data.action === 'replaced' && old.length === 1, 'T10a 改期作废的旧待办写入 meta.reason=replaced', old.length);
+        return link.syncExpireTask(st2, Object.assign({}, it2, { expireAt: '2028-04-01', remindOff: true }), c2);
+      })
+      .then(function (r) {
+        ok(r.data.action === 'closed' && rows.filter(function (t) { return t.deletedAt && t.meta && t.meta.reason === 'closed'; }).length === 1, 'T10b 关闭提醒写入 meta.reason=closed');
+        return link.syncExpireTask(st2, Object.assign({}, it2, { expireAt: '2028-04-01' }), c2);
+      })
+      .then(function () { return link.removeDerivedBySource(st2, '7'); })
+      .then(function (r) {
+        ok(rows.filter(function (t) { return t.deletedAt && t.meta && t.meta.reason === 'deleted'; }).length >= 1, 'T10c 删源级联写入 meta.reason=deleted', r && r.data);
+        // 回收站展示映射
+        // T10e/f 恢复冲突：同来源已有活跃派生待办时拒绝恢复；已完成的旧条不挡恢复
+        const rowsAll = [
+          { id: 'old', kind: 'expire', sourceId: '7', state: 'active' },
+          { id: 'new', kind: 'expire', sourceId: '7', state: 'active' },
+          { id: 'old2', kind: 'return', sourceId: '4', state: 'active' },
+          { id: 'done1', kind: 'return', sourceId: '4', state: 'done' },
+        ];
+        const c1 = link.restoreConflict({ kind: 'expire', sourceId: '7' }, rowsAll, 'old');
+        ok(c1 && c1.code === 'ARCHIVE_CONFLICT', 'T10e 同来源已有活跃派生待办 → 拒绝恢复旧条', c1);
+        const c2 = link.restoreConflict({ kind: 'return', sourceId: '4' }, rowsAll, 'old2');
+        ok(c2 === null, 'T10f 同来源仅已完成条 → 不挡恢复', c2);
+        const rc = require('./pages/recycle/recycle.js');
+        const fn = rc.reasonTextOf || rc._reasonTextOf;
+        ok(typeof fn === 'function' && fn({ meta: { reason: 'replaced' } }).indexOf('改期') >= 0 && fn({ meta: {} }) === '', 'T10d 回收站 reason 文案映射', typeof fn);
+      });
+  })
+  .then(function () {
     console.log('\nRESULT pass=' + pass + ' fail=' + fail);
     process.exit(fail ? 1 : 0);
   })

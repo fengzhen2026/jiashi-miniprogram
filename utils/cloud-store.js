@@ -973,18 +973,36 @@ function createTaskStore() {
           .eq('family_id', ctx.familyId)
           .then(function (r) {
             if (r.error || !Array.isArray(r.data) || !r.data.length) return doRestore();
-            const pk = r.data[0].period_key || '';
-            if (!pk) return doRestore();
-            return safe(cloud.database.from('tasks').select('id')
-              .eq('family_id', ctx.familyId)
-              .eq('period_key', pk)
-              .eq('deleted_at', 0)
-              .then(function (r2) {
-                if (!r2.error && Array.isArray(r2.data) && r2.data.length) {
-                  return { data: null, error: { code: 'PERIOD_CONFLICT', message: '同一周期已有一条进行中的事务，无法恢复这条记录' } };
-                }
-                return doRestore();
-              }));
+            const row = r.data[0];
+            const pk = row.period_key || '';
+            // 家庭档案派生待办：同来源已有新的活跃派生待办时拒绝恢复，避免两条活跃重复提醒（INV-2）
+            const srcGuard = function () {
+              if (!row.kind || !row.source_id) return Promise.resolve(null);
+              return safe(cloud.database.from('tasks').select('id, state, kind, source_id')
+                .eq('family_id', ctx.familyId)
+                .eq('deleted_at', 0)
+                .eq('kind', row.kind)
+                .eq('source_id', row.source_id)
+                .then(function (r3) {
+                  if (r3.error || !Array.isArray(r3.data)) return null;
+                  const c = require('./archive-link').restoreConflict({ kind: row.kind, sourceId: row.source_id }, r3.data, id);
+                  return c ? { data: null, error: c } : null;
+                }));
+            };
+            return srcGuard().then(function (g) {
+              if (g) return g;
+              if (!pk) return doRestore();
+              return safe(cloud.database.from('tasks').select('id')
+                .eq('family_id', ctx.familyId)
+                .eq('period_key', pk)
+                .eq('deleted_at', 0)
+                .then(function (r2) {
+                  if (!r2.error && Array.isArray(r2.data) && r2.data.length) {
+                    return { data: null, error: { code: 'PERIOD_CONFLICT', message: '同一周期已有一条进行中的事务，无法恢复这条记录' } };
+                  }
+                  return doRestore();
+                }));
+            });
           }));
       });
     },

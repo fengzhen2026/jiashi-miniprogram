@@ -13,6 +13,7 @@
 .item-main { flex: 1; min-width: 0; padding-right: 16rpx; }
 .item-title { display: block; font-size: 30rpx; color: var(--label-1); line-height: 1.4; }
 .item-meta { display: block; margin-top: 8rpx; font-size: 22rpx; color: var(--label-3); }
+.item-reason { display: block; margin-top: 4rpx; font-size: 21rpx; color: var(--brand); }
 .item-side { text-align: right; }
 .remain { display: block; font-size: 22rpx; color: var(--brand); }
 .remain-urgent { color: var(--danger); }

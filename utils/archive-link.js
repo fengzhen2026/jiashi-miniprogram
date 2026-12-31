@@ -203,10 +203,19 @@ function returnPayload(card, book, dueDate, opts) {
 }
 
 // ---------- 编排实现 ----------
-function removeAll(taskStore, list) {
+// reason: 'replaced'（存档改期作废旧条）/ 'closed'（源关闭提醒）/ 'deleted'（源记录被删）。
+// 软删前写入 meta.reason，回收站据此展示来源提示；update 失败不阻断删除。
+function removeAll(taskStore, list, reason) {
   return (list || []).reduce(function (p, t) {
     return p.then(function () {
-      return Promise.resolve(taskStore.remove(t.id)).then(function () { return null; }, function () { return null; });
+      const tag = (reason && taskStore && typeof taskStore.update === 'function')
+        ? Promise.resolve(taskStore.update(t.id, {
+            meta: Object.assign({}, t.meta || {}, { reason: reason }),
+          })).then(function () { return null; }, function () { return null; })
+        : Promise.resolve(null);
+      return tag.then(function () {
+        return Promise.resolve(taskStore.remove(t.id)).then(function () { return null; }, function () { return null; });
+      });
     });
   }, Promise.resolve()).then(function () { return null; });
 }
@@ -240,7 +249,7 @@ function syncDerived(taskStore, opts) {
 
     if (!o.desired) {
       if (!active.length) return { data: { action: 'noop', task: null }, error: null };
-      return removeAll(taskStore, active).then(function () { return { data: { action: 'closed', task: null }, error: null }; });
+      return removeAll(taskStore, active, 'closed').then(function () { return { data: { action: 'closed', task: null }, error: null }; });
     }
 
     const cur = active.slice().sort(function (a, b) { return sourceSeqOf(b) - sourceSeqOf(a); })[0];
@@ -257,7 +266,7 @@ function syncDerived(taskStore, opts) {
     if ((Number(cur.dueAt) || 0) !== (Number(probe.dueAt) || 0)) {
       // INV-2 改期：旧派生待办作废（删）+ 新建 seq+1
       const payload = o.buildPayload(maxSeq + 1);
-      return removeAll(taskStore, active).then(function () {
+      return removeAll(taskStore, active, 'replaced').then(function () {
         return Promise.resolve(taskStore.create(payload));
       }).then(function (r) {
         if (r && r.error) return { data: null, error: r.error };
@@ -331,6 +340,8 @@ function renewReturnTask(taskStore, taskId, newDueDate, opts) {
   return Promise.resolve(taskStore.update(taskId, {
     dueAt: dateToTs(newDueDate),
     remind: remind.buildLeadRemind(1),
+    // 续借即重新在借：若该条曾被标为已还（state=done），续借后回到活跃，否则不会再提醒
+    state: 'active',
   })).then(function (r) {
     if (r && r.error) return { data: null, error: r.error };
     return { data: r.data, error: null };
@@ -345,13 +356,33 @@ function completeReturnTask(taskStore, taskId) {
   });
 }
 
+/**
+ * 回收站恢复前校验：同 kind + sourceId 已有活跃派生待办时拒绝恢复。
+ * 否则改期作废的旧条被恢复后会与新条并存，等于同一份档案重复提醒（违反 INV-2「同一时刻仅 1 条活跃」）。
+ */
+function restoreConflict(row, rows, selfId) {
+  if (!row) return null;
+  const kind = row.kind || '';
+  const sid = row.source_id || row.sourceId || '';
+  if (!kind || !sid) return null;
+  const dup = (rows || []).filter(function (t) {
+    if (!t || String(t.id) === String(selfId)) return false;
+    if (t.deletedAt || t.deleted_at) return false;
+    if (t.state === 'done' || t.state === 'declined') return false;
+    return (t.kind || '') === kind && String(t.source_id || t.sourceId || '') === String(sid);
+  });
+  return dup.length
+    ? { code: 'ARCHIVE_CONFLICT', message: '这份档案已有新的提醒待办，恢复会重复提醒；如确需恢复，请先处理掉当前待办' }
+    : null;
+}
+
 /** 删除某来源名下全部派生待办（含已完成），用于删卡/删条目/删摇号记录级联 */
 function removeDerivedBySource(taskStore, sourceId, kind) {
   if (!taskStore || !sourceId) return Promise.resolve({ data: { removed: 0 }, error: null });
   return Promise.resolve(taskStore.list()).then(function (res) {
     if (res && res.error) return { data: null, error: res.error };
     const mine = derivedBySource((res && res.data) || [], sourceId, kind);
-    return removeAll(taskStore, mine).then(function () {
+    return removeAll(taskStore, mine, 'deleted').then(function () {
       return { data: { removed: mine.length }, error: null };
     });
   }).catch(function (e) {
@@ -409,5 +440,6 @@ module.exports = {
   renewReturnTask: renewReturnTask,
   completeReturnTask: completeReturnTask,
   removeDerivedBySource: removeDerivedBySource,
+  restoreConflict: restoreConflict,
   onDerivedTaskRemoved: onDerivedTaskRemoved,
 };

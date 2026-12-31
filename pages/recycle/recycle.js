@@ -4,6 +4,16 @@ const taskStore = store.createTaskStore();
 
 const RECYCLE_DAYS = 30;
 
+const ARCHIVE_REASON = {
+  replaced: '来源档案改期，旧提醒已作废',
+  closed: '来源档案已关闭提醒',
+  deleted: '来源档案已删除',
+};
+function reasonTextOf(t) {
+  const r = t && t.meta && t.meta.reason;
+  return (r && ARCHIVE_REASON[r]) ? ARCHIVE_REASON[r] : '';
+}
+
 function remainDays(deletedAt) {
   const t = Number(deletedAt) || 0;
   if (!t) return 0;
@@ -49,6 +59,7 @@ Page({
           assignee: t.assignee || '',
           deletedText: formatTime(t.deletedAt),
           remainDays: remainDays(t.deletedAt),
+          reasonText: reasonTextOf(t),
           // 云端行带 isCreator；demo 数据无此字段，按单机可用处理。
           canPurge: t.isCreator !== false,
         };
@@ -68,8 +79,10 @@ Page({
   onRestore(e) {
     const self = this;
     const id = e.currentTarget.dataset.id;
+    const cur = (self.data.items || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    const reasonNote = cur && cur.reasonText ? (cur.reasonText + '；恢复后不再自动联动。') : '';
     wx.showModal({
-      title: '恢复事务', content: '恢复到原来的事务列表，确认吗？', confirmText: '恢复',
+      title: '恢复事务', content: reasonNote || '恢复到原来的事务列表，确认吗？', confirmText: '恢复',
       success: function (res) {
         if (!res.confirm || self.data.busy) return;
         self.setData({ busy: true });
@@ -111,3 +124,5 @@ Page({
     });
   },
 });
+
+module.exports = { reasonTextOf: reasonTextOf, remainDays: remainDays };
