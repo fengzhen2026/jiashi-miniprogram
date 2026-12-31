@@ -117,6 +117,104 @@ function issuerOptions(title, category) {
   });
   return out.slice(0, 8);
 }
+// ---------- 平台账号（account）：会员 / 卡券 / 平台注册账号的登录名 ----------
+// 与「平台」（issuer）正交：平台回答「哪家」，平台账号回答「登哪个号」。
+// 只记登录名（手机号 / 邮箱 / 微信号 / 宽带账号等），不记密码 / 验证码；手机号展示默认脱敏，点开查看完整值。
+// 落库：home_items.account（text，默认 ''），脱离露出条件时清空不落库。
+const ACCOUNT_MAX = 40;
+const ACCOUNT_TITLE_RE = /会员|VIP|卡|账[号户]|帐号|账户/i;
+const ACCOUNT_ACCOUNT_RE = /账[号户]|帐号|账户/;
+const ACCOUNT_TAG_LABEL = { phone: '手机号', email: '邮箱' };
+// 登录提示规则：平台命中给一行浅色说明（只是说明不是约束，未命中不占位）
+const ACCOUNT_HINT_RULES = [
+  { test: /腾讯视频/, text: '腾讯视频：常用微信 / QQ / 手机号登录；这里只记账号名，不记密码。' },
+  { test: /ETC/i, text: 'ETC：常用手机号 / 发行方 APP 账号登录；卡号填在内容值。' },
+  { test: /iCloud|Apple/i, text: 'iCloud：Apple ID，通常是邮箱或手机号；这里只记账号名，不记密码。' },
+  { test: /特来电|星星充电|国网|e充电|小桔|蔚来|充电/, text: '充电平台：常用手机号登录；充电卡号 / 券码填在内容值。' },
+  { test: /中石化|中石油|壳牌|道达尔|加油/, text: '加油卡：常用手机号 / 易捷加油账号登录；卡号填在内容值。' },
+  { test: /百度网盘|夸克|阿里云盘|网盘|云盘/, text: '网盘：常用手机号 / 邮箱 / 用户名登录；这里只记账号名，不记密码。' },
+  { test: /网易云|QQ音乐|酷狗|音乐/, text: '音乐会员：常用手机号 / 邮箱登录；这里只记账号名，不记密码。' },
+  { test: /爱奇艺|优酷|芒果|哔哩|B站/i, text: '视频会员：常用手机号登录；这里只记账号名，不记密码。' },
+  { test: /京东|淘宝|天猫|拼多多|盒马|山姆|美团|饿了么|会员/, text: '会员：常用手机号 / 用户名登录；会员卡号填在内容值。' },
+  { test: /电信|移动|联通|宽带/, text: '宽带：平台账号记宽带登录名，密码填内容值（默认仅本机）。' },
+];
+function checkAccountRedline(raw) {
+  const v = norm(raw).toLowerCase();
+  if (!v) return null;
+  if (/密码|口令|验证码|cvv|私钥|助记词/.test(v)) {
+    return { code: 'ACCOUNT_REDLINE', message: '这里只记账号名，不支持记录密码 / 验证码' };
+  }
+  return null;
+}
+// 露出条件（信息模式）：
+//   分类卡券 → 一定露出；分类账号且（填了平台 或 标题含 账号/账户）→ 露出；分类未定时按标题关键词预判
+function accountApplicable(p) {
+  if (!p) return false;
+  if ((p.type || 'info') !== 'info') return false;
+  const cat = norm(p.category);
+  const title = norm(p.title);
+  const iss = norm(p.issuer);
+  if (cat === '卡券') return true;
+  if (cat === '账号') return !!iss || ACCOUNT_ACCOUNT_RE.test(title);
+  if (!cat) return !!title && ACCOUNT_TITLE_RE.test(title);
+  return false;
+}
+// 账号形态：phone（11 位 1 开头，去空格横线后）/ email / ''（其余不标不打码）
+function accountType(raw) {
+  const s = norm(raw);
+  if (!s) return '';
+  const digits = s.replace(/[\s-]/g, '');
+  if (/^1\d{10}$/.test(digits)) return 'phone';
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return 'email';
+  return '';
+}
+function accountTag(raw) {
+  return ACCOUNT_TAG_LABEL[accountType(raw)] || '';
+}
+// 手机号展示脱敏：138****5678；邮箱 / 微信号 / 宽带账号等原样返回
+function maskAccount(raw) {
+  const s = norm(raw);
+  if (!s) return '';
+  if (accountType(s) === 'phone') {
+    const digits = s.replace(/[\s-]/g, '');
+    return digits.slice(0, 3) + '****' + digits.slice(7);
+  }
+  return s;
+}
+function accountKey(raw) {
+  return norm(raw).toLowerCase().replace(/[\s-]/g, '');
+}
+function accountHint(issuer) {
+  const s = norm(issuer);
+  if (!s) return '';
+  for (let i = 0; i < ACCOUNT_HINT_RULES.length; i++) {
+    if (ACCOUNT_HINT_RULES[i].test.test(s)) return ACCOUNT_HINT_RULES[i].text;
+  }
+  return '';
+}
+// 「最近用过」：当前模式下我自己填过的账号，按更新时间倒序去重，最多 3 个；界面脱敏、点击回填完整值
+function recentAccounts(items, meId, max) {
+  const lim = max || 3;
+  const out = [];
+  const seen = {};
+  const list = (Array.isArray(items) ? items : []).filter(function (it) {
+    if (!it || it.type !== 'info') return false;
+    const acc = norm(it.account);
+    if (!acc) return false;
+    if (meId && String(it.ownerId || '') !== String(meId)) return false;
+    return true;
+  }).sort(function (a, b) {
+    return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
+  });
+  for (let i = 0; i < list.length && out.length < lim; i++) {
+    const raw = norm(list[i].account);
+    const k = accountKey(raw);
+    if (!k || seen[k]) continue;
+    seen[k] = 1;
+    out.push({ raw: raw, masked: maskAccount(raw) });
+  }
+  return out;
+}
 // 软必填：卡券 / 合同 及会员、保单、加油卡等标题建议填平台（不拦截，只在表单与列表提示「未填平台」）
 const ISSUER_REQUIRED_CATS = ['卡券', '合同'];
 const ISSUER_REQUIRED_TITLE = /会员|保单|车险|交强险|礼品卡|加油卡|充电卡|储值卡/;
@@ -131,7 +229,7 @@ function isMissingIssuerColumn(err) {
   const msg = String((err && (err.message || err.msg)) || err || '');
   return /issuer/i.test(msg) && /column|字段|列|schema|does not exist|不存在|PGRST204/i.test(msg);
 }
-const HOME_OPTIONAL_COLS = ['issuer', 'remind_before', 'remind_to', 'remind_off', 'scene'];
+const HOME_OPTIONAL_COLS = ['issuer', 'remind_before', 'remind_to', 'remind_off', 'scene', 'account'];
 function missingHomeCol(err, row) {
   if (!err || !row) return '';
   const msg = String(err.message || err.msg || err.details || err.hint || err || '');
@@ -647,7 +745,7 @@ function suggestLocations(input, items, limit) {
 }
 // 可选 type 参数：同名隔离，避免物品「证件」与信息「证件」互判为同一条（修复 H）
 // 不传 type 时保持旧行为，兼容既有调用与测试
-function findSameTitle(title, items, type, issuer) {
+function findSameTitle(title, items, type, issuer, account) {
   const t = norm(title);
   if (!t) return null;
   let pool = (items || []).filter(function (it) { return norm(it && it.title) === t; });
@@ -663,6 +761,17 @@ function findSameTitle(title, items, type, issuer) {
       const sameIss = pool.filter(function (it) { return norm(it && it.issuer) === iss; });
       if (!sameIss.length) return null;
       pool = sameIss;
+    }
+    // 账号维度（仅信息类）：两边都填了账号才比较（归一化忽略空格/横线/大小写）；不同账号各自独立，
+    // 任意一边没填账号仍算同名（老记录补账号不会漏掉提醒）；不同账号不算同名
+    const acc = accountKey(account);
+    if (acc) {
+      const sameAcc = pool.filter(function (it) {
+        const a = accountKey(it && it.account);
+        return !a || a === acc;
+      });
+      if (!sameAcc.length) return null;
+      pool = sameAcc;
     }
   }
   if (!pool.length) return null;
@@ -758,6 +867,14 @@ function diffSummary(oldRow, newRow, patch) {
     const after = norm(patch.value);
     if (before !== after) parts.push('内容已修改');
   }
+  // 平台账号：历史共享可见，只记脱敏后的值（手机号 138****5678，邮箱/微信号原样）
+  if (patch.account !== undefined) {
+    const before = norm(oldRow.account);
+    const after = norm(patch.account);
+    if (before !== after) {
+      parts.push('平台账号：' + (before ? maskAccount(before) : '空') + ' → ' + (after ? maskAccount(after) : '空'));
+    }
+  }
   if (!parts.length) return null;
   return parts.join('；');
 }
@@ -793,6 +910,7 @@ function rowToItem(row, me) {
     space: row.space || '',
     category: row.category || '',
     issuer: row.type === 'info' ? (row.issuer || '') : '',
+    account: row.type === 'info' ? (row.account || '') : '',
     note: row.note || '',
     photoKey: row.photo_key || '',
     belongTo: row.belong_to || '',
@@ -832,6 +950,11 @@ function itemToRow(payload, ctx) {
   if (payload.type === 'info') {
     // 敏感且未显式共享：云端 value 置空，值只写本地 secret（决策 3/9）
     row.value = payload.secretLocal ? '' : (norm(payload.value) || '');
+    // 平台账号：红线校验 + 仅露出条件满足时落库（切走分类 / 物品不留下隐形字段）
+    const accRed = checkAccountRedline(payload.account);
+    if (accRed) return { error: accRed };
+    row.account = accountApplicable({ type: 'info', category: row.category, title: row.title, issuer: row.issuer })
+      ? norm(payload.account).slice(0, ACCOUNT_MAX) : '';
   }
   if (payload.expireAt) row.expire_at = payload.expireAt;
   // 家庭档案 P1：提醒字段（NULL=未开提醒；0=当天）与借阅卡场景标记，仅信息类写入
@@ -979,6 +1102,11 @@ function createStore() {
         if (patch.space !== undefined) row.space = norm(patch.space) || '其他';
         if (patch.category !== undefined) row.category = norm(patch.category);
         if (patch.issuer !== undefined) row.issuer = norm(patch.issuer).slice(0, ISSUER_MAX);
+        if (patch.account !== undefined) {
+          const accRed = checkAccountRedline(patch.account);
+          if (accRed) return { data: null, error: accRed };
+          row.account = norm(patch.account).slice(0, ACCOUNT_MAX);
+        }
         if (patch.note !== undefined) row.note = norm(patch.note);
         if (patch.type !== undefined) row.type = patch.type === 'info' ? 'info' : 'item';
         if (patch.expireAt !== undefined) row.expire_at = patch.expireAt || null;
@@ -1019,6 +1147,22 @@ function createStore() {
         // 先取旧行（用于 diff 与可见性判定）；读失败不阻断主更新，仅跳过日志
         return safe(cloud.database.from('home_items').select('*').eq('id', Number(id)).then(function (oldRes) {
           const oldRow = oldRes && !oldRes.error && Array.isArray(oldRes.data) ? oldRes.data[0] : null;
+          // 平台账号：露出条件失效（改分类 / 清空平台 / 转物品）时自动清空，不留隐形字段
+          if (oldRow) {
+            const effType = row.type !== undefined ? row.type : oldRow.type;
+            const effCat = row.category !== undefined ? row.category : oldRow.category;
+            const effTitle = row.title !== undefined ? row.title : oldRow.title;
+            const effIss = row.issuer !== undefined ? row.issuer : oldRow.issuer;
+            const effAcc = row.account !== undefined ? row.account : oldRow.account;
+            const applicable = accountApplicable({
+              type: effType === 'info' ? 'info' : 'item', category: effCat, title: effTitle, issuer: effIss,
+            });
+            if (!applicable) {
+              if (norm(effAcc)) { row.account = ''; patch.account = ''; }
+            } else if (row.account !== undefined) {
+              row.account = norm(row.account).slice(0, ACCOUNT_MAX);
+            }
+          }
           return safe(updateHomeRow(row, Number(id), true).then(function (r) {
               if (r.error) return { data: null, error: r.error };
               const affected = Array.isArray(r.data) ? r.data : [];
@@ -1104,7 +1248,7 @@ function createStore() {
     updateLocked(id, patch) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       const safePatch = {};
-      ['title', 'location', 'space', 'category', 'issuer', 'note', 'photoKey', 'type', 'value', 'expireAt', 'secretLocal', 'belongTo', 'belongFromName', 'belongToName', 'scene', 'remindBefore', 'remindTo', 'remindOff'].forEach(function (k) {
+      ['title', 'location', 'space', 'category', 'issuer', 'account', 'note', 'photoKey', 'type', 'value', 'expireAt', 'secretLocal', 'belongTo', 'belongFromName', 'belongToName', 'scene', 'remindBefore', 'remindTo', 'remindOff'].forEach(function (k) {
         if (patch && patch[k] !== undefined) safePatch[k] = patch[k];
       });
       return this.update(id, safePatch);
@@ -1501,6 +1645,8 @@ module.exports = {
   isInfoCategory, isSensitiveCategory, checkValueRedline, expireLabel, organizableItems,
   getSecretValue, setSecretValue,
   issuerPresets, issuerOptions, touchIssuer, readRecentIssuers, issuerRequired, ISSUER_MAX,
+  ACCOUNT_MAX, accountApplicable, accountType, accountTag, maskAccount, accountKey, accountHint,
+  recentAccounts, checkAccountRedline,
   _missingHomeCol: missingHomeCol,
   INFO_CATEGORIES, SENSITIVE_CATEGORIES,
   inferProfile, INFO_LEVEL_BASE, INFO_FAMILIES, INFO_PROFILE_HINTS,

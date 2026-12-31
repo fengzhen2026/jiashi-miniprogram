@@ -98,6 +98,10 @@
       <text wx:if="{{item.expire}}" class="expire-tag lv-{{item.expire.level}}">{{item.expire.label}}</text>
       <text wx:if="{{item.issuer}}" class="item-note">平台：{{item.issuer}}</text>
       <text wx:elif="{{item.issuerMissing}}" class="item-note issuer-missing" data-id="{{item.id}}" catchtap="openEdit">未填平台 · 点此补</text>
+      <view wx:if="{{item.account}}" class="account-row">
+        <text class="item-note account-text">平台账号：{{item.accountDisplay}}</text>
+        <text class="account-op" catchtap="toggleAccountReveal" data-id="{{item.id}}">{{item.accountShown ? '隐藏' : '显示'}}</text>
+      </view>
       <text wx:if="{{item.category}}" class="item-note">分类：{{item.category}}</text>
       <text wx:if="{{item.note}}" class="item-note">{{item.note}}</text>
       <view wx:if="{{item.matchedOldText}}" class="old-hint">
@@ -154,6 +158,11 @@
       <view wx:if="{{roItem.location}}" class="ro-line"><text class="ro-label">放在</text>{{roItem.location}}</view>
       <view wx:if="{{roItem.space}}" class="ro-line"><text class="ro-label">空间</text>{{roItem.space}}</view>
       <view wx:if="{{roItem.issuer}}" class="ro-line"><text class="ro-label">平台</text>{{roItem.issuer}}</view>
+      <view wx:if="{{roItem.account}}" class="ro-line account-ro" catchtap="toggleRoAccount">
+        <text class="ro-label">平台账号</text>
+        <text class="account-ro-val">{{roItem.accountDisplay}}</text>
+        <text class="account-op">{{roItem.accountShown ? '收起' : '点一下显示'}}</text>
+      </view>
       <view wx:if="{{roItem.category}}" class="ro-line"><text class="ro-label">分类</text>{{roItem.category}}</view>
       <view wx:if="{{roItem.belongLabel}}" class="ro-line"><text class="ro-label">归属</text>{{roItem.belongLabel}}</view>
       <view wx:if="{{roItem.expire}}" class="ro-line"><text class="ro-label">到期</text>{{roItem.expire.label}}</view>
@@ -234,6 +243,19 @@
           <view wx:for="{{issuerOptions}}" wx:key="*this" class="chip chip-cat {{form.issuer === item ? 'on' : ''}}" data-v="{{item}}" catchtap="onIssuerTap"><text>{{item}}</text></view>
         </view>
         <text wx:if="{{issuerHint}}" class="issuer-hint">不填平台，以后搜不到 · 建议选一个</text>
+      </view>
+      <!-- 平台账号（可选）：仅卡券 / 平台注册账号类露出；手机号展示默认脱敏，只记账号名不记密码 -->
+      <view wx:if="{{formMode === 'info' && accountVisible}}" class="field">
+        <text class="field-label">平台账号（可选）</text>
+        <view class="account-input-wrap">
+          <input class="field-input account-input" maxlength="40" value="{{form.account}}" bindinput="onAccountInput" bindblur="onAccountBlur" placeholder="登录用：手机号 / 邮箱 / 微信号" placeholder-class="ph" />
+          <text wx:if="{{accountTag}}" class="account-tag">{{accountTag}}</text>
+        </view>
+        <view wx:if="{{accountRecent.length}}" class="chip-row chip-row-wrap account-recent-row">
+          <text class="recent-label">最近用过</text>
+          <view wx:for="{{accountRecent}}" wx:key="raw" class="chip chip-cat account-recent-chip" data-fill="{{item.raw}}" catchtap="onAccountRecentTap"><text>{{item.masked}}</text></view>
+        </view>
+        <text wx:if="{{accountHint}}" class="account-hint">💡 {{accountHint}}</text>
       </view>
       <view wx:if="{{formMode === 'info'}}" class="field">
         <text class="field-label">内容值</text>

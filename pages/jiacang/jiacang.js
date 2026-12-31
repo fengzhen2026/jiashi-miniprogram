@@ -229,8 +229,14 @@ Page({
     editorOpen: false,
     editId: null,
     editBelongTo: '',
-    form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '' },
+    form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '', account: '' },
     issuerOptions: [],
+    // 平台账号（可选）：仅信息模式且露出条件满足时出现；手机号展示默认脱敏，点一下显示完整
+    accountVisible: false,
+    accountTag: '',
+    accountHint: '',
+    accountRecent: [],
+    revealedAccountId: null,
     visibilityOptions: [
       { key: 'only_me', label: '仅自己', desc: '只有你能看到', icon: '🔒️' },
       { key: 'core_family', label: '家人可见', desc: '所有已加入家庭的成员可见', icon: '👥️' },
@@ -440,7 +446,7 @@ Page({
     this.setData({
       all: list, scope: scope, totalCount: list.length, spaces: spOpts,
       privateNotice: !!(this.data.privateNoticeEligible && scope === 'current'),
-      activeMenuId: null, roDetailOpen: false, roItem: null, loading: false,
+      activeMenuId: null, roDetailOpen: false, roItem: null, revealedAccountId: null, loading: false,
     });
     this.applyView();
     this.refreshSuggests();
@@ -505,6 +511,10 @@ Page({
         out.secretSharedCloud = !!cloudVal && (home.isSensitiveCategory(it.category) || isSecretTitle(it.title));
         out.valueShown = self.data.revealedId === it.id;
         out.displayValue = out.valueShown ? localVal : (out.valueMissing ? '值仅存于原设备' : '••••••');
+        // 平台账号：详情（卡片）默认手机号脱敏，点「显示」才展开完整值；不参与搜索、不进回收站列表
+        out.account = it.account || '';
+        out.accountShown = !!out.account && self.data.revealedAccountId === it.id;
+        out.accountDisplay = out.account ? (out.accountShown ? out.account : home.maskAccount(out.account)) : '';
         out.expire = home.expireLabel(it.expireAt);
         out.issuerMissing = !it.issuer && home.issuerRequired(it.category, it.title);
         out.matchedValueText = it.matchedValue ? '内容命中' : '';
@@ -594,12 +604,23 @@ Page({
   // 统一写入入口：合并 patch 后用 computeSecretFields 重算派生字段，保证所有入口口径一致
   _applySecretPatch(patch) {
     const p = Object.assign({}, patch || {});
+    const effMode = p.formMode || this.data.formMode;
     const mergedForm = Object.assign({}, this.data.form || {}, p.form || {});
-    ['category', 'title', 'value', 'issuer'].forEach(function (k) {
+    ['category', 'title', 'value', 'issuer', 'account'].forEach(function (k) {
       if (p['form.' + k] !== undefined) mergedForm[k] = p['form.' + k];
     });
+    // 平台账号：露出条件不满足（物品模式 / 非卡券且非平台账号）时字段收起且残留清空，不落库
+    const accVisible = effMode === 'info' && home.accountApplicable({
+      type: 'info', category: mergedForm.category, title: mergedForm.title, issuer: mergedForm.issuer,
+    });
+    const nextAccount = accVisible ? home._norm(mergedForm.account).slice(0, home.ACCOUNT_MAX) : '';
+    if (p.form) p.form = Object.assign({}, p.form, { account: nextAccount });
+    p['form.account'] = nextAccount;
+    p.accountVisible = accVisible;
+    p.accountTag = nextAccount ? home.accountTag(nextAccount) : '';
+    p.accountHint = accVisible ? home.accountHint(mergedForm.issuer) : '';
     const st = computeSecretFields({
-      formMode: p.formMode || this.data.formMode,
+      formMode: effMode,
       category: mergedForm.category,
       title: mergedForm.title,
       value: mergedForm.value,
@@ -610,9 +631,13 @@ Page({
     // 平台 chips 随标题/分类变化（常用预置 + 最近用过），选择不打断
     p.issuerOptions = home.issuerOptions(mergedForm.title, mergedForm.category);
     // 软必填提示：卡券 / 合同 / 会员等未填平台时给一行浅色提醒（不拦截保存）
-    const effMode = p.formMode || this.data.formMode;
     p.issuerHint = effMode === 'info' && home.issuerRequired(mergedForm.category, mergedForm.title) && !home._norm(mergedForm.issuer);
     this.setData(p);
+  },
+
+  // 「最近用过」账号 chips：当前模式下自己填过的记录，按更新时间倒序去重最多 3 个（界面脱敏、点击回填完整值）
+  _accountRecent() {
+    return home.recentAccounts(this.data.all, this.data.meId, 3);
   },
 
   // 家庭成员查询（R4 best-effort + 归属选项）：页面生命周期内最多 1 次，失败/无家庭降级为基础归属选项
@@ -759,7 +784,9 @@ Page({
     let si = spaces.indexOf('其他');
     const catOpts = home.orderByRecent(home.allCategories(), recent.categories);
     this._applySecretPatch({
-      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '' },
+      form: { title: '', location: '', space: '其他', category: '', note: '', visibility: 'only_me', belongTo: '', value: '', expireAt: '', issuer: '', account: '' },
+      accountRecent: this._accountRecent(),
+      revealedAccountId: null,
       editBelongTo: '',
       belongConfirmVisible: false,
       belongConfirmTitle: '',
@@ -816,7 +843,10 @@ Page({
         value: it.type === 'info' ? (it.value || localSecretVal || '') : '',
         expireAt: it.expireAt || '',
         issuer: it.type === 'info' ? (it.issuer || '') : '',
+        // 编辑态回显完整账号（仅本人可进编辑）；展示层才脱敏
+        account: it.type === 'info' ? (it.account || '') : '',
       },
+      accountRecent: this._accountRecent(),
       formMode: it.type === 'info' ? 'info' : 'item',
       localSecretLock: fromLocalOnly,
       secretShared: !!(it.type === 'info' && it.value),
@@ -1089,8 +1119,20 @@ Page({
   },
 
   onValueInput(e) { this._applySecretPatch({ 'form.value': e.detail.value }); },
-  onIssuerInput(e) { this.setData({ 'form.issuer': (e.detail.value || '').slice(0, 20) }); },
-  onIssuerTap(e) { this.setData({ 'form.issuer': e.currentTarget.dataset.v || '' }); },
+  onIssuerInput(e) { this._applySecretPatch({ 'form.issuer': (e.detail.value || '').slice(0, 20) }); },
+  onIssuerTap(e) { this._applySecretPatch({ 'form.issuer': e.currentTarget.dataset.v || '' }); },
+  // 平台账号：输入 / 失焦红线 / 最近用过回填
+  onAccountInput(e) {
+    this._applySecretPatch({ 'form.account': (e.detail.value || '').slice(0, home.ACCOUNT_MAX) });
+  },
+  onAccountBlur(e) {
+    const red = home.checkAccountRedline(e.detail.value);
+    if (red) wx.showToast({ title: red.message, icon: 'none' });
+  },
+  onAccountRecentTap(e) {
+    const fill = e.currentTarget.dataset.fill || '';
+    if (fill) this._applySecretPatch({ 'form.account': fill });
+  },
   onQuotaInput(e) {
     const field = e.currentTarget.dataset.field;
     if (!field) return;
@@ -1142,6 +1184,42 @@ Page({
       self._revealTimer = setTimeout(function () {
         self.setData({ revealedId: null, ['items[' + idx + '].valueShown']: false, ['items[' + idx + '].displayValue']: '••••••' });
       }, 15000);
+    });
+  },
+
+  // 平台账号脱敏：卡片默认手机号 138****5678，点「显示」展开完整值，再点「隐藏」收起；切换列表 / 刷新自动回隐，不持久化
+  // 整表替换 items（不用 items[i].x 路径 setData，避免数组元素对象被局部覆盖）
+  toggleAccountReveal(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const items = this.data.items || [];
+    let idx = -1;
+    for (let i = 0; i < items.length; i++) {
+      if (String(items[i].id) === String(id)) { idx = i; break; }
+    }
+    if (idx < 0) return;
+    const it = items[idx];
+    if (!it || !it.account) return;
+    const show = this.data.revealedAccountId !== id;
+    const next = items.map(function (x, i) {
+      if (i !== idx) return x;
+      return Object.assign({}, x, {
+        accountShown: show,
+        accountDisplay: show ? x.account : home.maskAccount(x.account),
+      });
+    });
+    this.setData({ items: next, revealedAccountId: show ? id : null });
+  },
+
+  // 跨家只读弹层里的平台账号同样默认脱敏，点一下显示 / 收起
+  toggleRoAccount() {
+    const it = this.data.roItem;
+    if (!it || !it.account) return;
+    const show = !it.accountShown;
+    this.setData({
+      roItem: Object.assign({}, it, {
+        accountShown: show,
+        accountDisplay: show ? it.account : home.maskAccount(it.account),
+      }),
     });
   },
 
@@ -1240,6 +1318,9 @@ Page({
     }
     const red = home.checkValueRedline(f.value);
     if (red) { wx.showToast({ title: red.message, icon: 'none' }); return; }
+    // 平台账号红线：只记登录名，不记密码 / 验证码（字段不露出时不校验也不落库）
+    const accRed = (isInfo && this.data.accountVisible) ? home.checkAccountRedline(f.account) : null;
+    if (accRed) { wx.showToast({ title: accRed.message, icon: 'none' }); return; }
     // 额度快照数值边界（仅本机）：填了任一数值才校验，异常值直接拦截，不入库
     if (isInfo && this.data.quotaApplicable && this._quotaFilled()) {
       const qv = quota.validate(this.data.quota);
@@ -1255,6 +1336,8 @@ Page({
       type: isInfo ? 'info' : 'item',
       value: isInfo ? home._norm(f.value) : '',
       issuer: isInfo ? home._norm(f.issuer).slice(0, 20) : '',
+      // 平台账号：仅露出条件满足时提交；切走分类 / 物品模式一律置空（残留不落库）
+      account: (isInfo && this.data.accountVisible) ? home._norm(f.account).slice(0, home.ACCOUNT_MAX) : '',
       expireAt: f.expireAt || '',
       // 敏感分级（决策 3/9）+ 密码标题硬兜底：敏感分类或名称含密码/口令且未开共享 → 值只存本地，云端行 value 置空
       secretLocal: !!(isInfo && (home.isSensitiveCategory(f.category) || isSecretTitle(f.title) || this.data.localSecretLock) && !this.data.secretShared),
@@ -1272,7 +1355,7 @@ Page({
       // 显式编辑：保留用户主动修改可见性的能力
       task = store.update(self.data.editId, payload);
     } else {
-      const same = home.findSameTitle(payload.title, self.data.all, payload.type, payload.issuer); // 同名按类型 + 平台（不同平台不算同名）隔离
+      const same = home.findSameTitle(payload.title, self.data.all, payload.type, payload.issuer, payload.account); // 同名按类型 + 平台 + 账号（不同平台 / 同平台不同账号不算同名）隔离
       if (same && same.canEdit) {
         wx.showModal({
           title: '已有同名记录',

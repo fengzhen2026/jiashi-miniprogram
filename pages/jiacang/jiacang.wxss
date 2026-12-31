@@ -255,3 +255,21 @@
 
 .issuer-hint { display:block; font-size: var(--fs-caption, 22rpx); color: var(--label-3, #999); margin-top: 8rpx; }
 .issuer-missing { color: var(--label-3, #999); }
+
+/* 平台账号：卡片 / 只读弹层 / 表单三处共用 .account-op 交互；手机号展示默认脱敏（逻辑在 home-store.maskAccount） */
+.account-row { display: flex; align-items: center; gap: 8rpx; margin-top: var(--sp-2); }
+.account-text { flex: 1; min-width: 0; margin-top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-op { flex: none; font-size: var(--fs-footnote, 24rpx); color: var(--brand); padding: 4rpx 8rpx; }
+.account-ro { display: flex; align-items: baseline; gap: 12rpx; }
+.account-ro-val { flex: 1; min-width: 0; word-break: break-all; }
+.account-input-wrap { position: relative; width: 100%; }
+.account-input { padding-right: 132rpx; }
+.account-tag {
+  position: absolute; right: 18rpx; top: 50%; transform: translateY(-50%);
+  font-size: 20rpx; font-weight: 600; color: var(--brand); background: var(--brand-subtle);
+  border: 1rpx solid var(--brand-line); border-radius: var(--r-pill); padding: 2rpx 12rpx; line-height: 30rpx;
+}
+.account-recent-row { align-items: center; gap: 10rpx; }
+.recent-label { flex: none; font-size: 22rpx; color: var(--label-3); }
+.account-recent-chip { border-style: dashed; background: var(--bg-elevated); }
+.account-hint { display: block; font-size: var(--fs-caption, 22rpx); color: var(--label-3, #999); margin-top: 8rpx; line-height: 1.5; }
