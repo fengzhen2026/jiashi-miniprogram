@@ -10,6 +10,9 @@ const lunar = require('../../utils/lunar');
 const solar = require('../../utils/solar');
 const weather = require('../../utils/weather');
 const config = require('../../utils/config');
+const repeatEngine = require('../../utils/repeat');
+const amountEngine = require('../../utils/amount');
+const taskAmount = require('../../utils/task-amount');
 const taskStore = store.createTaskStore();
 
 // 生日关系 → 提醒强度 + 默认可见性（方案 §4.4：隐私随关系亲疏分级）
@@ -1005,7 +1008,7 @@ Page({
         wx.showToast({ title: '邀请码暂未获取，请稍后重试', icon: 'none' });
         return;
       }
-      const text = '来和我一起用「家事回声」分担家务～ 点卡片直接加入，或打开小程序 → 加入家庭，输入邀请码 ' + code + '，称呼填「' + suggest + '」。';
+      const text = '来和我一起用「家事回声」分担家务～ 点卡片直接加入，或打开小程序 → 加入家庭，输入邀请码 ' + code + '（无字母 O、I，无数字 0、1），称呼填「' + suggest + '」。';
       wx.setClipboardData({
         data: text,
         success: function () { wx.showToast({ title: '邀请文案已复制', icon: 'success' }); },
