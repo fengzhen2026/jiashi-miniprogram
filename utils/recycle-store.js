@@ -1,8 +1,8 @@
 /**
- * utils/recycle-store.js — 回收站二期聚合层（5 类实体：待办 / 家藏 / 摇号 / 压岁钱 / 账单）
+ * utils/recycle-store.js — 回收站二期聚合层（6 类实体：待办 / 家藏 / 摇号 / 压岁钱 / 账单 / 课表）
  *
- * 职责：把 5 个数据源的 listDeleted 归一化成同一份列表结构；恢复 / 彻底删除 / 过期清理按 type 分发；
- * 恢复家藏 / 摇号 / 账单来源档案时级联恢复被一起删掉的派生待办（meta.reason='deleted'，INV-2 守卫）。
+ * 职责：把 6 个数据源的 listDeleted 归一化成同一份列表结构；恢复 / 彻底删除 / 过期清理按 type 分发；
+ * 恢复家藏 / 摇号 / 账单 / 课程表来源档案时级联恢复被一起删掉的派生待办（meta.reason='deleted'，INV-2 守卫）。
  * 数据真实读写仍在各 store（RLS 与权限边界不变）；本层不直接访问云库。
  */
 'use strict';
@@ -14,6 +14,7 @@ const homeStore = require('./home-store');
 const lotteryStore = require('./lottery-store');
 const giftStore = require('./gift-store');
 const billStore = require('./bill-store');
+const scheduleStore = require('./schedule-store');
 const archiveLink = require('./archive-link');
 
 const TYPES = [
@@ -23,10 +24,11 @@ const TYPES = [
   { key: 'lottery', label: '摇号' },
   { key: 'gift', label: '压岁钱' },
   { key: 'bill', label: '账单' },
+  { key: 'schedule', label: '课表' },
 ];
 
 const TYPE_LABEL = {
-  task: '待办', item: '家藏', lottery: '摇号', gift: '压岁钱', bill: '账单',
+  task: '待办', item: '家藏', lottery: '摇号', gift: '压岁钱', bill: '账单', schedule: '课表',
 };
 
 // 恢复来源档案时允许级联恢复的派生待办 kind（与 archive-link.SOURCE_TABLES 对齐，防不同表 id 相同串恢复）
@@ -34,6 +36,7 @@ const CASCADE_KINDS = {
   item: ['return', 'expire'],
   lottery: ['draw'],
   bill: ['bill'],
+  schedule: ['course'],
   gift: [],
   task: [],
 };
@@ -62,6 +65,7 @@ function storeOf(type) {
   if (type === 'lottery') return lotteryStore.createStore();
   if (type === 'gift') return giftStore.createStore();
   if (type === 'bill') return billStore.createStore();
+  if (type === 'schedule') return scheduleStore.createStore();
   return null;
 }
 
@@ -115,8 +119,12 @@ function normalizeBill(b, meId) {
   const sub = joinParts([b.billTypeLabel || '', b.nextDate ? '下次 ' + b.nextDate : '']);
   return baseItem('bill', b.id, b.title, sub, Number(b.deletedAt) || 0, meId, b.ownerId || '');
 }
+function normalizeSchedule(c, meId) {
+  const sub = joinParts([c.childName, joinParts([c.weekdayLabel, c.periodLabel])]);
+  return baseItem('schedule', c.id, c.subject, sub, Number(c.deletedAt) || 0, meId, c.ownerId || '');
+}
 
-/** 聚合 5 源回收站列表：按删除时间倒序，附各类型计数；单源失败不拖垮整页 */
+/** 聚合 6 源回收站列表：按删除时间倒序，附各类型计数；单源失败不拖垮整页 */
 function listAll() {
   const ctx = fkeys.readCtx() || {};
   const meId = String(ctx.meId || '');
@@ -127,9 +135,10 @@ function listAll() {
     { key: 'lottery', run: function () { return lotteryStore.createStore().listDeleted(); } },
     { key: 'gift', run: function () { return giftStore.createStore().listDeleted(); } },
     { key: 'bill', run: function () { return billStore.createStore().listDeleted(); } },
+    { key: 'schedule', run: function () { return scheduleStore.createStore().listDeleted(); } },
   ];
   const normOf = {
-    task: normalizeTask, item: normalizeItem, lottery: normalizeLottery, gift: normalizeGift, bill: normalizeBill,
+    task: normalizeTask, item: normalizeItem, lottery: normalizeLottery, gift: normalizeGift, bill: normalizeBill, schedule: normalizeSchedule,
   };
   return Promise.all(sources.map(function (s) {
     return Promise.resolve().then(s.run).then(function (r) {
@@ -140,7 +149,7 @@ function listAll() {
   })).then(function (rs) {
     const items = [];
     const failed = [];
-    const counts = { all: 0, task: 0, item: 0, lottery: 0, gift: 0, bill: 0 };
+    const counts = { all: 0, task: 0, item: 0, lottery: 0, gift: 0, bill: 0, schedule: 0 };
     rs.forEach(function (x) {
       if (!x.r || x.r.error) { failed.push(x.key); return; }
       const list = x.r.data || [];
@@ -194,9 +203,9 @@ function purge(type, id) {
   });
 }
 
-/** 过期清理：5 源 best-effort（单源失败不影响其他源） */
+/** 过期清理：6 源 best-effort（单源失败不影响其他源） */
 function purgeExpired() {
-  const keys = ['task', 'item', 'lottery', 'gift', 'bill'];
+  const keys = ['task', 'item', 'lottery', 'gift', 'bill', 'schedule'];
   return Promise.all(keys.map(function (k) {
     const s = storeOf(k);
     if (!s || typeof s.purgeExpired !== 'function') return Promise.resolve(0);

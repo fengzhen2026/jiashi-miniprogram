@@ -776,6 +776,12 @@ Page({
             require('../../utils/archive-link').onBillTaskDone(task, { taskStore: taskStore, meId: who.id, meName: who.name });
           } catch (e) {}
         }
+        // 家庭档案 P2-③：完成课程提醒待办 → 滚动到下一周同一节课
+        if (task.kind === 'course') {
+          try {
+            require('../../utils/archive-link').onCourseTaskDone(task, { taskStore: taskStore, meId: who.id, meName: who.name });
+          } catch (e) {}
+        }
         // 本期金额记入本机（回执里手写的金额优先，否则沿用任务金额）；同时刷新系列模板
         const rec = amountEngine.extractAmount(receipt);
         const amt = rec.amount > 0 ? rec.amount : taskAmount.resolveAmount(task);

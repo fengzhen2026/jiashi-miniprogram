@@ -282,7 +282,7 @@ Promise.resolve()
 
     const arch = require('./pages/archive/archive.js');
     const ready = arch.SCENES.filter(function (s) { return s.status === 'ready'; }).map(function (s) { return s.key; });
-    ok(ready.length === 6 && ready.indexOf('borrow') >= 0 && ready.indexOf('lottery') >= 0 && ready.indexOf('expire') >= 0 && ready.indexOf('gift') >= 0 && ready.indexOf('bills') >= 0, 'T8m 档案页 6 个已支持场景可进入（P2-② 新增账单与订阅）', ready);
+    ok(ready.length === 7 && ready.indexOf('borrow') >= 0 && ready.indexOf('lottery') >= 0 && ready.indexOf('expire') >= 0 && ready.indexOf('gift') >= 0 && ready.indexOf('bills') >= 0 && ready.indexOf('schedule') >= 0, 'T8m 档案页 7 个已支持场景可进入（P2-③ 新增课程表）', ready);
     ok(arch.SCENES.every(function (s) { return s.status === 'ready' && s.url; }), 'T8n 档案页不再堆灰态占位卡（G-02）');
   })
   .then(function () {

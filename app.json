@@ -19,6 +19,7 @@
     "pages/archive-lottery/archive-lottery",
     "pages/archive-gift/archive-gift",
     "pages/archive-bills/archive-bills",
+    "pages/archive-schedule/archive-schedule",
     "pages/recycle/recycle",
     "pages/join/join"
   ],

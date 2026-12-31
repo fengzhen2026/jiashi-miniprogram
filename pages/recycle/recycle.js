@@ -1,4 +1,4 @@
-// 家序 · 回收站（二期）：5 类已删内容（待办 / 家藏 / 摇号 / 压岁钱 / 账单）30 天可恢复。
+// 家序 · 回收站（二期）：6 类已删内容（待办 / 家藏 / 摇号 / 压岁钱 / 账单 / 课表）30 天可恢复。
 const recycle = require('../../utils/recycle-store');
 
 const RECYCLE_DAYS = 30;
@@ -8,7 +8,7 @@ Page({
   data: {
     items: [],
     chips: CHIPS,
-    counts: { all: 0, task: 0, item: 0, lottery: 0, gift: 0, bill: 0 },
+    counts: { all: 0, task: 0, item: 0, lottery: 0, gift: 0, bill: 0, schedule: 0 },
     activeType: 'all',
     emptyText: '回收站是空的',
     viewState: 'loading', // loading | ready | error
@@ -36,7 +36,7 @@ Page({
       self.setData({ viewState: 'ready', errorText: '', counts: d.counts || self.data.counts }, function () {
         self.applyFilter();
       });
-      // 过期软删项无需保留：5 源 best-effort 清理，失败不影响本次列表展示
+      // 过期软删项无需保留：6 源 best-effort 清理，失败不影响本次列表展示
       Promise.resolve(recycle.purgeExpired()).catch(function () {});
     }).catch(function (e) {
       if (typeof done === 'function') done();

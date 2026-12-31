@@ -1,0 +1,143 @@
+<view class="arc-page">
+  <view class="arc-top">
+    <text class="arc-title">课程表</text>
+    <text class="arc-sub">按周查看孩子的课；课前提醒可选，开了才生成跟进待办</text>
+    <view class="arc-add" hover-class="arc-add-hover" bindtap="openNew">＋ 加一节课</view>
+  </view>
+
+  <view wx:if="{{viewState === 'loading'}}" class="arc-empty">正在加载…</view>
+
+  <block wx:elif="{{viewState === 'ready'}}">
+    <view wx:if="{{childChips.length}}" class="sc-chips">
+      <view wx:for="{{childChips}}" wx:key="key" class="arc-chip {{childKey === item.key ? 'on' : ''}}" data-key="{{item.key}}" bindtap="onChip">{{item.label}}</view>
+    </view>
+    <view class="sc-meta">
+      <text class="sc-term">{{termText}}</text>
+      <text wx:if="{{countText}}" class="sc-count">{{countText}}</text>
+    </view>
+
+    <view class="sc-grid">
+      <view class="sc-row sc-head">
+        <view class="sc-period-col">节</view>
+        <view wx:for="{{weekDays}}" wx:for-item="day" wx:key="v" class="sc-cell sc-day">{{day.label}}</view>
+      </view>
+      <view wx:for="{{periodRows}}" wx:for-item="row" wx:key="period" class="sc-row">
+        <view class="sc-period-col">{{row.period}}</view>
+        <view
+          wx:for="{{row.cells}}"
+          wx:for-item="cell"
+          wx:key="wk"
+          class="sc-cell {{cell.has ? 'sc-cell-on' : ''}} {{cell.has && !cell.mine ? 'sc-cell-ro' : ''}}"
+          data-id="{{cell.id}}"
+          data-weekday="{{cell.weekday}}"
+          data-period="{{cell.period}}"
+          bindtap="onCellTap"
+        >
+          <block wx:if="{{cell.has}}">
+            <text class="sc-subject">{{cell.subject}}</text>
+            <text wx:if="{{cell.room}}" class="sc-room">{{cell.room}}</text>
+          </block>
+          <text wx:else class="sc-plus">＋</text>
+        </view>
+      </view>
+    </view>
+
+    <text class="sc-foot">点格子改课，点空格子添加；课前提醒会生成 1 条跟进待办，删课后会一起移入回收站，30 天内可恢复。</text>
+  </block>
+
+  <view wx:elif="{{viewState === 'error'}}" class="arc-empty">
+    <text>没有加载出来，稍后再试</text>
+  </view>
+
+  <view wx:else class="arc-empty">
+    <text>还没有课程表</text>
+    <text class="arc-empty-sub">点上面「＋ 加一节课」，填孩子、星期和课程名</text>
+  </view>
+
+  <!-- 新增 / 编辑抽屉 -->
+  <block wx:if="{{sheetVisible}}">
+    <view class="arc-mask" bindtap="closeSheet"></view>
+    <view class="arc-sheet">
+      <view class="arc-sheet-hd">
+        <text class="arc-sheet-title">{{sheetMode === 'new' ? '加一节课' : '编辑这节课'}}</text>
+        <text class="arc-sheet-close" bindtap="closeSheet">关闭</text>
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">孩子</text>
+        <input class="arc-input" placeholder="如：女儿 / 儿子" placeholder-class="arc-input-ph" value="{{form.childName}}" data-field="childName" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">学期（可选）</text>
+        <input class="arc-input" placeholder="如：2026 秋季学期" placeholder-class="arc-input-ph" value="{{form.term}}" data-field="term" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">星期几</text>
+        <view class="arc-chips">
+          <view wx:for="{{weekdayTabs}}" wx:key="v" class="arc-chip {{form.weekday === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickWeekday">{{item.label}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">第几节</text>
+        <view class="sc-stepper">
+          <view class="sc-step-btn" data-d="-1" bindtap="stepPeriod">－</view>
+          <text class="sc-step-val">第 {{form.period}} 节</text>
+          <view class="sc-step-btn" data-d="1" bindtap="stepPeriod">＋</view>
+        </view>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">课程</text>
+        <input class="arc-input" placeholder="如：语文 / 数学 / 体育" placeholder-class="arc-input-ph" value="{{form.subject}}" data-field="subject" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">教室 / 地点（可选）</text>
+        <input class="arc-input" placeholder="如：101 / 操场" placeholder-class="arc-input-ph" value="{{form.room}}" data-field="room" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">老师（可选）</text>
+        <input class="arc-input" placeholder="如：王老师" placeholder-class="arc-input-ph" value="{{form.teacher}}" data-field="teacher" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">上课时间（可选，用于课前提醒）</text>
+        <picker mode="time" value="{{form.startTime}}" bindchange="onTime">
+          <view class="arc-picker {{form.startTime ? '' : 'arc-input-ph'}}">{{form.startTime || '选择上课时间（留空按 08:00）'}}</view>
+        </picker>
+        <view wx:if="{{form.startTime}}" class="arc-chips sc-clear-row">
+          <view class="arc-chip" bindtap="clearTime">清空时间</view>
+        </view>
+      </view>
+
+      <view class="arc-field">
+        <view class="arc-switch-row">
+          <view>
+            <text class="arc-switch-txt">课前提醒</text>
+            <text class="arc-switch-sub">开启后生成 1 条跟进待办，到点走现有提醒引擎；完成后再滚动到下一周</text>
+          </view>
+          <switch checked="{{form.remindOn}}" color="#3157d5" bindchange="toggleRemind" />
+        </view>
+        <view wx:if="{{form.remindOn}}" class="arc-chips">
+          <view wx:for="{{leadOptions}}" wx:key="v" class="arc-chip {{form.remindBefore === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickLead">{{item.label}}</view>
+        </view>
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">谁可见</text>
+        <view class="arc-chips">
+          <view wx:for="{{visTabs}}" wx:key="v" class="arc-chip {{form.visibility === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickVisibility">{{item.label}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">备注（可选）</text>
+        <textarea class="arc-textarea" placeholder="如：带水彩笔 / 周三穿运动鞋" placeholder-class="arc-input-ph" value="{{form.note}}" data-field="note" bindinput="onInput" />
+      </view>
+
+      <view class="arc-btn-row">
+        <view class="arc-btn arc-btn-ghost" hover-class="arc-btn-hover" bindtap="closeSheet">取消</view>
+        <view class="arc-btn arc-btn-primary" hover-class="arc-btn-hover" bindtap="save">{{sheetMode === 'new' ? '保存' : '保存修改'}}</view>
+      </view>
+      <view wx:if="{{sheetMode === 'edit'}}" class="arc-btn-row">
+        <view class="arc-btn arc-btn-danger" hover-class="arc-btn-hover" bindtap="remove">删除这节课</view>
+      </view>
+    </view>
+  </block>
+</view>

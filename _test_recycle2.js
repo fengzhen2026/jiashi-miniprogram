@@ -53,11 +53,15 @@ const tables = {
   archive_bills: [
     { id: 1, owner_id: 'u1', owner_name: '爸爸', family_id: null, visibility: 'only_me', bill_type: 'subscription', title: '视频会员', issuer: '腾讯', period: 'monthly', next_date: '2027-01-15', trial_end: null, auto_debit: false, remind_before: 3, remind_off: false, anchor_day: 15, channel: 'wechat', status: 'active', deleted_at: 0, created_at: nowIso },
   ],
+  archive_schedule: [
+    { id: 1, owner_id: 'u1', owner_name: '爸爸', family_id: 42, visibility: 'family', child_name: '女儿', term: '2026 秋季学期', weekday: 1, period: 1, subject: '语文', room: '101', teacher: '王老师', start_time: '08:00', remind_before: 1, remind_off: false, note: '', deleted_at: 0, created_at: nowIso },
+  ],
   tasks: [
     { id: 10, family_id: 42, owner_id: 'u1', title: '《小王子》还书', kind: 'return', source_id: '1', source_seq: 1, state: 'active', deleted_at: 0, meta: {}, logs: [], created_at: nowIso },
     { id: 11, family_id: 42, owner_id: 'u1', title: '驾照 到期', kind: 'expire', source_id: '2', source_seq: 1, state: 'active', deleted_at: 0, meta: {}, logs: [], created_at: nowIso },
     { id: 12, family_id: 42, owner_id: 'u1', title: '车牌摇号提醒', kind: 'draw', source_id: '1', source_seq: 1, state: 'active', deleted_at: 0, meta: {}, logs: [], created_at: nowIso },
     { id: 14, family_id: 42, owner_id: 'u1', title: '视频会员 扣费', kind: 'bill', source_id: '1', source_seq: 1, state: 'active', deleted_at: 0, meta: {}, logs: [], created_at: nowIso },
+    { id: 15, family_id: 42, owner_id: 'u1', title: '女儿 语文 上课', kind: 'course', source_id: '1', source_seq: 1, state: 'active', deleted_at: 0, meta: {}, logs: [], created_at: nowIso },
     { id: 20, family_id: 42, owner_id: 'u1', title: '旧待办', state: 'active', deleted_at: now - 500, meta: {}, logs: [], created_at: nowIso },
     { id: 21, family_id: 42, owner_id: 'u1', title: '旧还书提醒（改期作废）', kind: 'return', source_id: '1', source_seq: 0, state: 'active', deleted_at: now - 600, meta: { reason: 'replaced' }, logs: [], created_at: nowIso },
     { id: 30, family_id: 42, owner_id: 'u1', title: '过期待办', state: 'active', deleted_at: oldTs, meta: {}, logs: [], created_at: nowIso },
@@ -143,6 +147,7 @@ const homeStore = require('./utils/home-store');
 const lotteryStore = require('./utils/lottery-store');
 const gift = require('./utils/gift-store');
 const bill = require('./utils/bill-store');
+const schedule = require('./utils/schedule-store');
 const archiveLink = require('./utils/archive-link');
 const cloudStore = require('./utils/cloud-store');
 const recycle = require('./utils/recycle-store');
@@ -190,6 +195,13 @@ const store = require('./utils/store');
   await archiveLink.removeDerivedBySource(taskStore, '1', 'bill');
   ok(taskIn(14).deleted_at > 0 && taskIn(14).meta.reason === 'deleted', 'T-07c 删账单 → 扣费待办级联软删 reason=deleted');
 
+  r = await schedule.removeCourse(1);
+  ok(r.data && r.data.soft === true && Number(tables.archive_schedule[0].deleted_at) > 0, 'T-02p 课程表软删：行保留并写 deleted_at', r.data);
+  const scList = await schedule.listCourses({});
+  ok(scList.data && !scList.data.some(function (x) { return x.id === 1; }), 'T-02q 课程表 list 过滤已删行');
+  await archiveLink.removeDerivedBySource(taskStore, '1', 'course');
+  ok(taskIn(15).deleted_at > 0 && taskIn(15).meta.reason === 'deleted', 'T-07e 删课程 → 课前提醒待办级联软删 reason=deleted');
+
   r = await lottery.remove(1);
   ok(r.data && r.data.soft === true && Number(tables.archive_lottery[0].deleted_at) > 0, 'T-02h 摇号软删');
   const lList = await lottery.list();
@@ -201,8 +213,8 @@ const store = require('./utils/store');
   const la = await recycle.listAll();
   const all = (la.data && la.data.items) || [];
   const cnt = (la.data && la.data.counts) || {};
-  ok(!la.error && all.length === 10 && cnt.all === 10 && cnt.task === 6 && cnt.item === 1 && cnt.lottery === 1 && cnt.gift === 1 && cnt.bill === 1,
-    'T-02j 聚合列表 5 源归一化 + 计数正确', { len: all.length, cnt: cnt, ids: all.map(function(x){return x.type+':'+x.id;}) });
+  ok(!la.error && all.length === 12 && cnt.all === 12 && cnt.task === 7 && cnt.item === 1 && cnt.lottery === 1 && cnt.gift === 1 && cnt.bill === 1 && cnt.schedule === 1,
+    'T-02j 聚合列表 6 源归一化 + 计数正确', { len: all.length, cnt: cnt, ids: all.map(function(x){return x.type+':'+x.id;}) });
   const sorted = all.every(function (x, i, a) { return i === 0 || (a[i - 1].deletedAt || 0) >= (x.deletedAt || 0); });
   ok(sorted, 'T-02k 列表按删除时间倒序');
   const it1 = all.filter(function (x) { return x.type === 'item' && x.id === 1; })[0];
@@ -213,6 +225,9 @@ const store = require('./utils/store');
   ok(b1 && b1.title === '视频会员' && b1.subtitle.indexOf('订阅') >= 0, 'T-02n 账单归一化字段', b1);
   const t10item = all.filter(function (x) { return x.type === 'task' && String(x.id) === '10'; })[0];
   ok(t10item && t10item.reasonText === '来源档案已删除', 'T-02o 待办来源提示（reason=deleted）', t10item);
+  const sc1 = all.filter(function (x) { return x.type === 'schedule' && x.id === 1; })[0];
+  ok(sc1 && sc1.title === '语文' && sc1.typeLabel === '课表' && sc1.subtitle.indexOf('女儿') >= 0 && sc1.subtitle.indexOf('周一') >= 0 && sc1.subtitle.indexOf('第1节') >= 0,
+    'T-02r 课程表归一化字段（标题 / 孩子 / 星期节次）', sc1);
 
   // ---------- 3. 孤儿守卫 ----------
   const ss1 = await archiveLink.sourceState('return', '1');
@@ -243,6 +258,10 @@ const store = require('./utils/store');
   r = await recycle.restore('lottery', 1);
   ok(!r.error && r.data.restored === 1 && r.data.cascaded === 1 && Number(taskIn(12).deleted_at) === 0,
     'T-08h 摇号恢复：记录与摇号待办一并恢复', r);
+  r = await recycle.restore('schedule', 1);
+  ok(!r.error && r.data.restored === 1 && r.data.cascaded === 1 && Number(taskIn(15).deleted_at) === 0,
+    'T-08i 课程表恢复：课程与课前提醒待办一并恢复（级联恢复）', r);
+  ok(!(taskIn(15).meta && taskIn(15).meta.reason), 'T-08j 课前提醒恢复后清掉 reason 标记');
 
   // ---------- 5. INV-2：同源已有活跃派生待办时跳过级联恢复 ----------
   r = await home.remove(2);
@@ -255,12 +274,14 @@ const store = require('./utils/store');
   // ---------- 6. 过期：不展示、拒绝恢复、purgeExpired 物理清理并清本机 ----------
   tables.archive_gift.push({ id: 9, owner_id: 'u1', owner_name: '爸爸', family_id: 42, visibility: 'family', giver: '过期', belong_name: '', gift_date: '2025-01-01', note: '', deleted_at: oldTs });
   gift.setAmount(9, 77);
+  tables.archive_schedule.push({ id: 9, owner_id: 'u1', owner_name: '爸爸', family_id: 42, visibility: 'family', child_name: '女儿', term: '', weekday: 1, period: 1, subject: '过期课', room: '', teacher: '', start_time: '', remind_before: null, remind_off: true, note: '', deleted_at: oldTs });
   const gDel = await gift.listDeletedGifts({});
   ok(gDel.data && !gDel.data.some(function (x) { return x.id === 9; }), 'T-05a 超 30 天不在回收站列表');
   r = await gift.restoreGift(9);
   ok(!!r.error && r.error.code === 'RECYCLE_EXPIRED', 'T-05b 超 30 天拒绝恢复', r.error);
   r = await recycle.purgeExpired();
-  ok(!r.error && r.data.purged >= 2, 'T-05c 聚合 purgeExpired 清理多源过期项', r.data);
+  ok(!r.error && r.data.purged >= 3, 'T-05c 聚合 purgeExpired 清理多源过期项', r.data);
+  ok(!tables.archive_schedule.some(function (x) { return x.id === 9; }), 'T-05f 过期课程表物理删');
   ok(!tables.archive_gift.some(function (x) { return x.id === 9; }) && gift.getAmount(9) === 0, 'T-05d 过期压岁钱物理删 + 本机金额清除');
   ok(!tables.tasks.some(function (x) { return x.id === 30; }), 'T-05e 过期待办物理删');
 
@@ -289,6 +310,10 @@ const store = require('./utils/store');
   r = await recycle.purge('lottery', 1);
   ok(!r.error && r.data.purged === 1 && !tables.archive_lottery.some(function (x) { return x.id === 1; }), 'T-04g 彻底删除摇号：物理删');
 
+  await schedule.removeCourse(1);
+  r = await recycle.purge('schedule', 1);
+  ok(!r.error && r.data.purged === 1 && !tables.archive_schedule.some(function (x) { return x.id === 1; }), 'T-04j 彻底删除课程表：物理删');
+
   r = await recycle.purge('task', 20);
   ok(!r.error && r.data.purged === 1 && !tables.tasks.some(function (x) { return x.id === 20; }), 'T-04h 彻底删除待办：物理删（仅创建者）');
 
@@ -305,6 +330,14 @@ const store = require('./utils/store');
   r = await gift.restoreGift(51);
   ok(!!r.error && r.error.code === 'FORBIDDEN' && Number(tables.archive_gift.find(function (x) { return x.id === 51; }).deleted_at) > 0,
     'T-06b 他人恢复被拒（记录人校验 + RLS owner-only 双兜底）', r.error);
+  tables.archive_schedule.push({ id: 51, owner_id: 'u2', owner_name: '妈妈', family_id: 42, visibility: 'family', child_name: '儿子', term: '', weekday: 2, period: 1, subject: '数学', room: '', teacher: '', start_time: '', remind_before: null, remind_off: true, note: '', deleted_at: now - 1000 });
+  const la3 = await recycle.listAll();
+  const otherSc = (la3.data.items || []).filter(function (x) { return x.type === 'schedule' && x.id === 51; })[0];
+  ok(otherSc && otherSc.canRestore === false && otherSc.canPurge === false && otherSc.lockedText.indexOf('仅记录人') >= 0,
+    'T-06d 他人软删课表可见但不可恢复 / 彻底删除', otherSc);
+  r = await schedule.restoreCourse(51);
+  ok(!!r.error && r.error.code === 'FORBIDDEN' && Number(tables.archive_schedule.find(function (x) { return x.id === 51; }).deleted_at) > 0,
+    'T-06e 他人恢复课程被拒（记录人校验）', r.error);
 
   // ---------- 9. 普通待办恢复不回退（无 sourceId / kind） ----------
   r = await taskStore.restore(40);
@@ -320,13 +353,14 @@ const store = require('./utils/store');
     ['pages/archive-gift/archive-gift.js', '移入回收站，30 天内可恢复'],
     ['pages/archive-lottery/archive-lottery.js', '移入回收站，30 天内可恢复'],
     ['pages/archive-bills/archive-bills.js', '移入回收站，30 天内可恢复'],
+    ['pages/archive-schedule/archive-schedule.js', '移入回收站，30 天内可恢复'],
   ];
   let copyOk = true;
   copies.forEach(function (c) {
     const txt = fs.readFileSync(path.join(__dirname, c[0]), 'utf8');
     if (txt.indexOf(c[1]) < 0) copyOk = false;
   });
-  ok(copyOk, 'T-10c 五处删除确认文案已改为「移入回收站，30 天内可恢复」');
+  ok(copyOk, 'T-10c 六处删除确认文案已改为「移入回收站，30 天内可恢复」');
   const billPage = fs.readFileSync(path.join(__dirname, 'pages', 'archive-bills', 'archive-bills.js'), 'utf8');
   ok(billPage.indexOf('clearLocal(f.id)') < 0, 'T-10d 账单软删不再清本机金额 / 尾号（彻底删除时才清）');
 

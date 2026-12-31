@@ -34,6 +34,7 @@
 .type-lottery { color: #d97706; background: rgba(217, 119, 6, 0.12); }
 .type-gift { color: #dc2626; background: rgba(220, 38, 38, 0.10); }
 .type-bill { color: #0891b2; background: rgba(8, 145, 178, 0.10); }
+.type-schedule { color: #4f46e5; background: rgba(79, 70, 229, 0.10); }
 .item-title { flex: 1; min-width: 0; font-size: 30rpx; color: var(--label-1); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-meta { display: block; margin-top: 8rpx; font-size: 22rpx; color: var(--label-3); }
 .item-reason { display: block; margin-top: 4rpx; font-size: 21rpx; color: var(--brand); }

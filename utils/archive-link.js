@@ -20,9 +20,9 @@
 const remind = require('./remind');
 const rc = require('./recycle-util');
 
-const DERIVED_KINDS = ['expire', 'return', 'draw', 'birthday', 'bill'];
-const SOURCE_KINDS = ['expire', 'return', 'draw', 'bill']; // 带 sourceId 的派生待办
-const KIND_LABEL = { expire: '到期', return: '还书', draw: '摇号', birthday: '生日', bill: '扣费' };
+const DERIVED_KINDS = ['expire', 'return', 'draw', 'birthday', 'bill', 'course'];
+const SOURCE_KINDS = ['expire', 'return', 'draw', 'bill', 'course']; // 带 sourceId 的派生待办
+const KIND_LABEL = { expire: '到期', return: '还书', draw: '摇号', birthday: '生日', bill: '扣费', course: '上课' };
 const LEAD_OPTIONS = [0, 1, 3, 7, 15, 30, 90]; // 提前天数可选项（当天 / 提前1/3/7/15/30/90天）
 
 function isDemoGuard(demo) { return !!demo; }
@@ -250,6 +250,115 @@ function billDesired(bill) {
   if (bill.autoDebit) return false;
   if (bill.remindOff) return false;
   return true;
+}
+
+// ---------- 课程表（P2-③）：按周上课，课前提醒（可选，默认不派生） ----------
+/** 上课时间 HH:MM（留空按 08:00）；返回 h/m，非法时回退 8:00 */
+function clockOf(course) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String((course && course.startTime) || '').trim());
+  if (!m) return { h: 8, m: 0 };
+  const h = Number(m[1]), mi = Number(m[2]);
+  if (h < 0 || h > 23 || mi < 0 || mi > 59) return { h: 8, m: 0 };
+  return { h: h, m: mi };
+}
+
+/** 下一节该课时间戳：星期（1=周一…7=周日）+ 上课时间，严格大于 now 的最近一次；星期非法返回 0 */
+function courseNextTs(course, now) {
+  const wd = Number(course && course.weekday);
+  if (!(wd >= 1 && wd <= 7)) return 0;
+  const c = clockOf(course);
+  const base = new Date(now || Date.now());
+  const y = base.getFullYear(), mo = base.getMonth(), d = base.getDate();
+  for (let add = 0; add <= 7; add++) {
+    const cand = new Date(y, mo, d + add, c.h, c.m, 0, 0);
+    const jwd = cand.getDay() === 0 ? 7 : cand.getDay();
+    if (jwd !== wd) continue;
+    if (cand.getTime() > base.getTime()) return cand.getTime();
+  }
+  return 0;
+}
+
+function courseTitleOf(course) {
+  const child = String((course && course.childName) || '').trim();
+  const sub = String((course && course.subject) || '').trim();
+  return (child ? child + ' ' : '') + sub + ' 上课';
+}
+
+function coursePayload(course, seq, opts) {
+  const o = opts || {};
+  const days = Math.max(0, Number(course.remindBefore) || 0);
+  const vis = course.visibility === 'only_me' ? 'only_me' : 'core_family';
+  return baseTask({
+    title: courseTitleOf(course),
+    sourceLabel: '课程表',
+    assignee: o.meName || '我',
+    assigneeId: o.meId || '',
+    state: o.meId ? 'active' : 'pending',
+    visibility: vis,
+    dueAt: courseNextTs(course, o.now),
+    kind: 'course',
+    meta: {
+      advanceDays: days,
+      sourceType: 'course',
+      weekday: Number(course.weekday) || 1,
+      period: Number(course.period) || 1,
+      startTime: course.startTime || '',
+      room: course.room || '',
+    },
+    sourceId: String(course.id),
+    sourceSeq: seq || 1,
+    remind: remind.buildLeadRemind(days),
+  });
+}
+
+/** 派生条件：未删 + 开提醒（remind_before 非空且未 remind_off） + 星期合法 */
+function courseDesired(course) {
+  if (!course || !course.id) return false;
+  const wd = Number(course.weekday);
+  if (!(wd >= 1 && wd <= 7)) return false;
+  if (course.remindBefore === null || course.remindBefore === undefined) return false;
+  if (course.remindOff) return false;
+  return true;
+}
+
+function syncCourseTask(taskStore, course, opts) {
+  const o = opts || {};
+  if (!course || !course.id || isDemoGuard(o.demo)) return Promise.resolve({ data: { action: 'skipped' }, error: null });
+  return syncDerived(taskStore, {
+    kind: 'course',
+    sourceId: String(course.id),
+    desired: courseDesired(course),
+    buildPayload: function (seq) { return coursePayload(course, seq, o); },
+  });
+}
+
+/**
+ * 完成课程提醒待办：按「本周 / 下一周同一节课」滚动，生成下一周的上课提醒（新 source_seq）。
+ * 基准时间 = max(待办原定时间, 当前时间)，提前完成也能正确落到下一周；课程已删 / 已关提醒则只收尾不派生。
+ */
+function onCourseTaskDone(task, adapters) {
+  if (!task || task.kind !== 'course' || !sourceIdOf(task)) return Promise.resolve({ data: { handled: false }, error: null });
+  const a = adapters || {};
+  const scheduleStore = require('./schedule-store');
+  const getCourse = a.getCourse || function (id) { return scheduleStore.getCourse(String(id)); };
+  const now = a.now || Date.now();
+  return Promise.resolve(getCourse(String(sourceIdOf(task)))).then(function (r) {
+    if (!r || r.error || !r.data) return { data: { handled: false }, error: null };
+    const course = r.data;
+    if (!courseDesired(course)) return { data: { handled: false }, error: null };
+    const base = Math.max(Number(task.dueAt) || 0, now);
+    if (!a.taskStore) {
+      return { data: { handled: true, nextDueAt: courseNextTs(course, base), task: null }, error: null };
+    }
+    return syncCourseTask(a.taskStore, course, {
+      meId: a.meId || '', meName: a.meName || '我', demo: a.demo, now: base,
+    }).then(function (sr) {
+      if (sr && sr.error) return { data: { handled: true, task: null }, error: sr.error };
+      return { data: { handled: true, task: (sr && sr.data && sr.data.task) || null }, error: null };
+    });
+  }).catch(function (e) {
+    return { data: null, error: { code: 'CLIENT_EXCEPTION', message: (e && e.message) || String(e) } };
+  });
 }
 
 // ---------- 编排实现 ----------
@@ -481,7 +590,7 @@ function restoreConflict(row, rows, selfId) {
 // ---------- 回收站二期：来源状态（孤儿守卫）与级联恢复（L-06） ----------
 
 /** kind → 来源表：同 kind 唯一对应一张表，避免不同表 id 相同串查 */
-const SOURCE_TABLES = { return: 'home_items', expire: 'home_items', draw: 'archive_lottery', bill: 'archive_bills' };
+const SOURCE_TABLES = { return: 'home_items', expire: 'home_items', draw: 'archive_lottery', bill: 'archive_bills', course: 'archive_schedule' };
 
 /**
  * 来源档案状态：active 正常 | deleted 在回收站 | missing 已不存在 | unknown 查询失败（fail-open）
@@ -624,6 +733,14 @@ function onDerivedTaskRemoved(task, adapters) {
       .then(function () { return { data: { handled: true }, error: null }; })
       .catch(function () { return { data: { handled: false }, error: null }; });
   }
+  if (kind === 'course') {
+    const up = a.updateCourse || function (id, patch) {
+      return require('./schedule-store').updateCourse(String(id), patch);
+    };
+    return Promise.resolve(up(String(task.sourceId), { remindOff: true, remindBefore: null }))
+      .then(function () { return { data: { handled: true }, error: null }; })
+      .catch(function () { return { data: { handled: false }, error: null }; });
+  }
   return Promise.resolve({ data: { handled: false }, error: null });
 }
 
@@ -655,6 +772,13 @@ module.exports = {
   billTitleOf: billTitleOf,
   billPayload: billPayload,
   onBillTaskDone: onBillTaskDone,
+  clockOf: clockOf,
+  courseNextTs: courseNextTs,
+  courseTitleOf: courseTitleOf,
+  courseDesired: courseDesired,
+  coursePayload: coursePayload,
+  syncCourseTask: syncCourseTask,
+  onCourseTaskDone: onCourseTaskDone,
   createReturnTask: createReturnTask,
   renewReturnTask: renewReturnTask,
   completeReturnTask: completeReturnTask,

@@ -355,7 +355,7 @@ async function main() {
   ok(appJson.pages.indexOf('pages/archive-bills/archive-bills') >= 0, 'T7j app.json 已注册账单页');
   const arch = require('./pages/archive/archive.js');
   const billsCard = (arch.SCENES || []).filter(function (s) { return s.key === 'bills'; })[0];
-  ok(arch.SCENES.length === 6 && billsCard && billsCard.url === '/pages/archive-bills/archive-bills' && billsCard.status === 'ready', 'T7k 档案页第 6 张场景卡已接入');
+  ok(arch.SCENES.length === 7 && billsCard && billsCard.url === '/pages/archive-bills/archive-bills' && billsCard.status === 'ready', 'T7k 档案页账单场景卡已接入（P2-③ 课程表接入后共 7 张）');
   const detailSrc = fs.readFileSync(path.join(__dirname, 'pages/detail/detail.js'), 'utf8');
   ok(detailSrc.indexOf('onBillTaskDone') >= 0, 'T7l 详情页完成回调已接 onBillTaskDone');
 
