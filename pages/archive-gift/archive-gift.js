@@ -3,6 +3,16 @@
 // 不派生待办、不进 NLP；页面与模块文案避开 Q-07 列出的禁用词（测试做源码扫描）。
 const store = require('../../utils/store');
 const gift = require('../../utils/gift-store');
+const amountHistory = require('../../utils/amount-history');
+
+const AMOUNT_LOCAL_TIP_KEY = 'jiashi_amount_local_tip_v1';
+
+/** 修改记录时间戳 → M/D 展示 */
+function fmtMD(ts) {
+  const d = new Date(Number(ts));
+  if (isNaN(d.getTime())) return '';
+  return (d.getMonth() + 1) + '/' + d.getDate();
+}
 
 function todayStr(nowTs) {
   const d = new Date(nowTs || Date.now());
@@ -185,6 +195,7 @@ Page({
     this.setData({
       sheetVisible: true,
       sheetMode: 'new',
+      amountHist: [],
       form: {
         id: '', belongTo: kid ? kid.id : '', belongName: kid ? kid.name : '',
         giver: '', amount: '', giftDate: todayStr(), note: '',
@@ -201,9 +212,14 @@ Page({
       return;
     }
     const amt = gift.getAmount(raw.id);
+    // 金额修改记录（仅本机、仅自己可见）：新→旧，最多展示 10 条
+    const amountHist = amountHistory.list('g', raw.id).map(function (e) {
+      return { text: gift.fmtYuan(e.f) + ' → ' + gift.fmtYuan(e.t), dateText: fmtMD(e.at) };
+    });
     this.setData({
       sheetVisible: true,
       sheetMode: 'edit',
+      amountHist: amountHist,
       form: {
         id: raw.id,
         belongTo: raw.belongTo || '',
@@ -249,7 +265,15 @@ Page({
         wx.showToast({ title: (res && res.error && res.error.message) || '没保存成功，请再试一次', icon: 'none' });
         return;
       }
-      wx.showToast({ title: '已保存', icon: 'success' });
+      // 首次保存成功：一次性轻提示「金额与修改记录仅存本机」（触点①，只出一次）
+      let tipped = false;
+      try { tipped = !!wx.getStorageSync(AMOUNT_LOCAL_TIP_KEY); } catch (e0) {}
+      if (!tipped) {
+        try { wx.setStorageSync(AMOUNT_LOCAL_TIP_KEY, 1); } catch (e1) {}
+        wx.showToast({ title: '已保存 · 金额与修改记录仅存本机', icon: 'none', duration: 2200 });
+      } else {
+        wx.showToast({ title: '已保存', icon: 'success' });
+      }
       const y = Number(String(f.giftDate || '').slice(0, 4)) || self.data.year;
       self.setData({ sheetVisible: false, year: y, childKey: 'all' });
       self.load();

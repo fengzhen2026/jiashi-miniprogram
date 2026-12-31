@@ -106,6 +106,34 @@ function ok(name, cond, extra) {
   sum = home._diffSummary(oldRow, oldRow, { visibility: 'only_me' });
   ok('可见性变化有摘要', sum && sum.indexOf('可见性') >= 0 && sum.indexOf('仅自己可见') >= 0, sum);
 
+  // 1b 内容留痕分级：共享值记「旧 → 新」；敏感值（本机私密）只记「内容已修改」
+  const sharedRow = { id: 77, owner_id: 'u1', value: '票据号 A123', visibility: 'core_family', family_id: 42 };
+  let sv = home._diffSummary(sharedRow, sharedRow, { value: '票据号 B456' });
+  ok('共享值记旧值新值', sv && sv.indexOf('内容：票据号 A123 → 票据号 B456') >= 0, sv);
+  sv = home._diffSummary(sharedRow, sharedRow, { value: '机密内容', secretLocal: true });
+  ok('共享转私密不记新值明文', sv === '内容已修改', sv);
+  home.setSecretValue(77, '本地密码123');
+  const secretRow = { id: 77, owner_id: 'u1', value: '', visibility: 'only_me', family_id: null };
+  sv = home._diffSummary(secretRow, secretRow, { value: '新密码456' });
+  ok('本机敏感值只记已修改', sv === '内容已修改', sv);
+  sv = home._diffSummary(secretRow, secretRow, { value: '转成共享的明文', secretLocal: false });
+  ok('私密转共享也不记旧密文', sv === '内容已修改', sv);
+  home.setSecretValue(77, '');
+
+  // 1c 到期日 / 照片留痕（遗漏点补充）
+  const expRow = { id: 78, owner_id: 'u1', expire_at: '2026-01-01', visibility: 'core_family', family_id: 42 };
+  let se = home._diffSummary(expRow, expRow, { expireAt: '2026-02-01' });
+  ok('到期日留痕 旧→新', se && se.indexOf('到期日：2026-01-01 → 2026-02-01') >= 0, se);
+  se = home._diffSummary(expRow, expRow, { expireAt: '' });
+  ok('到期日清空记「→ 空」', se && se.indexOf('到期日：2026-01-01 → 空') >= 0, se);
+  const phRow = { id: 79, owner_id: 'u1', photo_key: 'ph1', visibility: 'core_family', family_id: 42 };
+  let sp = home._diffSummary(phRow, phRow, { photoKey: 'ph2' });
+  ok('照片更换记事件', sp && sp.indexOf('照片已更换') >= 0, sp);
+  sp = home._diffSummary(phRow, phRow, { photoKey: '' });
+  ok('照片移除记事件', sp && sp.indexOf('照片已移除') >= 0, sp);
+  sp = home._diffSummary({ id: 80, owner_id: 'u1', visibility: 'only_me' }, {}, { photoKey: 'ph9' });
+  ok('照片添加记事件', sp && sp.indexOf('照片已添加') >= 0, sp);
+
   // 2 普通编辑顺序：读旧 → update → history.insert
   calls.length = 0;
   let r = await store.update(1, { location: '书房抽屉' });
@@ -213,6 +241,17 @@ function ok(name, cond, extra) {
   row1 = tableData.home_items.find(x => x.id === 1);
   ok('同名更新路径可改归属', !r13.error && row1.belong_to === 'u2', row1);
   ok('同名更新路径不改可见性（防静默降权）', row1.visibility === 'core_family', row1);
+
+  // 13 历史保留上限：超过 50 条只留最近 50，清理的是最旧条目
+  tableData.home_item_history.length = 0;
+  for (let i = 0; i < 55; i++) {
+    tableData.home_item_history.push({ id: 1000 + i, item_id: 3, owner_id: 'u1', visibility: 'only_me', family_id: null, action: 'edit', to_value: 'r' + i, actor_name: '爸爸', created_at: now });
+  }
+  tableData.home_items.push({ id: 3, owner_id: 'u1', owner_name: '爸爸', title: '压测条目', visibility: 'only_me', created_at: now, updated_at: now });
+  const rT = await store.update(3, { note: '触发上限清理' });
+  const h3 = tableData.home_item_history.filter(x => x.item_id === 3);
+  ok('历史保留上限50（55+1 → 50）', !rT.error && h3.length === 50, h3.length);
+  ok('清理的是最旧条目', h3.every(x => Number(x.id) >= 1006), h3.map(x => x.id).sort((a, b) => a - b).slice(0, 3));
 
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

@@ -4,7 +4,17 @@ const store = require('../../utils/store');
 const bill = require('../../utils/bill-store');
 const gift = require('../../utils/gift-store');
 const archiveLink = require('../../utils/archive-link');
+const amountHistory = require('../../utils/amount-history');
 const taskStore = store.createTaskStore();
+
+const AMOUNT_LOCAL_TIP_KEY = 'jiashi_amount_local_tip_v1';
+
+/** 修改记录时间戳 → M/D 展示 */
+function fmtMD(ts) {
+  const d = new Date(Number(ts));
+  if (isNaN(d.getTime())) return '';
+  return (d.getMonth() + 1) + '/' + d.getDate();
+}
 
 const TYPE_TABS = [
   { v: 'subscription', label: '订阅' },
@@ -168,9 +178,14 @@ Page({
     const row = all.filter(function (x) { return String(x.id) === String(id); })[0];
     if (!row) return;
     if (!row.canEdit) { wx.showToast({ title: '家人共享的记录只有创建者能改', icon: 'none' }); return; }
+    // 金额修改记录（仅本机、仅自己可见）：新→旧，最多展示 10 条
+    const amountHist = amountHistory.list('b', row.id).map(function (e) {
+      return { text: gift.fmtYuan(e.f) + ' → ' + gift.fmtYuan(e.t), dateText: fmtMD(e.at) };
+    });
     this.setData({
       sheetVisible: true,
       sheetMode: 'edit',
+      amountHist: amountHist,
       form: {
         id: row.id,
         billType: row.billType,
@@ -252,6 +267,8 @@ Page({
     };
     const fam = store.getFamilyContext() || {};
     const isNew = this.data.sheetMode === 'new';
+    // 编辑且填了金额：云端更新前取本机旧值（record 内部自判有效性）
+    const oldAmt = (!isNew && amt > 0) ? bill.localAmountOf(f.id) : 0;
     const p = isNew ? bill.createBill(payload) : bill.updateBill(f.id, payload);
     return Promise.resolve(p).then(function (res) {
       if (!res || res.error) {
@@ -259,7 +276,8 @@ Page({
         return;
       }
       const saved = res.data;
-      // 云成功后再写本机（金额共用金额 map 的 b:<id>，尾号独立键）
+      // 云成功后再写本机（金额共用金额 map 的 b:<id>，尾号独立键）；修改记录随金额一并只落本机
+      if (!isNew && amt > 0) amountHistory.record('b', saved.id, oldAmt, amt);
       bill.setLocalAmount(saved.id, amt);
       bill.setLocalTail(saved.id, pt.value);
       return archiveLink.syncBillTask(taskStore, saved, {
@@ -267,7 +285,17 @@ Page({
       }).then(function (sr) {
         if (sr && sr.error) wx.showToast({ title: '已保存，但扣费提醒待办没同步成功', icon: 'none' });
         else if (payload.remindOff === false && !payload.autoDebit && payload.status === 'active') wx.showToast({ title: '已保存，到期会提醒', icon: 'success' });
-        else wx.showToast({ title: '已保存', icon: 'success' });
+        else {
+          // 首次保存成功：一次性轻提示「金额与修改记录仅存本机」（触点①，只出一次）
+          let tipped = false;
+          try { tipped = !!wx.getStorageSync(AMOUNT_LOCAL_TIP_KEY); } catch (e0) {}
+          if (!tipped) {
+            try { wx.setStorageSync(AMOUNT_LOCAL_TIP_KEY, 1); } catch (e1) {}
+            wx.showToast({ title: '已保存 · 金额与修改记录仅存本机', icon: 'none', duration: 2200 });
+          } else {
+            wx.showToast({ title: '已保存', icon: 'success' });
+          }
+        }
         self.setData({ sheetVisible: false });
         self.load();
       });

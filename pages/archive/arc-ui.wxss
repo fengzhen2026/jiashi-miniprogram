@@ -112,3 +112,12 @@
 .arc-switch-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20rpx; }
 .arc-switch-txt { font-size: 26rpx; color: var(--label-1); }
 .arc-switch-sub { display: block; font-size: 21rpx; color: var(--label-3); margin-top: 4rpx; }
+
+/* 金额修改记录区块（仅本机、仅自己可见） */
+.ah-block { margin-top: 12rpx; padding: 12rpx 16rpx; background: var(--bg-sunken); border-radius: 12rpx; }
+.ah-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8rpx; }
+.ah-title { font-size: 24rpx; color: var(--label-2); font-weight: 500; }
+.ah-tag { font-size: 20rpx; color: var(--label-3); }
+.ah-row { display: flex; align-items: center; justify-content: space-between; padding: 6rpx 0; }
+.ah-txt { font-size: 24rpx; color: var(--label-1); }
+.ah-date { font-size: 22rpx; color: var(--label-3); }

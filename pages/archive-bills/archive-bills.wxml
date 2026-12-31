@@ -140,6 +140,16 @@
         <text class="arc-label">金额（可选，只在本机）</text>
         <input class="arc-input" type="digit" placeholder="如：25" placeholder-class="arc-input-ph" value="{{form.amount}}" data-field="amount" bindinput="onInput" />
         <text class="arc-l3">金额和尾号只保存在本机，不上传，也不会写进待办提醒。</text>
+        <view wx:if="{{sheetMode === 'edit' && amountHist.length}}" class="ah-block">
+          <view class="ah-head">
+            <text class="ah-title">金额修改记录</text>
+            <text class="ah-tag">仅自己可见</text>
+          </view>
+          <view class="ah-row" wx:for="{{amountHist}}" wx:key="index">
+            <text class="ah-txt">{{item.text}}</text>
+            <text class="ah-date">{{item.dateText}}</text>
+          </view>
+        </view>
       </view>
       <view class="arc-field">
         <text class="arc-label">备注（取消入口 / 账号说明，可选）</text>

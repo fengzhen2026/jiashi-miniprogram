@@ -258,10 +258,38 @@ Page({
   showMoneyLocal() {
     wx.showModal({
       title: '金额与额度仅存本机',
-      content: '记录里的金额、信贷/账号额度只保存在这台手机，不上传云端，家人端也看不到（回执里带金额的内容，家人看到的是「已完成」）。换手机、重装或清缓存后会丢失，重新录入即可。',
+      content: '记录里的金额、信贷/账号额度只保存在这台手机，不上传云端，家人端也看不到（回执里带金额的内容，家人看到的是「已完成」）。编辑金额时会留下修改记录，同样只在这台手机、只有你自己可见。换手机、重装或清缓存后会丢失，可在下方「复制金额清单」先备份。',
       showCancel: false,
       confirmText: '知道了'
     });
+  },
+
+  // 复制金额清单：把本机金额（压岁钱 + 账单）汇总成文本进剪贴板，换手机前的自救备份
+  copyAmounts() {
+    if (this.data.demoMode) { wx.showToast({ title: '演示模式没有正式金额数据', icon: 'none' }); return; }
+    const giftStore = require('../../utils/gift-store');
+    const billStore = require('../../utils/bill-store');
+    const fmt = giftStore.fmtYuan;
+    Promise.all([giftStore.listGifts(), billStore.listBills()]).then(function (rs) {
+      const gifts = (rs[0] && !rs[0].error && rs[0].data) || [];
+      const bills = (rs[1] && !rs[1].error && rs[1].data) || [];
+      const lines = ['家序金额清单（仅本机数据备份）', ''];
+      gifts.forEach(function (g) {
+        if (!g.canEdit) return;
+        const n = giftStore.getAmount(g.id);
+        if (n > 0) lines.push('压岁钱 ' + g.giftDate + ' ' + g.giver + ' ' + fmt(n));
+      });
+      bills.forEach(function (b) {
+        if (!b.canEdit) return;
+        const n = billStore.localAmountOf(b.id);
+        if (n > 0) lines.push('账单 ' + b.title + ' ' + fmt(n));
+      });
+      if (lines.length <= 2) { wx.showToast({ title: '没有可备份的本机金额', icon: 'none' }); return; }
+      wx.setClipboardData({
+        data: lines.join('\n'),
+        success: function () { wx.showToast({ title: '已复制到剪贴板', icon: 'success' }); },
+      });
+    }).catch(function () { wx.showToast({ title: '没取到数据，请稍后再试', icon: 'none' }); });
   },
 
   showPrivacy() {

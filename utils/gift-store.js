@@ -14,6 +14,7 @@
 const { cloud } = require('./cloud');
 const fkeys = require('./family-keys');
 const rc = require('./recycle-util');
+const amountHistory = require('./amount-history');
 
 const KEY_LIVE = 'jiashi_archive_amount_v1';
 const KEY_DEMO = 'demo_archive_amount_v1';
@@ -114,6 +115,8 @@ function getAmount(id, demo) {
 }
 function removeAmount(id, demo) {
   if (id === null || id === undefined || id === '') return false;
+  // 金额键销毁路径（硬删降级 / 彻底删除 / 过期清理）：修改记录随金额键一并清（软删路径不进来）
+  amountHistory.clear('g', id);
   const m = readAmounts(demo);
   const p = localKey('g', id);
   const legacy = String(id);
@@ -347,6 +350,8 @@ function updateGift(id, patch) {
   return requireSession().then(function (ctx) {
     if (ctx.error) return { data: null, error: ctx.error };
     const me = ctx.session.user ? ctx.session.user.id : '';
+    // 编辑金额：旧值在云端更新前取（record 内部自判 from>0 且 from!==to，演示模式不记）
+    const oldAmount = hasAmount ? getAmount(id) : 0;
     const row = { updated_at: nowIso() };
     if (p.giver !== undefined) {
       const g = norm(p.giver).slice(0, 20);
@@ -374,7 +379,11 @@ function updateGift(id, patch) {
       if (r.error) return { data: null, error: r.error };
       const affected = Array.isArray(r.data) ? r.data : [];
       if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
-      if (hasAmount) setAmount(id, amountVal);
+      if (hasAmount) {
+        // 云端成功后才记变更+写本机金额：失败时两者都不产生（record 内部自判有效性）
+        amountHistory.record('g', id, oldAmount, amountVal);
+        setAmount(id, amountVal);
+      }
       return { data: rowToGift(affected[0], me), error: null };
     }));
   });

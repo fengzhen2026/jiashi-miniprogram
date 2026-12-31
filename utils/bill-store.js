@@ -15,6 +15,7 @@
 const { cloud } = require('./cloud');
 const fkeys = require('./family-keys');
 const gift = require('./gift-store');
+const amountHistory = require('./amount-history');
 const rc = require('./recycle-util');
 
 const KEY_TAIL_LIVE = 'jiashi_archive_channel_tail_v1';
@@ -134,9 +135,10 @@ function parseTail(input) {
   return { ok: true, value: s, message: '' };
 }
 
-/** 删除账单时一并清掉本机金额与尾号 */
+/** 删除账单时一并清掉本机金额与尾号；修改记录随金额键一并清（软删路径不进来） */
 function clearLocal(id, demo) {
   let changed = false;
+  amountHistory.clear('b', id);
   const m = gift.readAmounts(demo);
   const k = id === null || id === undefined || id === '' ? '' : gift.localKey('b', id);
   if (k && Object.prototype.hasOwnProperty.call(m, k)) { delete m[k]; changed = gift.writeAmounts(m, demo); }

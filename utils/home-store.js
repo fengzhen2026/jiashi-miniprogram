@@ -860,12 +860,24 @@ function diffSummary(oldRow, newRow, patch) {
       parts.push('归属：' + (patch.belongFromName || b || '自己') + ' → ' + (patch.belongToName || a || '自己'));
     }
   }
-  // 安全红线 1：value 永不进历史明文，只记「内容已修改」。
+  // 安全红线 1：敏感值（本机私密模式）永不进历史明文，只记「内容已修改」。
   // 有效值口径：云端行值 ‖ 本地 secret（敏感值云端恒空，需从本地取旧值比对）
+  // 遗漏点②修正：非敏感共享值例外，记「旧 → 新」供家人对质（共享值已过 checkValueRedline，无密码词）。
+  // 判定口径：新值敏感 = patch.secretLocal === true（含共享转私密，防新密码泄入历史）；
+  //          旧值敏感 = 云端值为空且本机存在密文（secretLocal 恒存空串，本机有值即敏感）。
   if (patch.value !== undefined) {
-    const before = norm(oldRow.value) || getSecretValue(oldRow.id);
+    const localOld = norm(getSecretValue(oldRow.id));
+    const before = norm(oldRow.value) || localOld;
     const after = norm(patch.value);
-    if (before !== after) parts.push('内容已修改');
+    if (before !== after) {
+      const oldIsSecret = !norm(oldRow.value) && !!localOld;
+      const newIsSecret = patch.secretLocal === true;
+      if (oldIsSecret || newIsSecret) {
+        parts.push('内容已修改');
+      } else {
+        parts.push('内容：' + (before || '空').slice(0, 60) + ' → ' + (after || '空').slice(0, 60));
+      }
+    }
   }
   // 平台账号：历史共享可见，只记脱敏后的值（手机号 138****5678，邮箱/微信号原样）
   if (patch.account !== undefined) {
@@ -874,6 +886,18 @@ function diffSummary(oldRow, newRow, patch) {
     if (before !== after) {
       parts.push('平台账号：' + (before ? maskAccount(before) : '空') + ' → ' + (after ? maskAccount(after) : '空'));
     }
+  }
+  // 到期日：提醒关键字段，改错会错过续期，记「旧 → 新」（日期明文非敏感）
+  if (patch.expireAt !== undefined) {
+    const b = String(norm(oldRow.expire_at) || '').slice(0, 10);
+    const a = String(norm(patch.expireAt) || '').slice(0, 10);
+    if (b !== a) parts.push('到期日：' + (b || '空') + ' → ' + (a || '空'));
+  }
+  // 照片：证据类内容，只记事件不记存储键明文
+  if (patch.photoKey !== undefined) {
+    const b = norm(oldRow.photo_key);
+    const a = norm(patch.photoKey);
+    if (b !== a) parts.push(!a ? '照片已移除' : (!b ? '照片已添加' : '照片已更换'));
   }
   if (!parts.length) return null;
   return parts.join('；');
@@ -892,6 +916,26 @@ function historyRow(item, action, summary, actor, patch, detail) {
     to_value: summary || null,
     actor_name: actor || '', created_at: nowIso(),
   };
+}
+
+// 历史保留上限：每条家藏只留最近 50 条事件（展示 20 条，留缓冲）；insert 成功后异步清理最旧的。
+// 只用 select/eq/delete 组合（云库封装无 limit/offset/lt），靠客户端排序算出待删行。
+const HIST_KEEP = 50;
+function trimHistory(itemId) {
+  return cloud.database.from('home_item_history').select('id').eq('item_id', Number(itemId)).then(function (r) {
+    if (r && r.error) return { data: null, error: r.error };
+    const rows = (r && Array.isArray(r.data)) ? r.data : [];
+    if (rows.length <= HIST_KEEP) return { data: { trimmed: 0 }, error: null };
+    rows.sort(function (a, b) { return Number(b.id) - Number(a.id); });
+    const stale = rows.slice(HIST_KEEP);
+    return Promise.all(stale.map(function (row) {
+      return cloud.database.from('home_item_history').delete().eq('id', Number(row.id));
+    })).then(function (drs) {
+      const failed = drs.filter(function (d) { return d && d.error; }).length;
+      if (failed) return { data: { trimmed: stale.length - failed }, warning: '部分旧历史未清理' };
+      return { data: { trimmed: stale.length }, error: null };
+    });
+  });
 }
 
 function rowToItem(row, me) {
@@ -1208,6 +1252,10 @@ function createStore() {
                 const hrow = historyRow(saved, 'edit', summary, actor, patch, belongDetail);
                 extra.push(safe(cloud.database.from('home_item_history').insert(hrow).then(function (hr) {
                   return { logError: hr && hr.error ? hr.error : null };
+                })));
+                // 历史保留上限：insert 成功后异步清理（失败不阻断主流程，仅 warning）
+                extra.push(safe(trimHistory(Number(id)).then(function (tr) {
+                  return tr && tr.warning ? { trimWarning: tr.warning } : tr;
                 })));
               }
               // 单条编辑改位置：补写旧位置索引（batch_id 留空，与批量整理区分；可见性沿用旧行，绝不因改共享而提升旧位置可见范围）

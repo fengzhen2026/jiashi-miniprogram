@@ -70,6 +70,11 @@
       <text class="menu-text">金额与额度仅存本机</text>
       <text class="menu-value">说明 ›</text>
     </view>
+    <view class="menu-item" bindtap="copyAmounts">
+      <text class="menu-icon">📋</text>
+      <text class="menu-text">复制金额清单（换手机前备份）</text>
+      <text class="menu-value">›</text>
+    </view>
     <view class="menu-item" bindtap="exportData">
       <text class="menu-icon">📤</text>
       <text class="menu-text">导出全部数据</text>
