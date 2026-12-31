@@ -5,6 +5,9 @@ const weather = require('../../utils/weather');
 const push = require('../../utils/push');
 const remind = require('../../utils/remind');
 const overdueUtil = require('../../utils/overdue');
+const repeatEngine = require('../../utils/repeat');
+const amountEngine = require('../../utils/amount');
+const taskAmount = require('../../utils/task-amount');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -155,6 +158,8 @@ Page({
     // 完成事务回执弹层：自定义弹窗替代原生 showModal，支持推荐 chip、浅色 placeholder、一键清空。
     // keyboardHeight 用于键盘弹起时把弹层推到键盘上方，避免「确定完成」按钮被遮挡。
     completeVisible: false, receiptText: '', receiptSuggestions: [], receiptSuggestLabel: '推荐', keyboardHeight: 0,
+    // 周期任务完成后：下期已创建 → 显示「开启下期提醒」入口（绑定下期 taskId）
+    nextRemind: null,
     // 删除成功回执：自绘弹层，给出回收站入口；删除后不再立即返回。
     deleteDoneVisible: false,
     // 任务转交：自绘带头像成员抽屉，替代 wx.showActionSheet（纯文本/含自己/最多 6 项）。
@@ -517,27 +522,31 @@ Page({
     if (task.repeat) {
       wx.showModal({
         title: '清除时间',
-        content: '这是周期事务（' + task.repeat + '）。清除时间后，完成时将不再自动排下一次。确认清除？',
+        content: '这是周期事务（' + task.repeat + '）。清除时间后将同时暂停重复（不再自动排下一次、日历不再投影）。确认清除？',
         confirmColor: '#b42318',
-        success(res) { if (res.confirm) self._setDue(0, false); },
+        success(res) { if (res.confirm) self._setDue(0, false, { clearRepeat: true }); },
       });
       return;
     }
     this._setDue(0, false);
   },
 
-  _setDue(ts, hasClock) {
+  _setDue(ts, hasClock, opts) {
     const self = this;
     // 已完成事务属归档态，不允许再改时间；要改须先「重新打开」。
     if (!this.data.task || this.data.task.state === 'done') return;
+    const clearRepeat = !!(opts && opts.clearRepeat) && !ts;
     const dueText = ai.formatDue(ts, hasClock, '');
-    taskStore.update(this.data.taskId, { dueAt: ts, dueText: dueText })
+    const patch = { dueAt: ts, dueText: dueText };
+    // 清除时间并暂停重复：同步清掉重复词/规则/幂等键，避免角标与日历投影残留
+    if (clearRepeat) { patch.repeat = ''; patch.repeatRule = ''; patch.periodKey = ''; }
+    taskStore.update(this.data.taskId, patch)
       .then(function () {
         const signer = self.signerName();
         const actorId = self.realActor().id;
         const logText = ts
           ? signer + ' 将时间改为 ' + dueText
-          : signer + ' 清除了时间';
+          : (clearRepeat ? signer + ' 清除了时间并暂停重复' : signer + ' 清除了时间');
         return taskStore.addLog(self.data.taskId, logText, 'due', actorId);
       })
       .then(function () {
@@ -679,12 +688,21 @@ Page({
     // 命中任务词才预填第一专项词；未命中留空，不替用户猜兜底词。
     // 预填是「建议」而非代决定：提示文案明确告知，用户可直接改或点 chip 覆盖。
     const matched = hasReceiptMatch(task);
+    // 本机金额：有记录时预填回执（金额只存本机，不随日志上云）
+    const amt = taskAmount.resolveAmount(task);
+    let receiptText = matched ? (suggestions[0] || '') : '';
+    if (amt > 0) {
+      const amtText = '已付 ' + amountEngine.formatAmount(amt);
+      receiptText = receiptText ? (receiptText + '，' + amtText) : amtText;
+    }
     this.setData({
       completeVisible: true,
-      receiptText: matched ? (suggestions[0] || '') : '',
-      receiptHint: matched
-        ? '已按这件事预填一句回执，可直接修改'
-        : '写一句回执让家人知道结果，不填记为「已完成」',
+      receiptText: receiptText,
+      receiptHint: amt > 0
+        ? '已按本机金额预填，金额只存本机'
+        : (matched
+          ? '已按这件事预填一句回执，可直接修改'
+          : '写一句回执让家人知道结果，不填记为「已完成」'),
       receiptSuggestions: suggestions,
       // 命中任务词才称「按这件事推荐」，否则是通用兜底，避免误导。
       receiptSuggestLabel: matched ? '按这件事推荐' : '常用回执',
@@ -743,34 +761,77 @@ Page({
     const self = this;
     const task = this.data.task;
     const who = this.actingAs();
-    const logText = this.signerName() + ' 完成，回执：' + receipt;
+    // 金额脱敏：回执含金额时不写入云端日志（金额只存本机），日志退化为「已完成」
+    const displayReceipt = amountEngine.hasAmount(receipt) ? '已完成' : receipt;
+    const logText = this.signerName() + ' 完成，回执：' + displayReceipt;
     // 无人接就完成时，把负责人补成当前执行身份，避免留下无主的已完成事务。
     const patch = { state: 'done' };
     if (!task.assigneeId) { patch.assignee = who.name; patch.assigneeId = who.id; }
     this._busy = true;
     taskStore.update(this.data.taskId, patch)
-      .then(function () { return taskStore.addLog(self.data.taskId, logText, 'complete', self.realActor().id); })
       .then(function () {
-        if (!task.repeat || !task.dueAt) return null;
-        var next = store.nextDueAt(task.dueAt, task.repeat);
+        // 本期金额记入本机（回执里手写的金额优先，否则沿用任务金额）；同时刷新系列模板
+        const rec = amountEngine.extractAmount(receipt);
+        const amt = rec.amount > 0 ? rec.amount : taskAmount.resolveAmount(task);
+        const sid = task.seriesId || task.id;
+        if (amt > 0) {
+          taskAmount.setAmount(task.id, amt, sid);
+          taskAmount.setSeriesAmount(sid, amt);
+        }
+        return taskStore.addLog(self.data.taskId, logText, 'complete', self.realActor().id);
+      })
+      .then(function () {
+        if (!task.dueAt) return null;
+        // 统一规则引擎：锚点日固定，31 号 / 季度 31 号不漂移；旧数据无 repeatRule 时按 dueAt 懒推断。
+        var repeatRule = repeatEngine.parseRepeatRule(task.repeatRule || task.repeat_rule || task.repeat, task.dueAt);
+        if (!repeatRule) return null;
+        var next = store.nextDueAt(task.dueAt, task.repeat, repeatRule);
         var guard = 0;
         // 若原截止时间已过去，向后滚动到最近的未来周期，避免生成已过期的下次。
         while (next && next <= Date.now() && guard < 500) {
-          next = store.nextDueAt(next, task.repeat);
+          next = store.nextDueAt(next, task.repeat, repeatRule);
           guard++;
         }
         if (!next) return null;
+        var seriesId = task.seriesId || task.id || '';
+        // 下期继承上期提醒规则：状态重置为待触发（完成会把上期置 cancelled，原样带过去下期不会提醒）
+        var nextRemind = undefined;
+        if (task.remind && Array.isArray(task.remind.rules)) {
+          nextRemind = Object.assign({}, task.remind, {
+            states: task.remind.rules.map(function () { return 'pending'; }),
+            status: 'active',
+          });
+        }
         return taskStore.create({
-          title: task.title, note: task.note || '', location: task.location || '',
+          title: task.title, note: amountEngine.stripAmount(task.note || ''), location: task.location || '',
           assignee: task.assignee, assigneeId: task.assigneeId || '',
           visibility: task.visibility, viewType: 'todo',
           state: task.assigneeId && task.assigneeId === who.id ? 'active' : 'pending',
           dueAt: next, dueText: ai.formatDue(next, true, ''),
-          repeat: task.repeat, rawText: task.rawText || '', force: true,
+          repeat: repeatRule.text || task.repeat, rawText: task.rawText || '', force: true,
+          repeatRule: JSON.stringify(repeatRule), seriesId: seriesId,
+          periodKey: repeatEngine.buildPeriodKey(seriesId, repeatRule, next),
+          remind: nextRemind,
         });
       })
       .then(function (result) {
         self._busy = false;
+        var nextTask = null;
+        if (result && result.data) {
+          if (result.data.id) nextTask = result.data;
+          else if (result.data.conflict && result.data.existing && result.data.existing.id) nextTask = result.data.existing;
+        }
+        if (nextTask) {
+          self._nextTask = nextTask;
+          // 下期继承本期金额（只写本机；本期未存金额时回执不预填）
+          const amt = taskAmount.resolveAmount(task);
+          if (amt > 0 && result.data.id) taskAmount.setAmount(nextTask.id, amt, task.seriesId || task.id);
+          // 续订入口后移：下期已创建有了 id，才显示「开启下期提醒」（不在回执内放按钮）
+          self.setData({ nextRemind: { taskId: nextTask.id, dueText: nextTask.dueText || '', on: false } });
+        } else {
+          self._nextTask = null;
+          self.setData({ nextRemind: null });
+        }
         if (result && result.data && !result.data.conflict) {
           wx.showToast({ title: '已完成，下次已排', icon: 'none' });
         } else {
@@ -778,6 +839,25 @@ Page({
         }
         self.loadTask();
       }, function () { self._busy = false; });
+  },
+
+  // 开启下期提醒：必须在 tap 同步栈内触发订阅授权，成功后用下期 taskId 生成并同步计划
+  enableNextRemind() {
+    const next = this.data.nextRemind;
+    const task = this._nextTask;
+    if (!next || !next.taskId || !task) return;
+    const self = this;
+    push.requestAuth().then(function (ok) {
+      if (!ok) {
+        wx.showToast({ title: '未授权，下期仍会创建但不会推送', icon: 'none' });
+        return;
+      }
+      return push.syncTaskPlans(task, remind).then(function (r) {
+        const on = !!(r && r.ok);
+        self.setData({ 'nextRemind.on': on });
+        wx.showToast({ title: on ? '已开启下期提醒' : '已授权，登录后生效', icon: on ? 'success' : 'none' });
+      });
+    }).catch(function () {});
   },
 
   // 重新打开：把归档事务拉回进行中，恢复时间编辑与交接能力。

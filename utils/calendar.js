@@ -2,8 +2,8 @@
 // 职责：把一个事务的 dueAt + repeat 规则，展开成「某年某月」内命中的日期列表。
 // 设计约定（2026-12-13 确认）：
 //   - 重复事项在月视图做「投影」，即把规则展开到当月多个日期格；
-//   - 但「每学期」不做投影（学期起止不固定，按 6 个月近似会算错日子），
-//     只在原始 dueAt 那天显示一次，由页面在清单里保留「每学期」角标提示；
+//   - 每学期投影规则已升级：以 dueAt 月日为第一档、±6 个月为另一档（默认 9/1 与 3/1），
+//     与 utils/repeat.js 的 semester 规则对齐；每半年同步支持。
 //   - 投影不回溯到事务创建月之前（cur < 起始月直接返回空），避免「事还没记，日历上先有了」。
 
 const WEEK_MAP = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 0, '天': 0 };
@@ -64,6 +64,22 @@ function expandRepeat(dueAt, repeat, year, month, extra) {
     if (cur < dm) return [];
     const diff = ((month - dueM) % 12 + 12) % 12;
     if (diff % 3 === 0) return [Math.min(dueD, total)];
+    return [];
+  }
+
+  if (r === '每半年') {
+    if (cur < dm) return [];
+    const diff = ((month - dueM) % 12 + 12) % 12;
+    if (diff % 6 === 0) return [Math.min(dueD, total)];
+    return [];
+  }
+
+  // 每学期：以 dueAt 的月日为第一档，±6 个月为另一档（默认即 9/1 与 3/1）
+  if (r === '每学期') {
+    if (cur < dm) return [];
+    const pairM = ((dueM + 5) % 12) + 1;
+    if (month === dueM) return [Math.min(dueD, total)];
+    if (month === pairM) return [Math.min(dueD, total)];
     return [];
   }
 

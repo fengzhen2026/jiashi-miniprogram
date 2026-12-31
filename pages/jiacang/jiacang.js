@@ -3,6 +3,7 @@
 const home = require('../../utils/home-store');
 const fkeys = require('../../utils/family-keys');
 const nameKit = require('../../utils/family-name-kit');
+const quota = require('../../utils/quota');
 
 const VIS_LABEL = { only_me: '🔒 仅自己', core_family: '家人可见', family: '家人可见' };
 // 切家说明条：仅「所属家庭 ≥2 且本会话切过家」出现，用户关闭后本机不再打扰
@@ -70,7 +71,8 @@ function isWrongModePresetCat(cat, mode) {
   return mode === 'info' ? CAT_ITEM_ONLY.indexOf(c) >= 0 : CAT_INFO_ONLY.indexOf(c) >= 0;
 }
 // 密码/口令类标题硬兜底：即使未选分类或未点推荐词，默认也仅本机保存
-function isSecretTitle(t) { return /密码|口令/.test(home._norm(t)); }
+// 敏感标题硬兜底：密码/口令 + 额度类（额度|信用卡|白条|花呗|余额|信贷）强制仅存本机，除非用户显式勾选共享
+function isSecretTitle(t) { return /密码|口令/.test(home._norm(t)) || quota.isQuotaTitle(home._norm(t)); }
 // 信息模式专属分类推断：不走物品 CATEGORY_RULES，避免「合同→证件」「票据→文件」「手机号→数码」错配
 function guessInfoCategory(title) {
   const t = home._norm(title);
@@ -125,6 +127,8 @@ function computeSecretFields(st) {
     secretShared: shared,
     localSecretLock: nextLock,
     valuePlaceholder: valuePlaceholder(cat, baseSens),
+    // 额度快照区块仅信息模式且名称命中额度类关键词时出现
+    quotaApplicable: isInfo && quota.isQuotaTitle(title),
   };
 }
 
@@ -249,6 +253,11 @@ Page({
     localSecretLock: false,
     members: [],
     showRecommend: false,
+    // 额度快照（B 类状态数值）：仅信息模式 + 额度类名称出现；值只存本机
+    quotaApplicable: false,
+    quota: { total: '', remaining: '', thresholdPct: '20' },
+    quotaSaved: false,
+    quotaReview: false,
     // 变更历史与收口菜单
     activeMenuId: null,
     historyOpen: false,
@@ -268,7 +277,11 @@ Page({
     undoVisible: false,
   },
 
-  onLoad() { this.resetForm(); },
+  onLoad(options) {
+    this.resetForm();
+    const qid = options && options.quotaEdit;
+    if (qid) this._pendingQuotaEdit = qid;
+  },
   dismissPrivateNotice() {
     try { wx.setStorageSync(PRIVATE_NOTICE_DISMISSED_KEY, true); } catch (e) {}
     this.setData({ privateNotice: false, privateNoticeEligible: false });
@@ -325,6 +338,11 @@ Page({
       self.applyView();
       self.refreshSuggests();
       self.loadMembersBestEffort();
+      if (self._pendingQuotaEdit) {
+        const pid = self._pendingQuotaEdit;
+        self._pendingQuotaEdit = null;
+        self.openEdit({ currentTarget: { dataset: { id: pid } } });
+      }
       return home.createStore().listOld();
     }).then(function (oldRes) {
       if (self._epoch !== epoch || !oldRes) return;
@@ -715,6 +733,8 @@ Page({
       valuePlaceholder: '如：保单号 / 车牌号 / 证件号',
       showCustomSpace: false, customSpaceName: '', noteOpen: false,
       moreOpen: false, moreGroups: [], modeHintOpen: false,
+      quota: { total: '', remaining: '', thresholdPct: '20' },
+      quotaSaved: false, quotaReview: false,
     });
     this._refreshByMode(); // 按 lastType 收敛分类白名单 + 推荐词池（修复 G/I）
   },
@@ -733,6 +753,7 @@ Page({
     const si = this.data.spaces.indexOf(it.space);
     const localSecretVal = it.type === 'info' ? home.getSecretValue(it.id) : '';
     const fromLocalOnly = it.type === 'info' && !it.value && !!localSecretVal;
+    const q = quota.get(it.id);
     this._applySecretPatch({
       editorOpen: true,
       editId: it.id,
@@ -756,6 +777,12 @@ Page({
       spaceIndex: si >= 0 ? si : 8,
       spaceSuggestion: '', categorySuggestion: '',
       titleSuggestions: [], locationSuggestions: [], moreOpen: false,
+      quota: q ? {
+        total: String(q.total), remaining: String(q.remaining),
+        thresholdPct: String(q.thresholdPct),
+      } : { total: '', remaining: '', thresholdPct: '20' },
+      quotaSaved: !!q,
+      quotaReview: !!(q && q.reviewDays > 0),
     });
     this._refreshByMode(); // 编辑时分类白名单按记录类型收敛（修复 G）
   },
@@ -1013,6 +1040,14 @@ Page({
   },
 
   onValueInput(e) { this._applySecretPatch({ 'form.value': e.detail.value }); },
+  onQuotaInput(e) {
+    const field = e.currentTarget.dataset.field;
+    if (!field) return;
+    const patch = {};
+    patch['quota.' + field] = e.detail.value;
+    this.setData(patch);
+  },
+  toggleQuotaReview() { this.setData({ quotaReview: !this.data.quotaReview }); },
   onValueBlur(e) {
     const red = home.checkValueRedline(e.detail.value);
     if (red) wx.showToast({ title: red.message, icon: 'none' });
@@ -1154,6 +1189,11 @@ Page({
     }
     const red = home.checkValueRedline(f.value);
     if (red) { wx.showToast({ title: red.message, icon: 'none' }); return; }
+    // 额度快照数值边界（仅本机）：填了任一数值才校验，异常值直接拦截，不入库
+    if (isInfo && this.data.quotaApplicable && this._quotaFilled()) {
+      const qv = quota.validate(this.data.quota);
+      if (!qv.ok) { wx.showToast({ title: qv.message, icon: 'none' }); return; }
+    }
     if (isWrongModePresetCat(f.category, isInfo ? 'info' : 'item')) {
       wx.showToast({ title: '分类「' + f.category + '」属于' + (isInfo ? '物品' : '信息') + '类，请切换记录类型', icon: 'none' });
       return;
@@ -1209,12 +1249,70 @@ Page({
     });
   },
 
+  _quotaFilled() {
+    const q = this.data.quota || {};
+    return String(q.total) !== '' || String(q.remaining) !== '';
+  },
+
+  // 额度快照落本机（与条目 id 绑定）；开启月度复核时同步生成「每月1日核对额度」周期待办
+  _persistQuota(itemId, payload) {
+    if (!itemId) return;
+    if (!this.data.quotaApplicable) {
+      if (this.data.editId) quota.remove(itemId);
+      return;
+    }
+    const prev = quota.get(itemId) || {};
+    if (!this._quotaFilled()) {
+      if (this.data.editId) quota.remove(itemId);
+      return;
+    }
+    const v = quota.validate(this.data.quota);
+    if (!v.ok) return;
+    if (!this.data.quotaReview) {
+      quota.save(itemId, v, payload.title, { reviewDays: 0, reviewTaskId: '' });
+      return;
+    }
+    quota.save(itemId, v, payload.title, { reviewDays: 30, reviewTaskId: prev.reviewTaskId || '' });
+    if (prev.reviewTaskId) return;
+    this._createQuotaReviewTask(itemId, payload.title, v);
+  },
+
+  _createQuotaReviewTask(itemId, title, v) {
+    const self = this;
+    try {
+      const taskStore = require('../../utils/store').createTaskStore();
+      const repeatEngine = require('../../utils/repeat');
+      const now = new Date();
+      let due = new Date(now.getFullYear(), now.getMonth(), 1, 9, 0, 0);
+      if (due.getTime() <= now.getTime()) due = new Date(now.getFullYear(), now.getMonth() + 1, 1, 9, 0, 0);
+      const dueTs = due.getTime();
+      const rule = repeatEngine.parseRepeatRule('每月', dueTs);
+      const res = taskStore.create({
+        title: '核对「' + title + '」额度',
+        note: '额度快照只存本机；核对后请回「家记」更新剩余',
+        visibility: 'only_me', viewType: 'todo',
+        state: this.data.meId ? 'active' : 'pending',
+        assignee: this.data.myName || '我', assigneeId: this.data.meId || '',
+        dueAt: dueTs, dueText: require('../../utils/ai').formatDue(dueTs, true, ''),
+        repeat: '每月', repeatRule: JSON.stringify(rule), force: true,
+      });
+      const onDone = function (r) {
+        const id = r && r.data && r.data.id;
+        if (id) quota.save(itemId, v, title, { reviewDays: 30, reviewTaskId: id });
+      };
+      if (res && typeof res.then === 'function') res.then(onDone).catch(function () {});
+      else onDone(res);
+    } catch (e) {}
+  },
+
   _afterSave(res, payload) {
     const self = this;
     if (res.error) {
       wx.showToast({ title: res.error.message || '保存失败', icon: 'none' });
       return;
     }
+    const savedId = (res && res.data && res.data.id) || self.data.editId;
+    self._persistQuota(savedId, payload);
     // 需求 #15：空间/分类 MRU 置顶；lastType 仅新建路径写，编辑保存不覆盖（修复 D）
     // 模式记忆已由 switchFormMode/applyCategory 的 setLastType 即时落盘，此处仅兜底新建场景
     home.touchRecentTags(payload.space, payload.category, self.data.editId ? null : payload.type);
@@ -1225,6 +1323,7 @@ Page({
     let hint = (payload.visibility === 'only_me' && !self.data.editId) ? '已记下（仅自己可见）' : '已记下';
     if (isSecretInfo && payload.secretLocal) hint = '已记下，仅存本机';
     else if (isSecretInfo && !payload.secretLocal) hint = '已记下，已共享给家人';
+    if (payload.secretLocal && self.data.quotaApplicable && self._quotaFilled()) hint = '已记下，额度仅存本机';
     wx.showToast({ title: hint, icon: 'success' });
     self.load();
   },

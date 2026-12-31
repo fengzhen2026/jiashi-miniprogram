@@ -245,3 +245,10 @@
 .ro-label { color: var(--label-3); margin-right: 12rpx; }
 .ro-source-tip { margin-top: var(--sp-4); font-size: var(--fs-caption); color: var(--label-2); line-height: 1.6; }
 .ro-switch-btn { font-size: var(--fs-h2); }
+
+/* 额度快照（仅本机）：三列小输入 + 提示 */
+.quota-grid { display: flex; gap: 12rpx; }
+.quota-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.quota-k { font-size: 22rpx; color: var(--label-3, #8a93a0); }
+.quota-input { height: 72rpx; background: var(--bg); border: 1rpx solid var(--hairline); border-radius: 12rpx; padding: 0 14rpx; font-size: 26rpx; }
+.quota-tip { display: block; margin-top: 10rpx; font-size: 22rpx; color: var(--label-3, #8a93a0); line-height: 1.5; }

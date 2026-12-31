@@ -4,6 +4,8 @@
 // 数据上云时（utils/cloud-store.js 已备好骨架）：页面把 require 换成 cloud-store，
 // 并把 mode / onboarding / guide 三个状态从本地 storage 升为账号级状态。
 
+const repeatEngine = require('./repeat');
+
 const LIVE_KEYS = {
   TASK: 'jiashi_tasks_v1',
   MEMBER: 'jiashi_members_v1',
@@ -430,6 +432,15 @@ function createTaskStore() {
           }
         }
 
+        // 周期期次幂等（本地快速路径）：同 periodKey 的活跃任务已存在时直接复用，不重复建。
+        // force 只绕「同标题判重」，不绕周期期次判重，防止连点/多端生成双份。
+        if (payload.periodKey) {
+          const dup = items.filter(function (t) {
+            return t.periodKey === payload.periodKey && !t.deletedAt;
+          })[0];
+          if (dup) return { data: { conflict: true, existing: dup, matches: [dup], periodDup: true }, error: null };
+        }
+
         const now = Date.now();
         const item = {
           id: uid(), title: title, note: payload.note || '',
@@ -441,6 +452,10 @@ function createTaskStore() {
           viewType: payload.viewType || 'todo', state: payload.state || 'pending',
           dueAt: payload.dueAt || 0, dueText: payload.dueText || '',
           repeat: payload.repeat || '', rawText: payload.rawText || '',
+          // 结构化周期规则（JSON 字符串，与云端 repeat_rule 列同格式）；seriesId 取首期任务 id，
+          // periodKey 为周期幂等键（seriesId:token，建唯一索引用，不含金额）。
+          repeatRule: payload.repeatRule || '', seriesId: payload.seriesId || '',
+          periodKey: payload.periodKey || '',
           // 生日周期提醒：农历动态投影字段（普通事务为空，行为不变）
           calendarType: payload.calendarType || 'solar',
           lunarMonth: payload.lunarMonth || 0, lunarDay: payload.lunarDay || 0,
@@ -454,6 +469,16 @@ function createTaskStore() {
           tripWeatherOff: !!payload.tripWeatherOff,
           createdAt: now, updatedAt: now, logs: [],
         };
+        // 周期任务补齐规则 / 系列 / 期次键：所有创建入口统一在此兜底，
+        // 避免 birthday 等入口只传 repeat 字符串导致无 periodKey、无法幂等。
+        if (!item.repeatRule && item.repeat) {
+          const rr = repeatEngine.parseRepeatRule(item.repeat, item.dueAt);
+          item.repeatRule = rr ? JSON.stringify(rr) : '';
+        }
+        if (!item.seriesId) item.seriesId = item.id;
+        if (item.repeatRule && !item.periodKey) {
+          item.periodKey = repeatEngine.buildPeriodKey(item.seriesId, item.repeatRule, item.dueAt);
+        }
         if (isDemoMode()) item.demo = true;
         items.unshift(item);
         write(K.TASK, items);
@@ -516,6 +541,16 @@ function createTaskStore() {
       return safely(function () {
         const K = keys();
         const items = read(K.TASK) || [];
+        const target = items.find(function (t) {
+          return String(t.id) === String(id) && t.deletedAt && t.deletedAt >= recycleCutoff();
+        });
+        if (!target) return { data: null, error: ERR.NOT_FOUND };
+        // 同 periodKey 已有活跃任务时拒绝恢复，与云端唯一索引口径一致
+        if (target.periodKey && items.some(function (t) {
+          return !t.deletedAt && t.periodKey === target.periodKey && String(t.id) !== String(id);
+        })) {
+          return { data: null, error: { code: 'PERIOD_CONFLICT', message: '同一周期已有一条进行中的事务，无法恢复这条记录' } };
+        }
         let hit = 0;
         const next = items.map(function (t) {
           if (String(t.id) === String(id) && t.deletedAt && t.deletedAt >= recycleCutoff()) {
@@ -654,25 +689,10 @@ function dueTextOf(t) {
 }
 
 // 计算下一次到期时间：支持 每天 / 每周X / 每月 / 每季度。
-function nextDueAt(fromTs, repeat) {
-  if (!fromTs) return 0;
-  const d = new Date(fromTs);
-  if (/每天|天天/.test(repeat)) {
-    d.setDate(d.getDate() + 1);
-  } else if (/每周/.test(repeat)) {
-    d.setDate(d.getDate() + 7);
-  } else if (/每季度/.test(repeat)) {
-    d.setMonth(d.getMonth() + 3);
-  } else if (/每月/.test(repeat)) {
-    const day = d.getDate();
-    d.setDate(1);
-    d.setMonth(d.getMonth() + 1);
-    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    d.setDate(Math.min(day, lastDay));
-  } else {
-    return 0;
-  }
-  return d.getTime();
+// 计算下一次到期时间：统一委托 utils/repeat.js 规则引擎（含 每半年 / 每学期 / 每年，
+// 且以锚点日递推避免 1/31 → 2/28 → 3/28 的月末粘连）。第三参可传结构化 repeatRule。
+function nextDueAt(fromTs, repeatText, repeatRule) {
+  return repeatEngine.computeNextDue(repeatRule || repeatText, fromTs);
 }
 
 // 按到期时间升序：有时间的在前，无时间的按创建时间倒序排尾。

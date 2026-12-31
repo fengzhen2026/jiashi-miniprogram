@@ -1383,7 +1383,8 @@ Page({
     const demo = store.isDemoMode();
     taskStore.create({
       title: d.title.trim(),
-      note: d.note || '',
+      // 保存前再从备注剥离金额（标题已在解析层剥离），避免金额随云端同步
+      note: amountEngine.stripAmount(d.note || ''),
       location: d.location || '',
       assignee: owner,
       assigneeId: assigneeId,
@@ -1394,6 +1395,8 @@ Page({
       dueAt: d.dueAt || 0,
       dueText: d.dueText || '',
       repeat: d.repeat || '',
+      // 结构化周期规则（JSON 字符串，随 repeat_rule 上云）；金额绝不进云端字段
+      repeatRule: d.repeat ? JSON.stringify(repeatEngine.parseRepeatRule(d.repeat, d.dueAt)) : '',
       rawText: d.rawText,
       force: force,
     }).then(function (result) {
@@ -1412,6 +1415,8 @@ Page({
         wx.showToast({ title: '保存失败', icon: 'none' });
         return;
       }
+      // 金额只存本机：不随 tasks 入库/上云；标题与备注已在解析层剥离数字。
+      if (d.amount > 0) taskAmount.setAmount(createdId, d.amount, createdId);
       // 引导完成锚点：第一条「真实」事务创建成功。演示模式不计入，
       // 保证退出演示后引导卡仍在。
       if (!demo) store.markGuideDone();

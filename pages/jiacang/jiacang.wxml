@@ -235,6 +235,29 @@
           <text class="share-text">共享给家人（开启后内容值保存到云端，随记录可见性走）</text>
         </view>
       </view>
+      <!-- 额度快照（B 类状态数值）：仅信息模式 + 额度类名称；值只存本机，不随云端同步 -->
+      <view wx:if="{{formMode === 'info' && quotaApplicable}}" class="field quota-field">
+        <text class="field-label">额度快照（可选，仅存本机）</text>
+        <view class="quota-grid">
+          <view class="quota-cell">
+            <text class="quota-k">总额度</text>
+            <input class="quota-input" type="digit" value="{{quota.total}}" data-field="total" bindinput="onQuotaInput" placeholder="50000" placeholder-class="ph" />
+          </view>
+          <view class="quota-cell">
+            <text class="quota-k">剩余</text>
+            <input class="quota-input" type="digit" value="{{quota.remaining}}" data-field="remaining" bindinput="onQuotaInput" placeholder="8400" placeholder-class="ph" />
+          </view>
+          <view class="quota-cell">
+            <text class="quota-k">阈值%</text>
+            <input class="quota-input" type="number" value="{{quota.thresholdPct}}" data-field="thresholdPct" bindinput="onQuotaInput" placeholder="20" placeholder-class="ph" />
+          </view>
+        </view>
+        <view class="share-toggle" catchtap="toggleQuotaReview">
+          <text class="share-box">{{quotaReview ? '☑' : '☐'}}</text>
+          <text class="share-text">每月1日提醒核对额度（生成一条周期待办）</text>
+        </view>
+        <text class="quota-tip">快照只存在这台手机、不上云；超过复核周期 + 7 天未更新只提示更新，不报低余额。</text>
+      </view>
       <view class="field">
         <text class="field-label">{{formMode === 'info' ? '放在哪里（可选，纸质材料的位置）' : '放在哪里'}}</text>
         <input class="field-input" value="{{form.location}}" data-field="location" bindinput="onField" placeholder="{{formMode === 'info' ? '纸质材料放在哪，如：抽屉第二层' : '例如：玄关柜第二层'}}" placeholder-class="ph" />

@@ -12,6 +12,7 @@ const HINT_KEY_PREFIX = 'jiashi_hint_cursor_';
 const homeStore = require('../../utils/home-store');
 const fkeys = require('../../utils/family-keys');
 const remind = require('../../utils/remind');
+const quota = require('../../utils/quota');
 const overdueUtil = require('../../utils/overdue');
 const taskStore = store.createTaskStore();
 
@@ -58,6 +59,7 @@ Page({
     todoCount: 0, waitCount: 0, followCount: 0, doneCount: 0,
     unclosedCount: 0, unclosedTaskCount: 0, memberCount: 0,
     demoMode: false,
+    quotaBanner: null,
     exitConfirm: false,
     exitMineCount: 0,
     showGuide: false,
@@ -99,6 +101,33 @@ Page({
     if (this.data.viewState !== 'loading') this.loadAll();
     this.loadWeather();
     this.loadHomeCount();
+    // 额度快照本地扫描（B 类状态数值）：纯本机计算，不依赖云端，也不上报金额
+    this.refreshQuotaBanner();
+  },
+
+  // 首页本地阈值/过期扫描：低余额优先，快照过期只提示更新（不报低余额）
+  refreshQuotaBanner() {
+    let banner = null;
+    try {
+      const scan = quota.scan(Date.now());
+      if (scan && scan.first) {
+        const first = scan.first;
+        banner = {
+          itemId: first.itemId,
+          status: first.status,
+          title: first.status === 'low' ? '额度提醒' : '额度快照待更新',
+          count: scan.alerts.length + ' 项',
+          sub: first.message + (scan.extra > 0 ? ' · 另有 ' + scan.extra + ' 项' : ''),
+        };
+      }
+    } catch (e) {}
+    this.setData({ quotaBanner: banner });
+  },
+
+  goQuotaBanner() {
+    const b = this.data.quotaBanner;
+    const suffix = b && b.itemId ? ('?quotaEdit=' + encodeURIComponent(b.itemId)) : '';
+    wx.navigateTo({ url: '/pages/jiacang/jiacang' + suffix });
   },
 
   _hintKey() {

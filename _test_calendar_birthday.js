@@ -75,7 +75,12 @@ if (smallYear) {
 ok(calendar.expandRepeat(due, '每天', 2027, 2).length === 28, 'CB9a 每天不变');
 ok(calendar.expandRepeat(due, '每月', 2027, 3).length === 1, 'CB9b 每月不变');
 ok(calendar.expandRepeat(due, '每季度', 2027, 2).length === 1, 'CB9c 每季度不变');
-ok(calendar.expandRepeat(due, '每学期', 2027, 2).length === 0, 'CB9d 每学期不投影');
+// CB9d 每学期投影升级（设计稿：以 dueAt 月日为第一档、±6 个月为第二档，默认 9/1 与 3/1）
+ok(JSON.stringify(calendar.expandRepeat(due, '每学期', 2027, 2)) === '[17]' &&
+   JSON.stringify(calendar.expandRepeat(due, '每学期', 2027, 8)) === '[17]' &&
+   calendar.expandRepeat(due, '每学期', 2027, 4).length === 0, 'CB9d 每学期成对投影(2月/8月)');
+ok(JSON.stringify(calendar.expandRepeat(due, '每半年', 2027, 8)) === '[17]' &&
+   calendar.expandRepeat(due, '每半年', 2027, 5).length === 0, 'CB9e 每半年成对投影');
 
 // CB10 无 extra 时「每年」走公历（兼容旧数据）
 ok(JSON.stringify(calendar.expandRepeat(due, '每年', 2027, 2)) === '[17]', 'CB10 无extra时公历每年');

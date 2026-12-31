@@ -477,3 +477,22 @@
 .dup-item-title { display: block; font-size: 28rpx; color: #1f2937; font-weight: 500; }
 .dup-item-sub { display: block; font-size: 22rpx; color: #667085; margin-top: 6rpx; }
 .dup-cancel { text-align: center; font-size: 28rpx; color: #667085; padding: 18rpx 0 6rpx; }
+
+/* 额度提示条（B 类状态数值，本地计算；与到期提示条同构但用冷色区分语义） */
+.quota-banner {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 0 0 24rpx;
+  padding: 22rpx 28rpx;
+  background: #eef4ff;
+  border: 1rpx solid #cddcff;
+  border-radius: 16rpx;
+}
+.quota-banner-hover { background: #e0ebff; }
+.quota-banner-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.quota-banner-head { display: flex; align-items: center; gap: 10rpx; }
+.quota-banner-title { font-size: 28rpx; font-weight: 700; color: #1e40af; flex: 1; min-width: 0; }
+.quota-banner-count { font-size: 21rpx; color: #3157d5; background: #ffffff; border-radius: 8rpx; padding: 4rpx 12rpx; flex: none; white-space: nowrap; }
+.quota-banner-sub { font-size: 22rpx; color: #4a67b0; margin-top: 6rpx; }
+.quota-banner-arrow { font-size: 40rpx; color: #93a8dd; }

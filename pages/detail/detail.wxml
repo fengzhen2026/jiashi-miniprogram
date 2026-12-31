@@ -21,6 +21,15 @@
   </view>
 
   <block wx:else>
+    <!-- 下期已排：续订下期提醒入口（1 次授权 = 1 条，每期需授权 1 次） -->
+    <view wx:if="{{nextRemind}}" class="next-remind" hover-class="next-remind-hover" hover-stay-time="80" bindtap="enableNextRemind">
+      <view class="next-remind-body">
+        <text class="next-remind-title">下期已排{{nextRemind.dueText ? ' · ' + nextRemind.dueText : ''}}</text>
+        <text class="next-remind-sub">{{nextRemind.on ? '已开启下期提醒' : '开启下期提醒 ›（每期需授权 1 次）'}}</text>
+      </view>
+      <text class="next-remind-arrow">›</text>
+    </view>
+
     <!-- 身份条：正式模式切到家人即「代操作」，轨迹强制双重署名；演示模式为角色扮演 -->
     <view class="idbar" wx:if="{{canSwitch && members.length > 1}}">
       <view class="idbar-head">

@@ -4,6 +4,7 @@
 //       否定句识别、三层地点识别、多时间候选、置信度打分、外部引擎注入（ctx.engine）。
 
 const RULES = require('./rules');
+const amountEngine = require('./amount');
 
 const WEEKDAYS = RULES.WEEKDAYS;
 
@@ -57,6 +58,8 @@ function baseDraft(text) {
     viewType: 'todo', repeat: '', dueAt: 0, dueText: '', expired: false,
     needsConfirm: [], isTrip: false, rawText: text,
     negated: false, negationWord: '', altTimes: [], confidence: 0,
+    // 金额：只做识别并写入 draft，保存时只存本机；标题与备注同步剥离数字，避免随云端同步。
+    amount: 0, amountAmbiguous: false,
     // 目的地天气：tripDate 独立于 dueAt（dueAt 可能是订票截止日）；
     // tripWeatherOff 为用户纠错开关，编辑入口可关闭该条天气而不改事务本身。
     trip: null, tripDate: 0, tripWeatherOff: false,
@@ -76,6 +79,22 @@ function fillDraft(d, text) {
   return out;
 }
 
+// 金额后处理：识别金额写入 draft.amount，并从标题/备注剥离数字（金额只存本机）。
+// 放在 parseText 出口统一处理，本地规则与外部引擎两条路径都覆盖。
+function applyAmount(draft, text) {
+  if (!draft) return draft;
+  var am = amountEngine.extractAmount(text || draft.title || '');
+  if (!am.amount) return draft;
+  draft.amount = am.amount;
+  draft.amountAmbiguous = !!am.ambiguous;
+  if (draft.title) {
+    var t = amountEngine.stripAmount(draft.title);
+    if (t) draft.title = t;
+  }
+  if (draft.note) draft.note = amountEngine.stripAmount(draft.note);
+  return draft;
+}
+
 // 将一句话解析为结构化草稿。ctx = { members?, me?, now?, engine? }
 // ctx.engine 为可替换引擎（未来接云函数 LLM）：签名为 (text, ctx) => draft。
 function parseText(raw, ctx) {
@@ -83,7 +102,7 @@ function parseText(raw, ctx) {
   if (ctx && typeof ctx.engine === 'function') {
     let ext = null;
     try { ext = ctx.engine(text, ctx); } catch (e) { ext = null; }
-    if (ext && ext.title) return fillDraft(ext, text);
+    if (ext && ext.title) return applyAmount(fillDraft(ext, text), text);
   }
 
   const members = (ctx && ctx.members) ? ctx.members : DEFAULT_MEMBERS;
@@ -177,7 +196,7 @@ function parseText(raw, ctx) {
   if (draft.confidence < 0.5 && draft.needsConfirm.length === 0) {
     draft.needsConfirm.push('解析把握较低，请核对');
   }
-  return draft;
+  return applyAmount(draft, text);
 }
 
 // 否定 / 完成态检测。返回命中的词，未命中返回空串。
@@ -333,6 +352,32 @@ function parseTime(text, now) {
       const offset = { '今天': 0, '明天': 1, '后天': 2, '大后天': 3 }[rel[1]];
       const base = new Date(now.getTime() + offset * day);
       anchor = { ts: at9(base), label: rel[1], stripText: rel[1] };
+    }
+  }
+
+  // 5.5) 每月X号 / 每月末：周期锚点优先于裸「N号」与一次性「月底」，避免被当成本月某天而丢失锚点
+  if (!anchor) {
+    const mMonthlyDay = text.match(/每(?:个)?月\s*([零〇一二三四五六七八九十两\d]{1,3})\s*[号日]/);
+    if (mMonthlyDay) {
+      const dom = cn2num(mMonthlyDay[1]);
+      if (dom >= 1 && dom <= 31) {
+        const mday = function (offset) {
+          const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+          const dim = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+          return new Date(first.getFullYear(), first.getMonth(), Math.min(dom, dim));
+        };
+        let d = mday(0);
+        // 本月该日已过 → 取下一月（月末回退到当月最后一天，锚点仍由规则保留原始日）
+        if (d.getTime() < todayStart.getTime()) d = mday(1);
+        anchor = { ts: at9(d), label: '每月' + dom + '号', stripText: mMonthlyDay[0] };
+      }
+    }
+  }
+  if (!anchor) {
+    const mMonthlyEnd = text.match(/每(?:个)?月\s*[末底]/);
+    if (mMonthlyEnd) {
+      const d = monthEnd(now, 0);
+      anchor = { ts: at9(d), label: '每月末', stripText: mMonthlyEnd[0] };
     }
   }
 

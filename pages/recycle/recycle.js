@@ -99,6 +99,8 @@ Page({
         taskStore.purge(id).then(function (r) {
           self.setData({ busy: false });
           if (r && r.error) { wx.showToast({ title: (r.error && r.error.message) || '删除失败', icon: 'none' }); return; }
+          // 彻底删除：同步清掉本机金额记录，避免孤儿键长期残留
+          try { require('../../utils/task-amount').removeAmount(id); } catch (e) {}
           wx.showToast({ title: '已彻底删除', icon: 'success' });
           self.load();
         }).catch(function () {

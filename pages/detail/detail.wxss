@@ -284,3 +284,20 @@
 .reopen-btn { margin-top: var(--sp-5); min-width: 220rpx; }
 /* 加载失败重试：与 .state-card 配套的显式恢复出口 */
 .state-retry { margin-top: var(--sp-5); padding: 16rpx 48rpx; border-radius: var(--r-control); background: var(--brand); color: #ffffff; font-size: var(--fs-callout); }
+
+/* 下期已排 · 续订下期提醒入口 */
+.next-remind {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 0 0 20rpx;
+  padding: 20rpx 26rpx;
+  background: #eef4ff;
+  border: 1rpx solid #cddcff;
+  border-radius: 16rpx;
+}
+.next-remind-hover { background: #e0ebff; }
+.next-remind-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.next-remind-title { font-size: 27rpx; font-weight: 600; color: #1e40af; }
+.next-remind-sub { font-size: 22rpx; color: #4a67b0; margin-top: 4rpx; }
+.next-remind-arrow { font-size: 36rpx; color: #93a8dd; }

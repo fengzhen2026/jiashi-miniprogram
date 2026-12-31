@@ -8,6 +8,8 @@ const avatar = require('./avatar');
 const avatarCache = require('./avatar-cache');
 // 提醒分发（P0）：纯函数模块，负责 remind_json 的生成/联动/解析。
 const remind = require('./remind');
+// 周期规则引擎：repeat_rule 列升级为 JSON 字符串，旧中文词兼容降级
+const repeatEngine = require('./repeat');
 
 const fkeys = require('./family-keys');
 const nameKit = require('./family-name-kit');
@@ -481,7 +483,11 @@ function rowToTask(row) {
     trip: row.trip && typeof row.trip === 'object' ? row.trip : null,
     tripDate: row.trip_date || 0,
     tripWeatherOff: !!(row.trip && row.trip.weatherOff),
-    repeat: row.repeat_rule || '',
+    repeat: repeatTextOfRow(row),
+    // 结构化周期规则（JSON 串）与幂等键；旧行 repeat_rule 为中文词时 repeatRule 为空，读取方按 repeat 降级
+    repeatRule: isJsonRule(row.repeat_rule) ? row.repeat_rule : '',
+    seriesId: seriesIdOfRow(row),
+    periodKey: row.period_key || '',
     remind: remind.parseRemindJson(row.remind_json),
     rawText: row.raw_text || '',
     logs: Array.isArray(row.logs) ? row.logs : [],
@@ -496,6 +502,40 @@ function rowToTask(row) {
 // 回收站：软删除标记保留 30 天，过期视为不可恢复。
 const RECYCLE_DAYS = 30;
 function recycleCutoff() { return Date.now() - RECYCLE_DAYS * 86400000; }
+// ---------- 周期规则与幂等键（repeat_rule 兼容 JSON / 旧中文词） ----------
+function isJsonRule(v) {
+  return typeof v === 'string' && v.charAt(0) === '{';
+}
+// 展示与旧逻辑使用的周期中文词：JSON 规则转回「每月/每季度」，旧行原样返回
+function repeatTextOfRow(row) {
+  const raw = (row && row.repeat_rule) || '';
+  if (!isJsonRule(raw)) return raw;
+  try {
+    const rule = repeatEngine.parseRepeatRule(raw, row.due_at || 0);
+    return repeatEngine.textOfRule(rule) || '';
+  } catch (e) { return ''; }
+}
+// seriesId 取 period_key 前缀（首个期任务创建时生成）；老数据为空，由使用方回落任务 id
+function seriesIdOfRow(row) {
+  const pk = (row && row.period_key) || '';
+  if (pk && pk.indexOf(':') > 0) return pk.slice(0, pk.indexOf(':'));
+  return '';
+}
+function isUniqueViolation(err) {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || err.details || err.hint || '');
+  return code === '23505' || /duplicate key|unique constraint|period_key/i.test(msg);
+}
+// 迁移 SQL 未执行时的兜底：列不存在 → 去掉 period_key 重试，不阻断主流程
+function isMissingColumnError(err, col) {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || err.details || err.hint || '');
+  if (!col || msg.indexOf(col) < 0) return false;
+  return code === '42703' || code === 'PGRST204' || /column|schema cache|does not exist/i.test(msg);
+}
+
 function taskToRow(payload, ctx) {
   // 微信会话里没有显示名，创建者名取家庭上下文里的本地显示名（加入家庭时填写）。
   const fctx = getFamilyContext() || {};
@@ -515,7 +555,14 @@ function taskToRow(payload, ctx) {
       ? Object.assign({}, payload.trip, { weatherOff: !!payload.tripWeatherOff })
       : null,
     trip_date: payload.tripDate || 0,
-    repeat_rule: payload.repeat || '',
+    // 周期规则：新数据写 JSON 字符串；调用方只给中文词时保持旧格式（读取端双向兼容）
+    repeat_rule: (payload.repeatRule && typeof payload.repeatRule === 'string')
+      ? payload.repeatRule
+      : (payload.repeatRule && typeof payload.repeatRule === 'object'
+        ? JSON.stringify(payload.repeatRule)
+        : (payload.repeat || '')),
+    // 周期幂等键（seriesId:token），独立列供部分唯一索引约束；非周期任务空串不参与唯一约束
+    period_key: payload.periodKey || '',
     // 提醒结构随行存储（TEXT/空串）：创建时有 dueAt 自动按场景模板初始化，见 remind.initRemindJsonForCreate
     remind_json: remind.initRemindJsonForCreate(payload),
     raw_text: payload.rawText || '',
@@ -671,15 +718,31 @@ function createTaskStore() {
           return { data: null, error: ERR.INVALID_PAYLOAD };
         }
         const title = normalizeTitle(payload.title);
+        // 周期幂等快速路径 + 同标题判重（force 只绕同标题判重，不绕周期期次判重）
+        const findByPeriodKey = function () {
+          if (!payload.periodKey) return Promise.resolve(null);
+          return safe(cloud.database.from('tasks')
+            .select('*')
+            .eq('family_id', ctx.familyId)
+            .eq('period_key', payload.periodKey)
+            .eq('deleted_at', 0)
+            .then(function (r) {
+              if (r.error || !Array.isArray(r.data) || !r.data.length) return null;
+              return rowToTask(r.data[0]);
+            }));
+        };
         const check = function () {
-          if (payload.force) return Promise.resolve(null);
-          return findSimilar(title, payload.dueAt || 0, payload.visibility || '').then(function (matches) {
-            return matches.length ? { conflict: true, existing: matches[0] } : null;
+          return findByPeriodKey().then(function (existing) {
+            if (existing) return { conflict: true, existing: existing, periodDup: true };
+            if (payload.force) return null;
+            return findSimilar(title, payload.dueAt || 0, payload.visibility || '').then(function (matches) {
+              return matches.length ? { conflict: true, existing: matches[0] } : null;
+            });
           });
         };
         return check().then(function (c) {
           if (c && c.conflict) {
-            return { data: { conflict: true, existing: c.existing }, error: null };
+            return { data: { conflict: true, existing: c.existing, periodDup: !!c.periodDup }, error: null };
           }
           // 负责人只有名字时反查真实成员 uid，避免身份只靠字符串绑定。
           const resolve = (payload.assignee && !payload.assigneeId)
@@ -689,12 +752,39 @@ function createTaskStore() {
             const merged = Object.assign({}, payload, { title: title, assigneeId: assigneeId });
             const row = taskToRow(merged, ctx);
             row.family_id = ctx.familyId;
-            return safe(cloud.database.from('tasks').insert(row).select().then(function (r) {
-              if (r.error) return { data: null, error: r.error };
+            return safe(cloud.database.from('tasks').insert(row).select().then(function (r0) {
+              if (r0.error && isMissingColumnError(r0.error, 'period_key') && Object.prototype.hasOwnProperty.call(row, 'period_key')) {
+                const row2 = Object.assign({}, row); delete row2.period_key;
+                return safe(cloud.database.from('tasks').insert(row2).select());
+              }
+              return r0;
+            }).then(function (r) {
+              if (r.error) {
+                // 并发兜底：两台设备同时查不到并 INSERT，后者撞部分唯一索引 → 回读复用，不向用户报错
+                if (isUniqueViolation(r.error) && payload.periodKey) {
+                  return findByPeriodKey().then(function (existing) {
+                    if (existing) return { data: { conflict: true, existing: existing, periodDup: true }, error: null };
+                    return { data: null, error: r.error };
+                  });
+                }
+                return { data: null, error: r.error };
+              }
               const created = Array.isArray(r.data) ? r.data[0] : null;
               if (!created) return { data: null, error: ERR.NOT_FOUND };
+              const task = rowToTask(created);
+              // 新建周期任务：以本任务 id 作为 seriesId 生成 periodKey 并回写（幂等键不随金额）
+              if (!task.periodKey && created.repeat_rule) {
+                const pk = repeatEngine.buildPeriodKey(String(created.id), created.repeat_rule, created.due_at || 0);
+                if (pk) {
+                  task.periodKey = pk;
+                  task.seriesId = String(created.id);
+                  cloud.database.from('tasks').update({ period_key: pk })
+                    .eq('id', Number(created.id)).eq('family_id', ctx.familyId)
+                    .then(function () {}).catch(function () {});
+                }
+              }
               learnFromPayload(merged);
-              return { data: rowToTask(created), error: null };
+              return { data: task, error: null };
             }));
           });
         });
@@ -717,7 +807,10 @@ function createTaskStore() {
         if (patch.dueAt !== undefined) row.due_at = patch.dueAt;
         applyTripPatch(row, patch);
         if (patch.tripDate !== undefined) row.trip_date = patch.tripDate || 0;
-        if (patch.repeat !== undefined) row.repeat_rule = patch.repeat;
+        if (patch.repeatRule !== undefined) row.repeat_rule = patch.repeatRule || '';
+        // repeat 仅在未给结构化规则时作旧路径兼容（避免 JSON 规则被中文词覆盖）
+        if (patch.repeat !== undefined && patch.repeatRule === undefined) row.repeat_rule = patch.repeat;
+        if (patch.periodKey !== undefined) row.period_key = patch.periodKey || '';
         if (patch.logs !== undefined) row.logs = patch.logs;
         // remind 联动：显式 patch.remind 直接落库；否则「改期→重置 pending」「完成→cancel」。
         // 需要读旧行决定联动值（cancel/reset 基于现有 remind 结构），读不到则不写该列。
@@ -725,16 +818,24 @@ function createTaskStore() {
           (patch.state === 'done' || patch.dueAt !== undefined);
         row.updated_at = new Date().toISOString();
         function doUpdate() {
-          return safe(cloud.database.from('tasks').update(row)
-            .eq('id', Number(id))
-            .eq('family_id', ctx.familyId)
-            .select()
-            .then(function (r) {
+          const runUpdate = function (updateRow) {
+            return safe(cloud.database.from('tasks').update(updateRow)
+              .eq('id', Number(id))
+              .eq('family_id', ctx.familyId)
+              .select());
+          };
+          return runUpdate(row).then(function (r) {
+            if (r.error && isMissingColumnError(r.error, 'period_key') && Object.prototype.hasOwnProperty.call(row, 'period_key')) {
+              const row2 = Object.assign({}, row); delete row2.period_key;
+              return runUpdate(row2);
+            }
+            return r;
+          }).then(function (r) {
               if (r.error) return { data: null, error: r.error };
               const affected = Array.isArray(r.data) ? r.data : [];
               if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
               return { data: rowToTask(affected[0]), error: null };
-            }));
+            });
         }
         if (!needRemindRead) return doUpdate();
         return safe(cloud.database.from('tasks').select('*')
@@ -793,17 +894,42 @@ function createTaskStore() {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       return requireIdentity().then(function (ctx) {
         if (ctx.error) return { data: null, error: ctx.error };
-        return safe(cloud.database.from('tasks')
-          .update({ deleted_at: 0, updated_at: new Date().toISOString() })
-          .eq('id', Number(id))
-          .eq('family_id', ctx.familyId)
-          .gte('deleted_at', recycleCutoff())
-          .select()
-          .then(function (r) {
-            if (r.error) return { data: null, error: r.error };
+        // 回收站恢复：同 period_key 的活跃任务已存在时拒绝恢复（否则唯一索引冲突且语义重复）
+        const doRestore = function () {
+          return safe(cloud.database.from('tasks')
+            .update({ deleted_at: 0, updated_at: new Date().toISOString() })
+            .eq('id', Number(id))
+            .eq('family_id', ctx.familyId)
+            .gte('deleted_at', recycleCutoff())
+            .select()).then(function (r) {
+            if (r.error) {
+              if (isUniqueViolation(r.error)) {
+                return { data: null, error: { code: 'PERIOD_CONFLICT', message: '同一周期已有一条进行中的事务，无法恢复这条记录' } };
+              }
+              return { data: null, error: r.error };
+            }
             const affected = Array.isArray(r.data) ? r.data : [];
             if (!affected.length) return { data: null, error: ERR.NOT_FOUND };
             return { data: { restored: affected.length }, error: null };
+          });
+        };
+        return safe(cloud.database.from('tasks').select('*')
+          .eq('id', Number(id))
+          .eq('family_id', ctx.familyId)
+          .then(function (r) {
+            if (r.error || !Array.isArray(r.data) || !r.data.length) return doRestore();
+            const pk = r.data[0].period_key || '';
+            if (!pk) return doRestore();
+            return safe(cloud.database.from('tasks').select('id')
+              .eq('family_id', ctx.familyId)
+              .eq('period_key', pk)
+              .eq('deleted_at', 0)
+              .then(function (r2) {
+                if (!r2.error && Array.isArray(r2.data) && r2.data.length) {
+                  return { data: null, error: { code: 'PERIOD_CONFLICT', message: '同一周期已有一条进行中的事务，无法恢复这条记录' } };
+                }
+                return doRestore();
+              }));
           }));
       });
     },
