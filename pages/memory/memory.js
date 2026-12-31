@@ -30,6 +30,7 @@ Page({
     weakExpanded: false,
     relTotal: 0,
     weakTotal: 0,
+    placeSummaries: [],
     unlinked: [],
     viewSheetOpen: false,
     p1Unlocked: false,
@@ -43,6 +44,7 @@ Page({
   _memAll: [],
   _relAll: [],
   _weakAll: [],
+  _placeAll: [],
   _unlinkedAll: [],
   _graph: null,
   _trailKeys: [],
@@ -85,6 +87,7 @@ Page({
       self._memAll = memRows;
       self._relAll = graph.relRows || [];
       self._weakAll = graph.weakRows || [];
+      self._placeAll = graph.placeSummaries || [];
       self._unlinkedAll = graph.unlinked || [];
 
       const patch = {
@@ -107,7 +110,7 @@ Page({
     }).catch(function () {
       // 极端兜底：保持空列表可用，不抛异常
       self._graph = null;
-      self.setData({ all: [], items: [], memoryRows: [], relRows: [], weakRows: [], unlinked: [], relTotal: 0, memEmpty: true });
+      self.setData({ all: [], items: [], memoryRows: [], relRows: [], weakRows: [], placeSummaries: [], unlinked: [], relTotal: 0, memEmpty: true });
       return null;
     });
   },
@@ -117,22 +120,15 @@ Page({
     const memFiltered = key === 'all'
       ? this._memAll.slice()
       : this._memAll.filter(function (m) { return m.kind === key; });
-    const relFiltered = key === 'all'
-      ? this._relAll.slice()
-      : this._relAll.filter(function (r) { return r.aKind === key || r.bKind === key; });
-    const weakFiltered = key === 'all'
-      ? this._weakAll.slice()
-      : this._weakAll.filter(function (r) { return r.aKind === key || r.bKind === key; });
-    const unlinkedFiltered = key === 'all'
-      ? this._unlinkedAll.slice()
-      : this._unlinkedAll.filter(function (u) { return u.kind === key; });
 
     base.all = this._memAll;
     base.memoryRows = memFiltered;
     base.items = memFiltered;
-    base.relRows = relFiltered;
-    base.weakRows = weakFiltered;
-    base.unlinked = unlinkedFiltered;
+    // 四档筛选仅用于「记忆列表」；关系列表始终展示完整实体关系，避免隐藏筛选造成「关系凭空消失」
+    base.relRows = this._relAll.slice();
+    base.weakRows = this._weakAll.slice();
+    base.placeSummaries = (this._placeAll || []).slice();
+    base.unlinked = (this._unlinkedAll || []).slice();
     base.memEmpty = this._memAll.length === 0;
     return base;
   },
@@ -266,5 +262,44 @@ Page({
     const id = e.currentTarget.dataset.id;
     if (!id || typeof wx === 'undefined' || typeof wx.navigateTo !== 'function') return;
     wx.navigateTo({ url: '/pages/detail/detail?id=' + encodeURIComponent(String(id)) });
+  },
+
+  onDeleteMemory(e) {
+    const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const id = ds.id;
+    const name = ds.name || '这条记忆';
+    if (!id || typeof wx === 'undefined' || typeof wx.showModal !== 'function') return;
+    const self = this;
+    wx.showModal({
+      title: '删除这条记忆？',
+      content: '「' + name + '」将不再用于自动填写与关系关联。删除后不可恢复。',
+      confirmText: '删除',
+      success: function (res) {
+        if (res && res.confirm) self._doDeleteMemory(id);
+      },
+    });
+  },
+
+  _doDeleteMemory(id) {
+    if (typeof store === 'undefined' || !store || typeof store.deleteMemory !== 'function') {
+      if (typeof wx !== 'undefined' && wx.showToast) wx.showToast({ title: '当前版本暂不支持删除', icon: 'none' });
+      return Promise.resolve(false);
+    }
+    const self = this;
+    return Promise.resolve().then(function () {
+      return store.deleteMemory(id);
+    }).then(function (res) {
+      if (res && res.error) {
+        if (typeof wx !== 'undefined' && wx.showToast) {
+          wx.showToast({ title: res.error.message || '删除失败，请稍后重试', icon: 'none' });
+        }
+        return false;
+      }
+      if (typeof wx !== 'undefined' && wx.showToast) wx.showToast({ title: '已删除', icon: 'success' });
+      return self.load().then(function () { return true; });
+    }).catch(function () {
+      if (typeof wx !== 'undefined' && wx.showToast) wx.showToast({ title: '删除失败，请稍后重试', icon: 'none' });
+      return false;
+    });
   },
 });

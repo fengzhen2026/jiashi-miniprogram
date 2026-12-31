@@ -2,7 +2,7 @@
   <view class="hero">
     <text class="hero-eyebrow">长期记忆</text>
     <text class="hero-title">重要的人，记得住</text>
-    <text class="hero-sub">家事回声记住人物、地点与偏好，下次安排时自动引用。每条都可查看、修改、删除。</text>
+    <text class="hero-sub">家事回声记住人物、地点与偏好，下次安排时自动引用。点击看关联，长按可删除。</text>
   </view>
 
   <view class="view-bar">
@@ -13,7 +13,7 @@
     <view class="view-entry" bindtap="openViewSheet">视图 ⌄</view>
   </view>
 
-  <view class="tabs">
+  <view wx:if="{{mainTab === 'mem'}}" class="tabs">
     <text wx:for="{{filters}}" wx:key="key" class="tab {{item.key === activeFilter ? 'active' : ''}}" bindtap="switchFilter" data-key="{{item.key}}">{{item.label}}</text>
   </view>
 
@@ -25,7 +25,8 @@
       <text class="state-desc">随着事务积累，反复出现的人物、地点和习惯会自动记在这里。现在是空的，很正常。</text>
     </view>
     <view wx:else>
-      <view wx:for="{{items}}" wx:key="id" class="mem-row" bindtap="openNode" data-key="{{item.key}}">
+      <view class="mem-hint">点击看关联 · 长按可删除</view>
+      <view wx:for="{{items}}" wx:key="id" class="mem-row" bindtap="openNode" bindlongpress="onDeleteMemory" data-key="{{item.key}}" data-id="{{item.id}}" data-name="{{item.name}}">
         <view class="mem-avatar {{item.kindClass}}">{{item.nameFirst}}</view>
         <view class="mem-body">
           <view class="mem-line">
@@ -40,57 +41,75 @@
     </view>
   </block>
 
-  <!-- 关系列表：按边平铺 + 可能相关折叠 + 未关联区 -->
+  <!-- 关系列表：实体之间的关系 + 待确认线索 + 地点线索汇总 -->
   <block wx:elif="{{mainTab === 'rel'}}">
-    <view class="rel-summary">强关联 {{relRows.length}} · 可能相关 {{weakRows.length}}</view>
+    <view class="rel-hint">点左边看左边、点右边看右边 ›</view>
 
-    <view wx:for="{{relRows}}" wx:key="id" class="rel-row" bindtap="openNode" data-key="{{item.aKey}}">
+    <view wx:if="{{relRows.length === 0}}" class="rel-guide">
+      <text class="rel-guide-text">还没有稳定的关系组合（需同一对人/地一起出现 ≥2 次，或有明确物品归属）。可以先去记忆列表看单条记忆。</text>
+      <view class="empty-switch" bindtap="switchMainTab" data-tab="mem">去记忆列表看看</view>
+    </view>
+
+    <view wx:if="{{relRows.length}}" class="rel-sec-title">明确关联（{{relRows.length}}）</view>
+    <view wx:for="{{relRows}}" wx:key="id" class="rel-row">
       <view class="rel-endpoints">
-        <view class="rel-end">
-          <text class="tag tag-gray">{{item.aKindLabel}}</text>
+        <view class="rel-end" bindtap="openNode" data-key="{{item.aKey}}">
+          <text class="tag {{item.aTagClass}}">{{item.aKindLabel}}</text>
           <text class="rel-name">{{item.aLabel}}</text>
         </view>
-        <text class="rel-sep">—</text>
-        <view class="rel-end">
-          <text class="tag tag-gray">{{item.bKindLabel}}</text>
+        <text class="rel-sep">↔</text>
+        <view class="rel-end" bindtap="openNode" data-key="{{item.bKey}}">
+          <text class="tag {{item.bTagClass}}">{{item.bKindLabel}}</text>
           <text class="rel-name">{{item.bLabel}}</text>
         </view>
       </view>
       <view class="rel-mid">
         <view class="rel-line"></view>
-        <text class="rel-weight">{{item.weightText}} · {{item.kindEdgeLabel}}</text>
+        <text class="rel-weight">{{item.kindText}}</text>
       </view>
       <text class="rel-src">{{item.srcText}}</text>
     </view>
 
     <block wx:if="{{weakRows.length}}">
       <view class="weak-toggle" bindtap="toggleWeak">
-        <text>可能相关（{{weakRows.length}}）</text>
+        <text>待确认的线索（{{weakRows.length}}）</text>
         <text>{{weakExpanded ? '收起 ∧' : '展开 ∨'}}</text>
       </view>
       <block wx:if="{{weakExpanded}}">
-        <view wx:for="{{weakRows}}" wx:key="id" class="rel-row weak" bindtap="openNode" data-key="{{item.aKey}}">
+        <view wx:for="{{weakRows}}" wx:key="id" class="rel-row weak">
           <view class="rel-endpoints">
-            <view class="rel-end">
-              <text class="tag tag-gray">{{item.aKindLabel}}</text>
+            <view class="rel-end" bindtap="openNode" data-key="{{item.aKey}}">
+              <text class="tag {{item.aTagClass}}">{{item.aKindLabel}}</text>
               <text class="rel-name">{{item.aLabel}}</text>
             </view>
-            <text class="rel-sep">- -</text>
-            <view class="rel-end">
-              <text class="tag tag-gray">{{item.bKindLabel}}</text>
+            <text class="rel-sep">↔</text>
+            <view class="rel-end" bindtap="openNode" data-key="{{item.bKey}}">
+              <text class="tag {{item.bTagClass}}">{{item.bKindLabel}}</text>
               <text class="rel-name">{{item.bLabel}}</text>
             </view>
           </view>
           <view class="rel-mid">
             <view class="rel-line weak-line"></view>
-            <text class="rel-weight">{{item.weightText}} · {{item.kindEdgeLabel}}</text>
+            <text class="rel-weight">{{item.kindText}} · 出现过 1 次</text>
           </view>
           <text class="rel-src">{{item.srcText}}</text>
         </view>
       </block>
     </block>
 
-    <view wx:if="{{relRows.length === 0 && weakRows.length === 0}}" class="state-card">
+    <block wx:if="{{placeSummaries.length}}">
+      <view class="rel-sec-title">还没串起来的地点线索</view>
+      <view wx:for="{{placeSummaries}}" wx:key="key" class="rel-row" bindtap="openNode" data-key="{{item.key}}">
+        <view class="place-sum-line">
+          <text class="tag tag-green">地点</text>
+          <text class="rel-name">{{item.title}}</text>
+          <text class="place-sum-count">关联 {{item.taskCount}} 件事 ›</text>
+        </view>
+        <text class="rel-src">例如：{{item.preview}}</text>
+      </view>
+    </block>
+
+    <view wx:if="{{relRows.length === 0 && weakRows.length === 0 && placeSummaries.length === 0}}" class="state-card">
       <text class="state-icon">○</text>
       <text class="state-title">还没有可展示的关系</text>
       <text class="state-desc">记录几件事务或家记后，人物、地点与物品的联系会出现在这里。</text>
@@ -98,7 +117,7 @@
     </view>
 
     <view wx:if="{{unlinked.length}}" class="unlinked-box">
-      <text class="unlinked-title">未关联记忆（{{unlinked.length}}）</text>
+      <text class="unlinked-title">暂时没连上其它记忆的条目（{{unlinked.length}}）</text>
       <view class="unlinked-wrap">
         <text wx:for="{{unlinked}}" wx:key="key" class="unlinked-chip" bindtap="openNode" data-key="{{item.key}}">{{item.name}}</text>
       </view>
@@ -156,7 +175,7 @@
     <view class="drawer-panel">
       <view class="drawer-head">
         <view class="drawer-head-main">
-          <text class="tag tag-blue">{{drawer.typeLabel}}</text>
+          <text class="tag {{drawer.tagClass}}">{{drawer.typeLabel}}</text>
           <text class="drawer-title">{{drawer.title}}</text>
         </view>
         <text class="drawer-close" bindtap="closeDrawer">✕</text>
@@ -185,11 +204,11 @@
 
         <!-- 关联记忆（继续跳） -->
         <view wx:if="{{drawer.rels.length}}" class="d-group">
-          <text class="d-group-title">关联记忆（{{drawer.rels.length}}）</text>
+          <text class="d-group-title">相关人物 / 地点 / 偏好（{{drawer.relTotalCount}}）</text>
           <view wx:for="{{drawer.rels}}" wx:key="key" class="d-rel-row" bindtap="openNode" data-key="{{item.key}}">
             <view class="d-row-main">
               <text class="d-name">{{item.title}}</text>
-              <text class="tag tag-gray">{{item.kindLabel}}</text>
+              <text class="tag {{item.tagClass}}">{{item.kindLabel}}</text>
             </view>
             <text class="d-meta">{{item.weightText}} ›</text>
           </view>
@@ -197,7 +216,7 @@
 
         <!-- 关联事务（跳详情页） -->
         <view wx:if="{{drawer.tasks.length}}" class="d-group">
-          <text class="d-group-title">关联事务（{{drawer.tasks.length}}）</text>
+          <text class="d-group-title">来自哪些事务（共 {{drawer.taskTotal}} 条）</text>
           <view wx:for="{{drawer.tasks}}" wx:key="key" class="d-task-row" bindtap="openTask" data-id="{{item.id}}">
             <text class="d-name">{{item.title}}</text>
             <text class="d-meta">查看 ›</text>
@@ -217,9 +236,9 @@
         </view>
 
         <view wx:if="{{!drawer.rels.length && !drawer.tasks.length && !drawer.items.length}}" class="d-empty">
-          暂时没有一度关联，记录相关事务后会自动连上。
+          暂时没有关联记录，再多记几件相关事务后会自动串起来。
         </view>
-        <view wx:elif="{{drawer.totalLinks > 6}}" class="d-more">共 {{drawer.totalLinks}} 条一度关联，以上展示权重最高的 6 条</view>
+        <view wx:elif="{{drawer.relTotalCount > 6}}" class="d-more">相关记忆共 {{drawer.relTotalCount}} 条，以上展示前 6 条</view>
       </scroll-view>
     </view>
   </block>

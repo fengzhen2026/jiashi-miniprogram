@@ -622,6 +622,15 @@ function listMemory() {
   if (isDemoMode()) seedDemo();
   return read(keys().MEMORY) || [];
 }
+function deleteMemory(id) {
+  const sid = String(id === undefined || id === null ? '' : id);
+  if (!sid) return { data: null, error: { code: 'INVALID_ID', message: '缺少记录 id' } };
+  const list = read(keys().MEMORY) || [];
+  const next = list.filter(function (m) { return String(m.id) !== sid; });
+  if (next.length === list.length) return { data: null, error: { code: 'NOT_FOUND', message: '这条记忆已不存在' } };
+  write(keys().MEMORY, next);
+  return { data: { id: sid, deleted: true }, error: null };
+}
 
 // 清空当前模式的数据且不再自动 seed。
 // 演示模式下等价于退出演示（回到 live）；清空后 onboarding 保留，直接落空首页 + 引导卡。
@@ -706,6 +715,7 @@ module.exports = {
   findSimilar,
   listMembers,
   listMemory,
+  deleteMemory,
   resetAll,
   seedDemo,
   clearDemo,

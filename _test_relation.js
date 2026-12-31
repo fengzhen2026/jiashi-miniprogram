@@ -47,6 +47,7 @@ function run() {
         assert(g.nodes.has('memory:12') && g.nodes.has('item:12'));
         assert.notStrictEqual(g.nodes.get('memory:12'), g.nodes.get('item:12'));
         assert(hasEdge(g, 'memory:12', 'item:12'), 'memory:12 与 item:12 之间应存在独立边');
+        assert(g.relRows.every(function (r) { return r.aType !== 'task' && r.bType !== 'task'; }));
       });
     })
 
@@ -61,33 +62,37 @@ function run() {
           ],
           items: [{ id: 21, title: '跳绳', belongTo: 'm3' }],
         }, { now: NOW });
-        assert(hasEdge(g, 'memory:p1', 'task:t_camel', 'assignee'), 'assigneeId 应触发 assignee 边');
-        assert(!hasEdge(g, 'memory:p1', 'task:t_snake', 'assignee'), '蛇形 assignee_id 不应误读');
+        assert(!hasEdge(g, 'memory:p1', 'task:t_camel'), '任务不再作为主关系边端点');
+        const drawer = rel.buildDrawer(g, 'memory:p1');
+        assert(drawer.tasks.some(function (t) { return t.id === 't_camel'; }), 'assigneeId 应在抽屉关联事务中体现');
+        assert(!drawer.tasks.some(function (t) { return t.id === 't_snake'; }), '蛇形 assignee_id 不应误读');
         assert(hasEdge(g, 'memory:p1', 'item:21', 'belong'), 'belongTo 应触发 belong 边');
       });
     })
 
     .then(function () {
-      return test('REL-03 已完成任务保留建边，超 30 天未更新权重 ×0.5', function () {
+      return test('REL-03 已完成任务保留在关联事务，超 30 天未更新的共现权重 ×0.5', function () {
         const g = rel.computeGraph({
           memories: [
             { id: 'm_mom', kind: 'person', name: '妈妈' },
             { id: 'm_dad', kind: 'person', name: '爸爸' },
+            { id: 'p1', kind: 'place', name: '人民公园' },
           ],
-          members: [{ id: 'u1', name: '妈妈' }, { id: 'u2', name: '爸爸' }],
           tasks: [
-            { id: 'done_new', title: '家务甲', assigneeId: 'u1', state: 'done', updatedAt: NOW - 2 * DAY },
-            { id: 'done_old', title: '家务乙', assigneeId: 'u2', state: 'done', updatedAt: NOW - 40 * DAY },
+            { id: 'done_new1', title: '带妈妈去人民公园', location: '人民公园', state: 'done', updatedAt: NOW - 2 * DAY },
+            { id: 'done_new2', title: '陪妈妈逛人民公园', location: '人民公园', state: 'done', updatedAt: NOW - 2 * DAY },
+            { id: 'done_old1', title: '带爸爸去人民公园', location: '人民公园', state: 'done', updatedAt: NOW - 40 * DAY },
+            { id: 'done_old2', title: '陪爸爸逛人民公园', location: '人民公园', state: 'done', updatedAt: NOW - 40 * DAY },
           ],
           items: [],
         }, { now: NOW });
-        const eNew = hasEdge(g, 'memory:m_mom', 'task:done_new');
-        const eOld = hasEdge(g, 'memory:m_dad', 'task:done_old');
-        assert(eNew, '近期 done 任务边应保留');
-        assert(eOld, '超期 done 任务边仍应存在不丢失');
+        const eNew = hasEdge(g, 'memory:m_mom', 'memory:p1');
+        const eOld = hasEdge(g, 'memory:m_dad', 'memory:p1');
+        assert(eNew && eOld, '人物↔地点共现边应由 done 任务保留产出');
         assert.strictEqual(eNew.weight, 2);
         assert.strictEqual(eOld.weight, 1, '陈旧 done 权重应从 2 衰减为 1');
         assert.strictEqual(eOld.strong, false);
+        assert.strictEqual(rel.buildDrawer(g, 'memory:m_dad').taskTotal, 2, '超期 done 任务仍在抽屉任务列表中');
       });
     })
 
@@ -147,7 +152,7 @@ function run() {
     })
 
     .then(function () {
-      return test('REL-07 7 类边各有命中样例且精确绑定权重 ≥2 进 relRows', function () {
+      return test('REL-07 实体边只含 人物/偏好/地点/家记，任务归入抽屉与地点线索卡', function () {
         const g = rel.computeGraph({
           members: [
             { id: 'ma', name: '陈一' },
@@ -179,19 +184,24 @@ function run() {
         }, { now: NOW });
 
         const kinds = g.edges.map(function (e) { return e.kind; });
-        ['assignee', 'belong', 'alias', 'cooccur', 'located', 'due', 'samePlace'].forEach(function (k) {
-          assert(kinds.indexOf(k) >= 0, '缺少边类型：' + k);
+        ['belong', 'alias', 'cooccur', 'located'].forEach(function (k) {
+          assert(kinds.indexOf(k) >= 0, '缺少实体边类型：' + k);
+        });
+        g.edges.forEach(function (e) {
+          assert(g.nodes.get(e.aKey).type !== 'task' && g.nodes.get(e.bKey).type !== 'task', 'edges 中不得出现 task 端点');
         });
 
-        const eAssign = hasEdge(g, 'memory:ka', 'task:ta', 'assignee');
         const eBelong = hasEdge(g, 'memory:kb', 'item:401', 'belong');
         const eAlias = hasEdge(g, 'memory:kc', 'item:402', 'alias');
-        assert(eAssign && eAssign.weight >= 2 && eAssign.strong);
         assert(eBelong && eBelong.weight >= 2 && eBelong.strong);
         assert(eAlias && eAlias.weight >= 2 && eAlias.strong);
-        [eAssign.id, eBelong.id, eAlias.id].forEach(function (id) {
+        [eBelong.id, eAlias.id].forEach(function (id) {
           assert(g.relRows.some(function (r) { return r.id === id; }), '强绑定边应出现在 relRows');
         });
+        assert(rel.buildDrawer(g, 'memory:ka').tasks.some(function (t) { return t.id === 'ta'; }), 'assigneeId 关联任务应在陈一抽屉');
+        assert(rel.buildDrawer(g, 'item:404').tasks.some(function (t) { return t.id === 'tdue'; }), '到期相近任务应在护照抽屉');
+        const sky = g.placeSummaries.filter(function (x) { return x.title === '天文馆'; })[0];
+        assert(sky && sky.taskCount === 2, '天文馆应聚合为 1 张地点线索卡（关联 2 件事），不进平铺关系行');
       });
     })
 
@@ -305,13 +315,13 @@ function run() {
     })
 
     .then(function () {
-      return test('REL-12 降级：items 为空或 homeStore 报错均不阻塞其余两源', function () {
+      return test('REL-12 降级：items 为空或 homeStore 报错均不阻塞记忆与抽屉任务', function () {
         const pure = rel.computeGraph({
           memories: [{ id: 'p', kind: 'person', name: '朵朵' }],
           tasks: [{ id: 't', title: '陪朵朵阅读', location: '', state: 'pending' }],
           items: [],
         }, { now: NOW });
-        assert(hasEdge(pure, 'memory:p', 'task:t'), 'items 为空时记忆与任务边正常');
+        assert(rel.buildDrawer(pure, 'memory:p').tasks.some(function (t) { return t.id === 't'; }), 'items 为空时人物抽屉仍能看相关任务');
 
         const storeStub = {
           listMemory: function () { return Promise.resolve([{ id: 'p', kind: 'person', name: '朵朵' }]); },
@@ -337,7 +347,7 @@ function run() {
         }).then(function (s2) {
           assert(Array.isArray(s2.items) && s2.items.length === 0);
           const g = rel.computeGraph(s2, { now: NOW });
-          assert(hasEdge(g, 'memory:p', 'task:t'), '家记降级后记忆与任务边仍正常产出');
+          assert(rel.buildDrawer(g, 'memory:p').tasks.some(function (t) { return t.id === 't'; }), '家记降级后抽屉任务仍正常产出');
 
           // createTaskStore().list 同步抛错时也只降级任务源
           const syncThrowStore = Object.assign({}, storeStub, {
@@ -525,11 +535,15 @@ function run() {
     })
 
     .then(function () {
-      return test('REL-16 WXML 无「被引用」文案，紧凑行展示 linkCount 且与抽屉一致', function () {
+      return test('REL-16 WXML 无「被引用」文案，linkCount 与抽屉一致且任务进抽屉', function () {
         const fs = require('fs');
         const wxml = fs.readFileSync(path.join(__dirname, 'pages/memory/memory.wxml'), 'utf8');
         assert(wxml.indexOf('被引用') < 0, 'WXML 不应再出现「被引用」占位计数');
         assert(wxml.indexOf('item.linkCount') >= 0, 'WXML 应展示 linkCount');
+        const relSection = wxml.slice(wxml.indexOf('<!-- 关系列表'), wxml.indexOf('<!-- 一跳抽屉'));
+        assert(relSection.indexOf('item.weightText') < 0 && relSection.indexOf('item.kindEdgeLabel') < 0, '关系行不得再拼 weightText/kindEdgeLabel');
+        assert(wxml.indexOf('item.aTagClass') >= 0 && wxml.indexOf('item.bTagClass') >= 0, '关系两端标签应使用动态颜色类');
+        assert(wxml.indexOf('class="tabs"') >= 0 && wxml.indexOf('wx:if="{{mainTab === \'mem\'}}" class="tabs"') >= 0, '四档筛选仅记忆 tab 显示');
 
         return withWx({ getStorageSync: function () { return ''; }, setStorageSync: function () {} }, function () {
           const storeStub = {
@@ -557,12 +571,163 @@ function run() {
           page._homeStoreOverride = null;
           return page.load().then(function () {
             const row = page.data.memoryRows.filter(function (r) { return r.id === 'p1'; })[0];
-            assert(row && typeof row.linkCount === 'number');
-            assert(row.linkCount >= 2, '共现 2 次的边与任务均应计入 linkCount');
+            assert(row && row.linkCount === 1, '2 次共现合并为 1 条人物-地点关系，linkCount 应为 1');
             page.openNode({ currentTarget: { dataset: { key: row.key } } });
             assert.strictEqual(page.data.drawer.totalLinks, row.linkCount, '抽屉总数与列表 linkCount 一致');
+            assert.strictEqual(page.data.drawer.taskTotal, 2, '来源事务收进抽屉且保留 2 条');
           });
         });
+      });
+    })
+
+    .then(function () {
+      return test('REL-17 截图回归：北京不再炸出 N 行、同标题来源合并计数、手提电脑不作人物建边', function () {
+        const g = rel.computeGraph({
+          memories: [
+            { id: 'p_bj', kind: 'place', name: '北京' },
+            { id: 'p_fsy', kind: 'person', name: '冯舒雅' },
+            { id: 'p_pc', kind: 'person', name: '手提电脑' },
+          ],
+          tasks: [
+            { id: 't1', title: '从北京回广州的航班', location: '北京', state: 'pending' },
+            { id: 't2', title: '再去一趟北京出发', location: '北京', state: 'pending' },
+            { id: 't3', title: '北京 → 广州 航班', location: '北京', state: 'pending' },
+            { id: 't4', title: '北京 → 广州 航班', location: '北京', state: 'pending' },
+            { id: 't5', title: '去接冯舒雅', location: '英语课课外辅导教室', state: 'pending' },
+            { id: 't6', title: '开会，带上手提电脑', location: '', state: 'pending' },
+          ],
+          items: [],
+        }, { now: NOW });
+
+        assert(g.edges.every(function (e) {
+          const a = g.nodes.get(e.aKey), b = g.nodes.get(e.bKey);
+          return a.type !== 'task' && b.type !== 'task' && a.title !== '手提电脑' && b.title !== '手提电脑';
+        }), 'edges 不应含事务端点或物品误抽人物「手提电脑」');
+
+        const allRel = g.relRows.concat(g.weakRows);
+        assert(allRel.every(function (r) { return r.aLabel !== '手提电脑' && r.bLabel !== '手提电脑'; }), '手提电脑不进关系行');
+        const bjSummary = g.placeSummaries.filter(function (x) { return x.title === '北京'; })[0];
+        assert(bjSummary && bjSummary.taskCount === 4, '北京应聚合为 1 张「关联 4 件事」卡');
+        const bjDrawer = rel.buildDrawer(g, bjSummary.key);
+        assert.strictEqual(bjDrawer.taskTotal, 4, '北京抽屉里能看到全部 4 件事');
+        assert(bjDrawer.tasks.some(function (t) { return t.title === '北京 → 广州 航班'; }));
+
+        // 有多次共现的关系来源计数不重复，且不含黑话/数字拼接
+        const g2 = rel.computeGraph({
+          memories: [{ id: 'p1', kind: 'person', name: '冯舒雅' }, { id: 'l1', kind: 'place', name: '英语课教室' }],
+          tasks: [
+            { id: 'a', title: '接冯舒雅去英语课教室', location: '英语课教室' },
+            { id: 'b', title: '接冯舒雅去英语课教室', location: '英语课教室' },
+          ],
+        }, { now: NOW });
+        const strong = g2.relRows[0];
+        assert(strong && strong.kindText === '一起出现', 'kindText 应为人话「一起出现」');
+        assert(strong.srcText.indexOf('来自 1 件事') === 0, '同标题来源按标题去重计数为 1 件事，实际：' + strong.srcText);
+        assert(strong.srcText.indexOf('共现') < 0 && strong.srcText.indexOf(' · 1 · ') < 0);
+      });
+    })
+
+    .then(function () {
+      return test('REL-18 左右端分别点开各自抽屉，隐藏筛选不影响关系列表，长按确认删除', function () {
+        const kv = {};
+        const modals = [];
+        const deletedIds = [];
+        return withWx({
+          getStorageSync: function (k) { return kv[k] || ''; },
+          setStorageSync: function (k, v) { kv[k] = v; },
+          removeStorageSync: function (k) { delete kv[k]; },
+          showToast: function () {},
+          showModal: function (o) { modals.push(o); o.success({ confirm: true }); },
+        }, function () {
+          const storeStub = {
+            listMemory: function () {
+              return Promise.resolve([
+                { id: 'p1', kind: 'person', name: '冯舒雅' },
+                { id: 'l1', kind: 'place', name: '北京' },
+              ]);
+            },
+            createTaskStore: function () {
+              return { list: function () { return Promise.resolve({ data: [{ id: 't1', title: '陪冯舒雅去北京', location: '北京' }], error: null }); } };
+            },
+            deleteMemory: function (id) {
+              deletedIds.push(id);
+              return Promise.resolve({ data: { id: id, deleted: true }, error: null });
+            },
+          };
+          const page = loadMemoryPage(storeStub);
+          page._placeAll = [];
+          page._homeStoreOverride = null;
+          return page.load().then(function () {
+            // 先记忆 tab 筛选「地点」，再切关系列表：关系行不应被隐藏的地点筛选清空
+            page.switchFilter({ currentTarget: { dataset: { key: 'place' } } });
+            page.switchMainTab({ currentTarget: { dataset: { tab: 'rel' } } });
+            assert.strictEqual(page.data.items.length, 1, '记忆列表按地点筛选生效');
+            assert.strictEqual(page.data.relRows.length + page.data.weakRows.length, 1, '关系列表不受记忆筛选影响（共现 1 次进待确认线索）');
+            const relRow = page.data.relRows[0] || page.data.weakRows[0];
+            assert(relRow.aTagClass !== relRow.bTagClass || relRow.aKindLabel !== relRow.bKindLabel, '两端配色标签独立');
+
+            // 点右端 bKey 开右端抽屉
+            page.openNode({ currentTarget: { dataset: { key: relRow.bKey } } });
+            assert.strictEqual(page.data.drawer.key, relRow.bKey);
+            // 点左端 aKey 开左端抽屉
+            page.openNode({ currentTarget: { dataset: { key: relRow.aKey } } });
+            assert.strictEqual(page.data.drawer.key, relRow.aKey);
+            page.closeDrawer();
+
+            // 长按删除（onDeleteMemory 内部走 Promise 微任务调用 deleteMemory，需异步等待后断言）
+            storeStub.listMemory = function () {
+              const all = [{ id: 'p1', kind: 'person', name: '冯舒雅' }, { id: 'l1', kind: 'place', name: '北京' }];
+              return Promise.resolve(all.filter(function (m) { return deletedIds.indexOf(m.id) < 0; }));
+            };
+            page.onDeleteMemory({ currentTarget: { dataset: { id: 'p1', name: '冯舒雅' } } });
+            assert.strictEqual(modals.length, 1, '删除前必须弹确认框');
+            return new Promise(function (r) { setTimeout(r, 30); }).then(function () {
+              assert.strictEqual(deletedIds[0], 'p1', '确认弹窗后应调用 deleteMemory(p1)');
+              assert.strictEqual(page.data.all.length, 1, '删除后记忆列表已刷新为剩余 1 条');
+              return page._doDeleteMemory('l1');
+            }).then(function () {
+              assert.deepStrictEqual(deletedIds, ['p1', 'l1']);
+              assert.strictEqual(page.data.all.length, 0, '再次删除后列表为空');
+            });
+          });
+        });
+      });
+    })
+
+    .then(function () {
+      return test('REL-19 上游人物正则防「带上手提电脑/带电脑」误抽，保留正常接送人名', function () {
+        const Module = require('module');
+        const cloudStorePath = require.resolve('./utils/cloud-store');
+        const origLoad = Module._load;
+        Module._load = function (req, parent, isMain) {
+          if (req === './cloud' && parent && parent.filename === cloudStorePath) return { cloud: { database: null, auth: null } };
+          return origLoad.call(this, req, parent, isMain);
+        };
+        const prevWx = global.wx;
+        global.wx = {
+          getAccountInfoSync: function () { return { miniProgram: { appId: 'wx1a2b2f660be76b30' } }; },
+          getStorageSync: function () { return ''; },
+          setStorageSync: function () {},
+          removeStorageSync: function () {},
+          cloud: { init: function () {} },
+        };
+        let cs;
+        try {
+          delete require.cache[cloudStorePath];
+          cs = require(cloudStorePath);
+        } finally {
+          Module._load = origLoad;
+          delete require.cache[cloudStorePath];
+          global.wx = prevWx;
+        }
+        const ex = cs.extractMemoryPerson;
+        assert.strictEqual(ex('开会，带上手提电脑'), '');
+        assert.strictEqual(ex('上班带电脑'), '');
+        assert.strictEqual(ex('带上雨伞出门'), '');
+        assert.strictEqual(ex('周四接冯舒雅放学'), '冯舒雅');
+        assert.strictEqual(ex('接朵朵回家'), '朵朵');
+        assert.strictEqual(rel.isLikelyPersonName('手提电脑'), false);
+        assert.strictEqual(rel.isLikelyPersonName('冯舒雅'), true);
       });
     });
 }
@@ -600,6 +765,7 @@ function loadMemoryPage(storeStub, homeStoreStub) {
     _memAll: [],
     _relAll: [],
     _weakAll: [],
+    _placeAll: [],
     _unlinkedAll: [],
     _graph: null,
     _trailKeys: [],

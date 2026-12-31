@@ -116,6 +116,43 @@
   flex-shrink: 0;
 }
 
+.mem-hint {
+  font-size: var(--fs-caption);
+  color: var(--label-3);
+  margin-bottom: var(--sp-2);
+}
+.rel-hint {
+  font-size: var(--fs-caption);
+  color: var(--label-3);
+  margin-bottom: var(--sp-2);
+}
+.rel-guide {
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--hairline);
+  border-radius: var(--r-card);
+  padding: var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+.rel-guide-text {
+  display: block;
+  font-size: var(--fs-caption);
+  color: var(--label-2);
+  line-height: 1.6;
+}
+.rel-sec-title {
+  font-size: var(--fs-callout);
+  font-weight: var(--fw-bold);
+  color: var(--label-2);
+  margin: var(--sp-2) 0 var(--sp-2);
+}
+.place-sum-line { display: flex; align-items: center; }
+.place-sum-count {
+  margin-left: auto;
+  font-size: var(--fs-caption);
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
 /* 关系列表 */
 .rel-summary {
   font-size: var(--fs-caption);
@@ -134,7 +171,14 @@
   align-items: center;
   flex-wrap: wrap;
 }
-.rel-end { display: flex; align-items: center; margin-right: var(--sp-2); }
+.rel-end {
+  display: flex;
+  align-items: center;
+  margin-right: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  margin-left: calc(-1 * var(--sp-2));
+  border-radius: var(--r-control);
+}
 .rel-name {
   font-size: var(--fs-body);
   font-weight: var(--fw-bold);

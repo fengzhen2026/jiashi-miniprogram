@@ -21,14 +21,34 @@ const KIND_META = {
 };
 
 const EDGE_KIND_LABEL = {
-  assignee: '负责绑定',
-  belong: '归属',
-  alias: '成员绑定',
-  cooccur: '共现',
-  located: '位置',
+  assignee: '家人负责',
+  belong: '归属相关',
+  alias: '家人相关',
+  cooccur: '一起出现',
+  located: '放在这里',
   due: '时间相近',
-  samePlace: '同地点',
+  samePlace: '常去地点',
 };
+
+// 常见物品/携带物词：被「带xx」误抽为 person 时，不作为人物参与关系建边（仍保留在记忆列表供长按删除）
+const NON_PERSON_ITEM_RE = /电脑|手机|钥匙|雨伞|水杯|水壶|书包|背包|充电|耳机|手提|平板|遥控|口罩|纸巾|衣服|外套|鞋子|牛奶|零食|玩具|绘本|药品|文件|材料|礼物/;
+function isLikelyPersonName(name) {
+  const s = normStr(name);
+  if (s.length < 2) return false;
+  return !NON_PERSON_ITEM_RE.test(s);
+}
+
+const KIND_TAG_CLASS = {
+  person: 'tag-blue',
+  place: 'tag-green',
+  prefer: 'tag-purple',
+  item: 'tag-amber',
+  task: 'tag-gray',
+};
+function tagClassOf(node) {
+  if (!node) return 'tag-gray';
+  return KIND_TAG_CLASS[node.kind] || KIND_TAG_CLASS[node.type] || 'tag-gray';
+}
 
 const KIND_PRIORITY = ['belong', 'assignee', 'alias', 'located', 'cooccur', 'samePlace', 'due'];
 
@@ -290,10 +310,43 @@ function computeGraph(sources, opts) {
   });
 
   // ---------------- 边贡献收集与无向合并 ----------------
+  // 主边集 pairMap 只包含「实体节点」（memory / item）之间的边；
+  // 事务只作为「证据」挂到实体节点的 taskIndex 中，在抽屉与地点汇总里展示，不占关系列表主行。
   const pairMap = new Map();
+  const taskIndex = new Map(); // nodeKey -> [{ key, id, title, location, reason, weight, at }]
+
+  function addTaskRef(ownerKey, entry, w, reason) {
+    if (!ownerKey || !entry) return;
+    const owner = nodes.get(ownerKey);
+    const tn = nodes.get(entry.key);
+    if (!owner || !tn || owner.type === 'task') return;
+    let arr = taskIndex.get(ownerKey);
+    if (!arr) { arr = []; taskIndex.set(ownerKey, arr); }
+    const exist = arr.filter(function (x) { return x.key === entry.key; })[0];
+    if (exist) {
+      if (w > exist.weight) { exist.weight = w; exist.reason = reason; }
+      if (entry.updatedMs > exist.at) exist.at = entry.updatedMs;
+      return;
+    }
+    arr.push({
+      key: entry.key,
+      id: tn.refId,
+      title: tn.title,
+      location: tn.sub || '',
+      reason: reason || '',
+      weight: w,
+      at: entry.updatedMs || 0,
+    });
+  }
 
   function addContrib(ka, kb, kind, w, label, srcTitle, at, flags) {
     if (!ka || !kb || ka === kb || !nodes.has(ka) || !nodes.has(kb)) return;
+    const na = nodes.get(ka), nb = nodes.get(kb);
+    if (na.type === 'task' || nb.type === 'task') {
+      // 防御：任何误传进来的任务边自动降级为任务引用，绝不进入实体关系主列表
+      addTaskRef(na.type === 'task' ? kb : ka, { key: na.type === 'task' ? ka : kb, updatedMs: at || 0 }, w, label);
+      return;
+    }
     const aKey = ka < kb ? ka : kb;
     const bKey = ka < kb ? kb : ka;
     const id = aKey + '|' + bKey;
@@ -330,9 +383,9 @@ function computeGraph(sources, opts) {
     return { staleDone: stale };
   }
 
-  // 人物 / 偏好记忆与成员索引
-  const personMemories = memoryNodes.filter(function (n) { return n.kind === 'person'; });
-  const preferOrPerson = memoryNodes.filter(function (n) { return n.kind === 'person' || n.kind === 'prefer'; });
+  // 人物 / 偏好记忆与成员索引（person 侧过滤掉「手提电脑」类物品误抽词）
+  const personMemories = memoryNodes.filter(function (n) { return n.kind === 'person' && isLikelyPersonName(n.title); });
+  const preferMemories = memoryNodes.filter(function (n) { return n.kind === 'prefer'; });
   const placeMemories = memoryNodes.filter(function (n) { return n.kind === 'place'; });
 
   function personNodeForMember(m) {
@@ -341,28 +394,21 @@ function computeGraph(sources, opts) {
     return found.length ? found[0] : null;
   }
 
-  // 1) assignee：task.assigneeId == member.id → person 记忆 ↔ task（+2）
+  // 1) assignee：task.assigneeId / assignee 精确绑定到 person 记忆 → 记入该人物的任务引用，并参与地点共现配对
+  const taskAssigneePerson = new Map(); // entry.key -> pNode
   taskList.forEach(function (entry) {
     const aid = normStr(entry.t.assigneeId);
-    if (!aid) return;
-    const m = members.filter(function (mm) { return normStr(mm.id) === aid; })[0];
-    if (!m) return;
-    const pNode = personNodeForMember(m);
-    if (pNode) {
-      addContrib(pNode.key, entry.key, 'assignee', 2, '负责 · ' + normStr(m.name), entry.srcTitle, entry.updatedMs, taskFlags(entry));
+    let m = null;
+    if (aid) m = members.filter(function (mm) { return normStr(mm.id) === aid; })[0];
+    if (!m && !aid) {
+      const aname = normStr(entry.t.assignee);
+      if (aname) m = members.filter(function (mm) { return normStr(mm.name) === aname; })[0];
     }
-  });
-
-  // 同时支持无 assigneeId 但 task.assignee 姓名精确等于成员名的兜底（仅 +2 归属到成员别名）
-  taskList.forEach(function (entry) {
-    if (normStr(entry.t.assigneeId)) return;
-    const aname = normStr(entry.t.assignee);
-    if (!aname) return;
-    const m = members.filter(function (mm) { return normStr(mm.name) === aname; })[0];
     if (!m) return;
     const pNode = personNodeForMember(m);
     if (pNode) {
-      addContrib(pNode.key, entry.key, 'assignee', 2, '负责 · ' + aname, entry.srcTitle, entry.updatedMs, taskFlags(entry));
+      taskAssigneePerson.set(entry.key, pNode);
+      addTaskRef(pNode.key, entry, 2, '负责人');
     }
   });
 
@@ -404,44 +450,64 @@ function computeGraph(sources, opts) {
       const na = a.title, nb = b.title;
       if (Math.min(na.length, nb.length) < 2) continue;
       if (na.indexOf(nb) >= 0 || nb.indexOf(na) >= 0) {
-        addContrib(a.key, b.key, 'belong', 2, '名称归属', '', 0, null);
+        addContrib(a.key, b.key, 'belong', 2, '名称相关', '', 0, null);
       }
     }
   }
 
-  // 4) cooccur + 7) samePlace 基础：任务文本共现与地点命中
+  // 4) 任务共现：任务→人物/偏好/地点的关联记入 taskIndex（供抽屉与地点线索卡）；
+  //    实体关系边只在「人物↔地点」「人物↔人物」之间建立（不再把事务标题当主节点铺开）。
   const placeTaskHits = new Map(); // placeKey -> Map(taskKey -> entry)
   taskList.forEach(function (entry) {
     const t = entry.t;
     const text = (normStr(t.title) + ' ' + normStr(t.rawText)).trim();
     const loc = normStr(t.location);
-    const matchedPeople = preferOrPerson.filter(function (p) {
+    const matchedPrefer = preferMemories.filter(function (p) {
       return p.title.length >= 2 && text.indexOf(p.title) >= 0;
     });
+    const taskPersons = personMemories.filter(function (p) {
+      return p.title.length >= 2 && text.indexOf(p.title) >= 0;
+    });
+    const assigneeP = taskAssigneePerson.get(entry.key);
+    if (assigneeP && taskPersons.every(function (p) { return p.key !== assigneeP.key; })) {
+      taskPersons.push(assigneeP);
+    }
     const matchedPlaces = placeMemories.filter(function (l) {
       if (l.title.length < 2 || !loc) return false;
-      return loc.indexOf(l.title) >= 0 || loc.length >= 2 && l.title.indexOf(loc) >= 0;
+      return loc.indexOf(l.title) >= 0 || (loc.length >= 2 && l.title.indexOf(loc) >= 0);
     });
 
     matchedPlaces.forEach(function (l) {
       if (!placeTaskHits.has(l.key)) placeTaskHits.set(l.key, new Map());
       placeTaskHits.get(l.key).set(entry.key, entry);
+      addTaskRef(l.key, entry, 1, '地点');
+    });
+    matchedPrefer.forEach(function (p) {
+      addTaskRef(p.key, entry, 1, '偏好相关');
+    });
+    taskPersons.forEach(function (p) {
+      if (!assigneeP || assigneeP.key !== p.key) {
+        addTaskRef(p.key, entry, 1, '事务提到');
+      }
     });
 
-    matchedPeople.forEach(function (p) {
+    // 非敏感家记标题被事务明确提及 → 挂到该家记的关联事务（不写入边标签）
+    itemList.forEach(function (ientry) {
+      if (!ientry.sensitive && ientry.matchTitle.length >= 2 && text.indexOf(ientry.matchTitle) >= 0) {
+        addTaskRef(ientry.key, entry, 1, '事务用到');
+      }
+    });
+
+    taskPersons.forEach(function (p) {
       matchedPlaces.forEach(function (l) {
-        addContrib(p.key, l.key, 'cooccur', 1, '共现', entry.srcTitle, entry.updatedMs, taskFlags(entry));
+        addContrib(p.key, l.key, 'cooccur', 1, '一起出现', entry.srcTitle, entry.updatedMs, taskFlags(entry));
       });
-      addContrib(p.key, entry.key, 'cooccur', 1, '共现', entry.srcTitle, entry.updatedMs, taskFlags(entry));
     });
-  });
-
-  // 7) samePlace：同一地点被 ≥2 条不同 task 命中 → place ↔ task（+1，星型不两两全连）
-  placeTaskHits.forEach(function (taskMap, pKey) {
-    if (taskMap.size < 2) return;
-    taskMap.forEach(function (entry) {
-      addContrib(pKey, entry.key, 'samePlace', 1, '同地点', entry.srcTitle, entry.updatedMs, taskFlags(entry));
-    });
+    for (let i = 0; i < taskPersons.length; i++) {
+      for (let j = i + 1; j < taskPersons.length; j++) {
+        addContrib(taskPersons[i].key, taskPersons[j].key, 'cooccur', 1, '一起出现', entry.srcTitle, entry.updatedMs, taskFlags(entry));
+      }
+    }
   });
 
   // 5) located：item.location / item.space 与 place 记忆名互相包含（子串 ≥2）（+1）
@@ -455,12 +521,12 @@ function computeGraph(sources, opts) {
       const hitLoc = loc && (loc.indexOf(pn) >= 0 || (loc.length >= 2 && pn.indexOf(loc) >= 0));
       const hitSp = sp && (sp.indexOf(pn) >= 0 || (sp.length >= 2 && pn.indexOf(sp) >= 0));
       if (hitLoc || hitSp) {
-        addContrib(l.key, ientry.key, 'located', 1, '位置 · ' + (loc || sp || pn), '', toMs(it.updatedAt), { expired: ientry.expired });
+        addContrib(l.key, ientry.key, 'located', 1, '放在这里', '', toMs(it.updatedAt), { expired: ientry.expired });
       }
     });
   });
 
-  // 6) due：task.dueAt 与 item.expireAt 相差 ≤3 天，且名称命中或共享位置/空间（+1）
+  // 6) due：task.dueAt 与 item.expireAt 相差 ≤3 天且有名称/位置呼应 → 记入该家记的关联事务（不产 task 边）
   taskList.forEach(function (entry) {
     const tMs = toMs(entry.t.dueAt);
     if (!tMs) return;
@@ -470,10 +536,10 @@ function computeGraph(sources, opts) {
       const loc = normStr(entry.t.location);
       const iLoc = normStr(ientry.it.location);
       const iSp = normStr(ientry.it.space);
-      const titleHit = ientry.matchTitle.length >= 2 && entry.title.indexOf(ientry.matchTitle) >= 0;
+      const titleHit = !ientry.sensitive && ientry.matchTitle.length >= 2 && entry.title.indexOf(ientry.matchTitle) >= 0;
       const locHit = !!(iSp && (entry.title.indexOf(iSp) >= 0 || loc.indexOf(iSp) >= 0 || iLoc === iSp)) || !!(loc && iLoc && loc === iLoc);
       if (titleHit || locHit) {
-        addContrib(entry.key, ientry.key, 'due', 1, '到期/日程相近', entry.srcTitle, Math.max(entry.updatedMs, tMs), taskFlags(entry));
+        addTaskRef(ientry.key, entry, 1, '到期相近');
       }
     });
   });
@@ -494,13 +560,15 @@ function computeGraph(sources, opts) {
     const strong = weight >= 2;
     const sources = Array.from(e.srcMap.entries())
       .sort(function (a, b) { return b[1] - a[1]; })
-      .map(function (x) { return x[0]; })
-      .slice(0, 3);
+      .map(function (x) { return x[0]; });
     const lastAt = e.lastAt || 0;
     const daysSince = lastAt > 0 ? Math.max(0, (now - lastAt) / DAY) : 0;
     const recency = 1 / (1 + daysSince / 14);
     const score = Math.round((weight * 0.7 + recency * 0.3) * 10000) / 10000;
     const kindLabel = EDGE_KIND_LABEL[bestKind] || bestKind;
+    const na = nodes.get(e.aKey) || {}, nb = nodes.get(e.bKey) || {};
+    let kindText = kindLabel;
+    if (bestKind === 'belong') kindText = (na.type === 'memory' && nb.type === 'memory') ? '名称/主题相关' : '物品归属';
     allEdges.push({
       id: e.id,
       aKey: e.aKey,
@@ -509,9 +577,11 @@ function computeGraph(sources, opts) {
       kind: bestKind,
       kinds: Object.keys(e.kindWeights).filter(function (k) { return e.kindWeights[k] > 0; }),
       kindLabel: kindLabel,
+      kindText: kindText,
       strong: strong,
       label: e.labels[bestKind] || kindLabel,
       sources: sources,
+      sourceCount: e.srcMap.size,
       lastAt: lastAt,
       score: score,
     });
@@ -523,19 +593,20 @@ function computeGraph(sources, opts) {
     return b.lastAt - a.lastAt;
   });
 
-  const linkCounts = {};
   allEdges.forEach(function (e) {
     const na = nodes.get(e.aKey), nb = nodes.get(e.bKey);
-    if (na && na.type === 'memory') na.linkCount += 1;
-    if (nb && nb.type === 'memory') nb.linkCount += 1;
-    linkCounts[e.aKey] = (linkCounts[e.aKey] || 0) + 1;
-    linkCounts[e.bKey] = (linkCounts[e.bKey] || 0) + 1;
+    if (na && na.type !== 'task') na.linkCount = (na.linkCount || 0) + 1;
+    if (nb && nb.type !== 'task') nb.linkCount = (nb.linkCount || 0) + 1;
   });
 
   function toRelRow(e) {
     const na = nodes.get(e.aKey) || {};
     const nb = nodes.get(e.bKey) || {};
     const ma = nodeMeta(na), mb = nodeMeta(nb);
+    let srcText;
+    if (!e.sources.length) srcText = '根据记忆名称与归属信息整理';
+    else if (e.sources.length === 1) srcText = '来自 1 件事：' + e.sources[0];
+    else srcText = '来自 ' + e.sources.length + ' 件事：' + e.sources.slice(0, 2).join('、') + (e.sources.length > 2 ? ' 等' : '');
     return {
       id: e.id,
       aKey: e.aKey,
@@ -548,21 +619,37 @@ function computeGraph(sources, opts) {
       bType: nb.type || '',
       aKindLabel: ma.label,
       bKindLabel: mb.label,
-      kindColorA: ma.color,
-      kindColorB: mb.color,
+      aTagClass: tagClassOf(na),
+      bTagClass: tagClassOf(nb),
       kind: e.kind,
       kindLabel: e.kindLabel,
-      kindEdgeLabel: e.label,
+      kindText: e.kindText,
+      srcCount: e.sources.length,
       weight: e.weight,
-      weightText: e.kindLabel + ' · ' + e.weight,
       strong: e.strong,
-      srcText: e.sources.length ? '来源：' + e.sources.slice(0, 2).join(' / ') : e.label,
+      srcText: srcText,
       score: e.score,
     };
   }
 
   const relRows = allEdges.filter(function (e) { return e.strong; }).slice(0, 20).map(toRelRow);
   const weakRows = allEdges.filter(function (e) { return !e.strong; }).slice(0, 20).map(toRelRow);
+
+  // 地点线索汇总卡：关联 ≥2 件事、但还没有明确人物/物品强边可挂的地点，聚合成 1 张卡而不是平铺 N 行
+  const strongNodeKeys = new Set();
+  relRows.forEach(function (r) { strongNodeKeys.add(r.aKey); strongNodeKeys.add(r.bKey); });
+  const placeSummaries = placeMemories.filter(function (p) {
+    const arr = taskIndex.get(p.key) || [];
+    return arr.length >= 2 && !strongNodeKeys.has(p.key);
+  }).map(function (p) {
+    const arr = (taskIndex.get(p.key) || []).slice().sort(function (a, b) { return b.at - a.at; });
+    return {
+      key: p.key,
+      title: p.title,
+      taskCount: arr.length,
+      preview: arr[0] ? arr[0].title : '',
+    };
+  }).sort(function (a, b) { return b.taskCount - a.taskCount; }).slice(0, 8);
 
   const sortedMemories = memoryNodes.slice().sort(function (a, b) {
     if ((b.linkCount || 0) !== (a.linkCount || 0)) return (b.linkCount || 0) - (a.linkCount || 0);
@@ -595,9 +682,11 @@ function computeGraph(sources, opts) {
   return {
     nodes: nodes,
     edges: allEdges,
+    taskIndex: taskIndex,
     memoryRows: memoryRows,
     relRows: relRows,
     weakRows: weakRows,
+    placeSummaries: placeSummaries,
     unlinked: unlinked,
     relTotal: relTotal,
     defaultTab: defaultTab,
@@ -624,27 +713,27 @@ function neighborsOf(graph, key, max) {
   return out.slice(0, limit);
 }
 
-// 一跳抽屉白名单数据：只输出节点展示标题、分类、位置/空间与关系标签，绝不带 value / note
+// 一跳抽屉白名单数据：只输出节点展示标题、分类、位置/空间与关系说明，绝不带 value / note
 function buildDrawer(graph, key) {
   const node = graph && graph.nodes ? graph.nodes.get(key) : null;
   if (!node) return null;
   const isMemKind = node.kind === 'person' || node.kind === 'place' || node.kind === 'prefer';
   const meta = isMemKind ? KIND_META[node.kind] : (KIND_META[node.type] || KIND_META.item);
+  const allNb = neighborsOf(graph, key, 100000);
   const nb = neighborsOf(graph, key, 6);
-  const rels = [], tasks = [], items = [];
+  const rels = [], items = [];
   nb.forEach(function (x) {
     const n = x.node;
-    const wText = x.edge.kindLabel + ' · ' + x.weight;
+    const wText = x.edge.kindText || x.edge.kindLabel;
     if (n.type === 'memory') {
       rels.push({
         key: n.key,
         title: n.title,
         kindLabel: (KIND_META[n.kind] || KIND_META.prefer).label,
+        tagClass: tagClassOf(n),
         weightText: wText,
-        edgeLabel: x.edge.label,
+        edgeLabel: x.edge.kindText || x.edge.label,
       });
-    } else if (n.type === 'task') {
-      tasks.push({ key: n.key, id: n.refId, title: n.title, location: n.sub || '', weightText: wText });
     } else if (n.type === 'item') {
       items.push({
         key: n.key,
@@ -657,13 +746,27 @@ function buildDrawer(graph, key) {
       });
     }
   });
+
+  // 关联事务统一来自 taskIndex（不再依赖 task 边），最多展示 6 条，点击跳事务详情
+  const taskRefs = graph.taskIndex instanceof Map ? (graph.taskIndex.get(key) || []) : [];
+  const sortedTasks = taskRefs.slice().sort(function (a, b) {
+    if (b.weight !== a.weight) return b.weight - a.weight;
+    return (b.at || 0) - (a.at || 0);
+  });
+  const tasks = sortedTasks.slice(0, 6).map(function (x) {
+    return { key: x.key, id: x.id, title: x.title, location: x.location || '', reason: x.reason || '' };
+  });
+
   return {
     key: node.key,
     title: node.title,
     sub: node.sub || '',
     typeLabel: meta.label,
+    tagClass: tagClassOf(node),
     type: node.type,
-    totalLinks: node.linkCount || nb.length,
+    totalLinks: node.linkCount || 0,
+    relTotalCount: allNb.length,
+    taskTotal: sortedTasks.length,
     canOpenTask: node.type === 'task',
     selfTaskId: node.type === 'task' ? node.refId : '',
     selfItem: node.type === 'item' ? {
@@ -683,6 +786,7 @@ module.exports = {
   computeGraph: computeGraph,
   neighborsOf: neighborsOf,
   buildDrawer: buildDrawer,
+  isLikelyPersonName: isLikelyPersonName,
   KIND_META: KIND_META,
   EDGE_KIND_LABEL: EDGE_KIND_LABEL,
 };

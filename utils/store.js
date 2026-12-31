@@ -94,6 +94,9 @@ function listMembersDetail() {
 function listMemory() {
   return isDemo() ? Promise.resolve(localStore.listMemory()) : cloudStore.listMemory();
 }
+function deleteMemory(id) {
+  return isDemo() ? Promise.resolve(localStore.deleteMemory(id)) : cloudStore.deleteMemory(id);
+}
 function findSimilar(title, dueAt) {
   return isDemo() ? Promise.resolve(localStore.findSimilar(title, dueAt)) : cloudStore.findSimilar(title, dueAt);
 }
@@ -250,6 +253,7 @@ module.exports = {
   regenerateInviteCode,
   countAssigneeTasks,
   listMemory,
+  deleteMemory,
   findSimilar,
   findMemberByName,
   addMemory,

@@ -516,10 +516,13 @@ function findMemberByName(name) {
 
 // 从原话或标题中抽取人物。原话优先，避免标题清洗后残留动作词导致漏抽。
 // 兼容「接冯舒雅，」「接冯舒雅 接」「送朵朵放学」等写法，并排除「接送孩子」这类泛称。
+// 「带xx」易把物品误判成人名（如「带手提电脑」→「手提电脑」）：常见物品词一律不作为人物沉淀
+const PERSON_ITEM_EXCLUDE_RE = /电脑|手机|钥匙|雨伞|水杯|水壶|书包|背包|充电|耳机|手提|平板|遥控|口罩|纸巾|衣服|外套|鞋子|牛奶|零食|玩具|绘本|药品/;
 function extractMemoryPerson(text) {
   const source = normalizeTitle(text);
   if (!source) return '';
-  const re = /(?:接|送|陪|带)\s*([\u4e00-\u9fa5]{2,4}?)(?=放学|上学|下课|回家|去|到|，|,|。|\s|$)/g;
+  // 「带上xx」的「带」是介词引导而非接送人，用 (?!上) 排除
+  const re = /(?:接|送|陪|带(?!上))\s*([\u4e00-\u9fa5]{2,4}?)(?=放学|上学|下课|回家|去|到|，|,|。|\s|$)/g;
   let m;
   while ((m = re.exec(source)) !== null) {
     const prev = source.charAt(m.index - 1);
@@ -527,6 +530,7 @@ function extractMemoryPerson(text) {
     if (prev && '接送陪带'.indexOf(prev) !== -1) continue;
     if (/^[接送陪带]/.test(name)) continue;
     if (/^(?:孩子|宝贝|小孩|老人)$/.test(name)) continue;
+    if (PERSON_ITEM_EXCLUDE_RE.test(name)) continue;
     return name;
   }
   return '';
@@ -1212,6 +1216,25 @@ function addMemory(kind, name, detail) {
   });
 }
 
+function deleteMemory(id) {
+  const mid = String(id === undefined || id === null ? '' : id).trim();
+  if (!mid) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
+  return requireIdentity().then(function (ctx) {
+    if (ctx.error) return { data: null, error: ctx.error };
+    return safe(cloud.database.from('memories').delete()
+      .eq('id', mid)
+      .eq('family_id', ctx.familyId)
+      .select()
+      .then(function (r) {
+        if (r.error) return { data: null, error: r.error };
+        if (!Array.isArray(r.data) || !r.data.length) {
+          return { data: null, error: { code: 'NO_PERMISSION', message: '删除未生效：无权限或记录已不存在' } };
+        }
+        return { data: { id: mid, deleted: true }, error: null };
+      }));
+  });
+}
+
 function signOut() {
   clearFamilyContext();
   // 主动退出：标记后静默重登不再触发，避免退出态被立刻冲掉
@@ -1251,6 +1274,8 @@ module.exports = {
   countAssigneeTasks,
   listMemory,
   addMemory,
+  deleteMemory,
+  extractMemoryPerson,
   updateMyName,
   updateMyAvatar,
   uploadMyAvatar,
