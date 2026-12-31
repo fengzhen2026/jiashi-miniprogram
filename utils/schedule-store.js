@@ -124,6 +124,7 @@ function rowToCourse(row, me) {
     ownerName: row.owner_name || '',
     familyId: row.family_id === undefined ? null : row.family_id,
     visibility: (row.visibility && row.visibility !== 'only_me') ? 'family' : 'only_me',
+    childId: row.child_id || '',
     childName: row.child_name || '',
     term: row.term || '',
     weekday: wd,
@@ -147,6 +148,7 @@ function rowToCourse(row, me) {
 function courseToRow(payload, ctx) {
   const p = payload || {};
   const childName = norm(p.childName).slice(0, 20);
+  const childId = norm(p.childId).slice(0, 64);
   const subject = norm(p.subject).slice(0, 20);
   if (!childName || !subject) return { error: ERR.INVALID_PAYLOAD };
   const wd = normWeekday(p.weekday);
@@ -173,6 +175,7 @@ function courseToRow(payload, ctx) {
 
   const rb = p.remindOff ? null : normRemindBefore(p.remindBefore);
   const row = {
+    child_id: childId,
     child_name: childName,
     term: term,
     weekday: wd,
@@ -204,6 +207,48 @@ const API = {
 };
 let backend = null;
 function api() { return backend || API; }
+
+// 云库尚未执行迁移脚本时（列不存在）降级：缺哪列去哪个字段重试，不阻断保存。
+// child_id（migrate_schedule_child_id.sql）。与 home-store 的 HOME_OPTIONAL_COLS 同一套模式。
+const SCHEDULE_OPTIONAL_COLS = ['child_id'];
+function missingScheduleCol(err, row) {
+  if (!err || !row) return '';
+  const msg = String(err.message || err.msg || err.details || err.hint || err || '');
+  if (!/column|字段|列|schema|does not exist|不存在|PGRST204/i.test(msg)) return '';
+  for (let i = 0; i < SCHEDULE_OPTIONAL_COLS.length; i++) {
+    const c = SCHEDULE_OPTIONAL_COLS[i];
+    if (Object.prototype.hasOwnProperty.call(row, c) && new RegExp(c.replace('_', '[_ ]?'), 'i').test(msg)) return c;
+  }
+  return '';
+}
+function insertCourseRow(row, guard) {
+  const g = guard === undefined ? 5 : guard;
+  return api().insert(row).then(function (r) {
+    if (r && r.error && g > 0) {
+      const col = missingScheduleCol(r.error, row);
+      if (col) {
+        const row2 = Object.assign({}, row);
+        delete row2[col];
+        return insertCourseRow(row2, g - 1);
+      }
+    }
+    return r;
+  });
+}
+function updateCourseRow(id, row, guard) {
+  const g = guard === undefined ? 5 : guard;
+  return api().update(id, row).then(function (r) {
+    if (r && r.error && g > 0) {
+      const col = missingScheduleCol(r.error, row);
+      if (col) {
+        const row2 = Object.assign({}, row);
+        delete row2[col];
+        return updateCourseRow(id, row2, g - 1);
+      }
+    }
+    return r;
+  });
+}
 function _useBackend(b) { backend = b || null; }
 
 let sessionOverride;
@@ -269,7 +314,7 @@ function createCourse(payload) {
     const built = courseToRow(p, { session: ctx.session, family: getFamilyContext() });
     if (built.error) return { data: null, error: built.error };
     const me = ctx.session.user ? ctx.session.user.id : '';
-    return safe(api().insert(built.row).then(function (r) {
+    return safe(insertCourseRow(built.row).then(function (r) {
       if (r.error) return { data: null, error: r.error };
       const created = Array.isArray(r.data) ? r.data[0] : null;
       if (!created) return { data: null, error: ERR.NOT_FOUND };
@@ -285,6 +330,9 @@ function updateCourse(id, patch) {
     if (ctx.error) return { data: null, error: ctx.error };
     const me = ctx.session.user ? ctx.session.user.id : '';
     const row = { updated_at: nowIso() };
+    if (p.childId !== undefined) {
+      row.child_id = norm(p.childId).slice(0, 64);
+    }
     if (p.childName !== undefined) {
       const v = norm(p.childName).slice(0, 20);
       if (!v) return { data: null, error: ERR.INVALID_PAYLOAD };
@@ -352,7 +400,7 @@ function updateCourse(id, patch) {
       }
       row.visibility = v;
     }
-    return safe(api().update(id, row).then(function (r) {
+    return safe(updateCourseRow(id, row).then(function (r) {
       if (r.error) return { data: null, error: r.error };
       const affected = Array.isArray(r.data) ? r.data : [];
       if (!affected.length) return { data: null, error: ERR.NOT_FOUND };

@@ -65,7 +65,10 @@
 
       <view class="arc-field">
         <text class="arc-label">孩子</text>
-        <input class="arc-input" placeholder="如：女儿 / 儿子" placeholder-class="arc-input-ph" value="{{form.childName}}" data-field="childName" bindinput="onInput" />
+        <view wx:if="{{memberChips.length}}" class="arc-chips">
+          <view wx:for="{{memberChips}}" wx:key="id" class="arc-chip {{form.childId === item.id ? 'on' : ''}}" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="pickMemberChip">{{item.name}}</view>
+        </view>
+        <input class="arc-input" placeholder="如：女儿 / 儿子（未列出的可手输）" placeholder-class="arc-input-ph" value="{{form.childName}}" data-field="childName" bindinput="onInput" />
       </view>
       <view class="arc-field">
         <text class="arc-label">学期（可选）</text>

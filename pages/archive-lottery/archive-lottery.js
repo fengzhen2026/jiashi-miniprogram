@@ -19,7 +19,7 @@ const LOT_LEAD = [
 ];
 
 function emptyForm() {
-  return { id: '', title: '', code: '', drawDate: '', status: 'pending', note: '', visibility: 'only_me', remindOn: true, remindBefore: 1 };
+  return { id: '', title: '', code: '', drawDate: '', status: 'pending', note: '', visibility: 'only_me', belongTo: '', remindOn: true, remindBefore: 1 };
 }
 
 function dateShow(ds) {
@@ -46,9 +46,26 @@ Page({
     form: emptyForm(),
     statusTabs: STATUS_TABS,
     leadOptions: LOT_LEAD,
+    belongChips: [{ id: '', name: '不指定' }],
   },
 
-  onShow() { this.load(); },
+  onShow() { this.load(); this.loadMembers(); },
+
+  /** 归属人 chips（成员 + 不指定）；加载失败静默兜底为「不指定」，不阻断表单 */
+  loadMembers() {
+    const self = this;
+    const fallback = function () { self.setData({ belongChips: [{ id: '', name: '不指定' }] }); };
+    try {
+      require('../../utils/cloud-store').listMembers().then(function (list) {
+        const arr = Array.isArray(list) ? list : [];
+        if (!arr.length) { fallback(); return; }
+        const chips = arr.map(function (m) {
+          return { id: m.id || '', name: m.isVirtual ? (m.name + '（待加入）') : m.name };
+        });
+        self.setData({ belongChips: chips.concat([{ id: '', name: '不指定' }]) });
+      }, fallback).catch(fallback);
+    } catch (e) { fallback(); }
+  },
 
   load() {
     const self = this;
@@ -113,6 +130,7 @@ Page({
       form: {
         id: row.id, title: row.title, code: row.code, drawDate: row.drawDate,
         status: row.status, note: row.note, visibility: row.vis === '仅自己' ? 'only_me' : 'family',
+        belongTo: row.belongTo || '',
         remindOn: on, remindBefore: on ? (row.remindBefore === null || row.remindBefore === undefined ? 1 : row.remindBefore) : 1,
       },
     });
@@ -133,6 +151,7 @@ Page({
   onDate(e) { this.setData({ 'form.drawDate': e.detail.value }); },
   pickStatus(e) { this.setData({ 'form.status': e.currentTarget.dataset.v }); },
   pickVisibility(e) { this.setData({ 'form.visibility': e.currentTarget.dataset.v }); },
+  pickBelong(e) { this.setData({ 'form.belongTo': e.currentTarget.dataset.id || '' }); },
   pickLead(e) { this.setData({ 'form.remindBefore': Number(e.currentTarget.dataset.v) || 0 }); },
   toggleRemind(e) { this.setData({ 'form.remindOn': !!e.detail.value }); },
 
@@ -144,6 +163,7 @@ Page({
     const payload = {
       title: f.title, code: f.code, drawDate: f.drawDate, status: f.status, note: f.note,
       visibility: f.visibility,
+      belongTo: f.belongTo || '',
       remindBefore: f.remindOn ? Number(f.remindBefore) || 0 : null,
       remindOff: false,
     };

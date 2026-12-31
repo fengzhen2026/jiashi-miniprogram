@@ -23,9 +23,19 @@ const VIS_TABS = [
 
 function emptyForm() {
   return {
-    id: '', childName: '', term: '', weekday: 1, period: 1, subject: '', room: '', teacher: '',
+    id: '', childId: '', childName: '', term: '', weekday: 1, period: 1, subject: '', room: '', teacher: '',
     startTime: '', remindOn: false, remindBefore: 1, visibility: 'family', note: '',
   };
+}
+
+/** 按名字找成员 id（手输孩子名时的兜底绑定）；找不到返回 ''（投影层走名字弱匹配） */
+function resolveChildId(name, chips) {
+  const n = String(name || '').trim();
+  if (!n || !Array.isArray(chips)) return '';
+  for (let i = 0; i < chips.length; i++) {
+    if (chips[i].id && chips[i].name === n) return chips[i].id;
+  }
+  return '';
 }
 
 /** 网格构建（纯函数）：按孩子过滤后的课程 → 节次行 × 7 天单元格；空格子也给占位便于点按新增 */
@@ -84,6 +94,7 @@ Page({
   data: {
     viewState: 'loading',
     childChips: [],
+    memberChips: [],
     childKey: '',
     termText: '',
     weekDays: WEEK_DAYS,
@@ -98,6 +109,7 @@ Page({
   },
 
   onLoad(options) {
+    this.loadMembers();
     if (options && options.open === 'add') {
       this.openNew({});
     }
@@ -153,6 +165,7 @@ Page({
     const fam = store.getFamilyContext() || {};
     const f = emptyForm();
     f.childName = p.childName !== undefined ? p.childName : (this.data.childKey || '');
+    f.childId = resolveChildId(f.childName, this.data.memberChips);
     f.weekday = Number(p.weekday) || 1;
     f.period = Number(p.period) || 1;
     const mine = (this._all || []).filter(function (c) { return c.childName === f.childName; })[0];
@@ -172,6 +185,7 @@ Page({
       sheetMode: 'edit',
       form: {
         id: row.id,
+        childId: row.childId || resolveChildId(row.childName, this.data.memberChips),
         childName: row.childName || '',
         term: row.term || '',
         weekday: Number(row.weekday) || 1,
@@ -198,7 +212,31 @@ Page({
 
   onInput(e) {
     const f = e.currentTarget.dataset.field;
+    // 手输孩子名覆盖成员绑定：清 childId（保存时若名字仍能精确匹配成员，openNew/下一次保存会重新绑定）
+    if (f === 'childName') {
+      const patch = { 'form.childName': e.detail.value };
+      if (this.data.form.childId) patch['form.childId'] = '';
+      this.setData(patch);
+      return;
+    }
     this.setData({ ['form.' + f]: e.detail.value });
+  },
+  pickMemberChip(e) {
+    this.setData({ 'form.childId': e.currentTarget.dataset.id || '', 'form.childName': e.currentTarget.dataset.name || '' });
+  },
+  /** 家庭成员 chips（表单归属用，与页签 childChips 无关）；失败静默兜底为空（纯手输） */
+  loadMembers() {
+    const self = this;
+    const fallback = function () { self.setData({ memberChips: [] }); };
+    try {
+      require('../../utils/cloud-store').listMembers().then(function (list) {
+        const arr = Array.isArray(list) ? list : [];
+        if (!arr.length) { fallback(); return; }
+        self.setData({ memberChips: arr.map(function (m) {
+          return { id: m.id || '', name: m.isVirtual ? (m.name + '（待加入）') : m.name };
+        }) });
+      }, fallback).catch(fallback);
+    } catch (e) { fallback(); }
   },
   pickWeekday(e) { this.setData({ 'form.weekday': Number(e.currentTarget.dataset.v) || 1 }); },
   pickLead(e) { this.setData({ 'form.remindBefore': Number(e.currentTarget.dataset.v) || 0 }); },
@@ -221,6 +259,7 @@ Page({
     const clock = schedule.parseClock(f.startTime);
     if (!clock.ok) { wx.showToast({ title: clock.message, icon: 'none' }); return; }
     const payload = {
+      childId: f.childId || '',
       childName: f.childName,
       term: f.term,
       weekday: Number(f.weekday) || 1,

@@ -83,6 +83,12 @@
         <input class="arc-input" placeholder="如：腾讯视频 / 国家电网" placeholder-class="arc-input-ph" value="{{form.issuer}}" data-field="issuer" bindinput="onInput" />
       </view>
       <view class="arc-field">
+        <text class="arc-label">归属人（可选，家庭盘点用）</text>
+        <view class="arc-chips">
+          <view wx:for="{{belongChips}}" wx:key="name" class="arc-chip {{form.belongTo === item.id ? 'on' : ''}}" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="pickBelong">{{item.name}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
         <text class="arc-label">周期</text>
         <view class="arc-chips">
           <view wx:for="{{periodTabs}}" wx:key="v" class="arc-chip {{form.period === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickPeriod">{{item.label}}</view>

@@ -190,6 +190,8 @@ function rowToBill(row, me) {
     ownerName: row.owner_name || '',
     familyId: row.family_id === undefined ? null : row.family_id,
     visibility: (row.visibility && row.visibility !== 'only_me') ? 'family' : 'only_me',
+    belongTo: row.belong_to || '',
+    belongName: row.belong_name || '',
     billType: bt,
     billTypeLabel: BILL_TYPE_LABEL[bt],
     title: row.title || '',
@@ -237,8 +239,14 @@ function billToRow(payload, ctx) {
   let visibility = 'only_me';
   if (billType === 'utility' && p.visibility !== 'only_me' && familyId) visibility = 'family';
 
+  // 归属成员（可选）：空 = 全家共有；名字快照对齐 archive_gift 口径
+  const belongTo = norm(p.belongTo).slice(0, 64);
+  const belongName = norm(p.belongName).slice(0, 30);
+
   const row = {
     bill_type: billType,
+    belong_to: belongTo,
+    belong_name: belongName,
     title: title,
     issuer: issuer,
     period: PERIODS.indexOf(p.period) >= 0 ? p.period : 'monthly',
@@ -271,6 +279,48 @@ const API = {
 };
 let backend = null;
 function api() { return backend || API; }
+
+// 云库尚未执行迁移脚本时（列不存在）降级：缺哪列去哪个字段重试，不阻断保存。
+// belong_to / belong_name（migrate_bills_belong_to.sql）。与 home-store 的 HOME_OPTIONAL_COLS 同一套模式。
+const BILL_OPTIONAL_COLS = ['belong_to', 'belong_name'];
+function missingBillCol(err, row) {
+  if (!err || !row) return '';
+  const msg = String(err.message || err.msg || err.details || err.hint || err || '');
+  if (!/column|字段|列|schema|does not exist|不存在|PGRST204/i.test(msg)) return '';
+  for (let i = 0; i < BILL_OPTIONAL_COLS.length; i++) {
+    const c = BILL_OPTIONAL_COLS[i];
+    if (Object.prototype.hasOwnProperty.call(row, c) && new RegExp(c.replace('_', '[_ ]?'), 'i').test(msg)) return c;
+  }
+  return '';
+}
+function insertBillRow(row, guard) {
+  const g = guard === undefined ? 5 : guard;
+  return api().insert(row).then(function (r) {
+    if (r && r.error && g > 0) {
+      const col = missingBillCol(r.error, row);
+      if (col) {
+        const row2 = Object.assign({}, row);
+        delete row2[col];
+        return insertBillRow(row2, g - 1);
+      }
+    }
+    return r;
+  });
+}
+function updateBillRow(id, row, guard) {
+  const g = guard === undefined ? 5 : guard;
+  return api().update(id, row).then(function (r) {
+    if (r && r.error && g > 0) {
+      const col = missingBillCol(r.error, row);
+      if (col) {
+        const row2 = Object.assign({}, row);
+        delete row2[col];
+        return updateBillRow(id, row2, g - 1);
+      }
+    }
+    return r;
+  });
+}
 function _useBackend(b) { backend = b || null; }
 
 let sessionOverride;
@@ -331,7 +381,7 @@ function createBill(payload) {
     const built = billToRow(p, { session: ctx.session, family: getFamilyContext() });
     if (built.error) return { data: null, error: built.error };
     const me = ctx.session.user ? ctx.session.user.id : '';
-    return safe(api().insert(built.row).then(function (r) {
+    return safe(insertBillRow(built.row).then(function (r) {
       if (r.error) return { data: null, error: r.error };
       const created = Array.isArray(r.data) ? r.data[0] : null;
       if (!created) return { data: null, error: ERR.NOT_FOUND };
@@ -347,6 +397,10 @@ function updateBill(id, patch) {
     if (ctx.error) return { data: null, error: ctx.error };
     const me = ctx.session.user ? ctx.session.user.id : '';
     const row = { updated_at: nowIso() };
+    if (p.belongTo !== undefined || p.belongName !== undefined) {
+      row.belong_to = norm(p.belongTo).slice(0, 64);
+      row.belong_name = norm(p.belongName).slice(0, 30);
+    }
     if (p.billType !== undefined) {
       const bt = BILL_TYPES.indexOf(p.billType) >= 0 ? p.billType : 'subscription';
       row.bill_type = bt;
@@ -405,7 +459,7 @@ function updateBill(id, patch) {
       if (row.bill_type === 'subscription') row.visibility = 'only_me';
       else row.visibility = v;
     }
-    return safe(api().update(id, row).then(function (r) {
+    return safe(updateBillRow(id, row).then(function (r) {
       if (r.error) return { data: null, error: r.error };
       const affected = Array.isArray(r.data) ? r.data : [];
       if (!affected.length) return { data: null, error: ERR.NOT_FOUND };

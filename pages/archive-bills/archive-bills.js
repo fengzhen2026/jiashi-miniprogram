@@ -50,6 +50,7 @@ function emptyForm() {
     id: '', billType: 'subscription', title: '', issuer: '', period: 'monthly',
     nextDate: '', trialEnd: '', remindOn: true, remindBefore: 3, autoDebit: false,
     channel: '', tail: '', amount: '', note: '', visibility: 'only_me', status: 'active',
+    belongTo: '', belongName: '',
   };
 }
 
@@ -101,6 +102,7 @@ Page({
     typeTabs: TYPE_TABS,
     periodTabs: PERIOD_TABS,
     leadOptions: LEAD_OPTIONS,
+    belongChips: [{ id: '', name: '不指定' }],
     channelTabs: CHANNEL_TABS,
     visTabs: VIS_TABS,
   },
@@ -109,7 +111,23 @@ Page({
     if (options && options.open === 'add') this.setData({ sheetVisible: true, sheetMode: 'new', form: emptyForm() });
   },
 
-  onShow() { this.load(); },
+  onShow() { this.load(); this.loadMembers(); },
+
+  /** 归属人 chips（成员 + 不指定）；失败静默兜底，不阻断表单 */
+  loadMembers() {
+    const self = this;
+    const fallback = function () { self.setData({ belongChips: [{ id: '', name: '不指定' }] }); };
+    try {
+      require('../../utils/cloud-store').listMembers().then(function (list) {
+        const arr = Array.isArray(list) ? list : [];
+        if (!arr.length) { fallback(); return; }
+        const chips = arr.map(function (m) {
+          return { id: m.id || '', name: m.isVirtual ? (m.name + '（待加入）') : m.name };
+        });
+        self.setData({ belongChips: chips.concat([{ id: '', name: '不指定' }]) });
+      }, fallback).catch(fallback);
+    } catch (e) { fallback(); }
+  },
 
   load() {
     const self = this;
@@ -203,6 +221,8 @@ Page({
         note: row.note || '',
         visibility: row.visibility === 'family' ? 'family' : 'only_me',
         status: row.status || 'active',
+        belongTo: row.belongTo || '',
+        belongName: row.belongName || '',
       },
     });
   },
@@ -227,6 +247,7 @@ Page({
   pickLead(e) { this.setData({ 'form.remindBefore': Number(e.currentTarget.dataset.v) || 0 }); },
   pickChannel(e) { this.setData({ 'form.channel': e.currentTarget.dataset.v || '' }); },
   pickVisibility(e) { this.setData({ 'form.visibility': e.currentTarget.dataset.v }); },
+  pickBelong(e) { this.setData({ 'form.belongTo': e.currentTarget.dataset.id || '', 'form.belongName': e.currentTarget.dataset.name || '' }); },
   toggleRemind(e) { this.setData({ 'form.remindOn': !!e.detail.value }); },
   toggleAuto(e) { this.setData({ 'form.autoDebit': !!e.detail.value }); },
 
@@ -261,6 +282,8 @@ Page({
       remindBefore: Number(f.remindBefore) || 0,
       remindOff: !f.remindOn,
       channel: f.channel,
+      belongTo: f.belongTo || '',
+      belongName: f.belongName || '',
       visibility: f.billType === 'subscription' ? 'only_me' : f.visibility,
       status: f.status,
       note: f.note,

@@ -88,6 +88,12 @@
         <textarea class="arc-textarea" placeholder="如：回执在抽屉第二格；中签后要去现场确认" placeholder-class="arc-input-ph" value="{{form.note}}" data-field="note" bindinput="onInput" />
       </view>
       <view class="arc-field">
+        <text class="arc-label">归属人（可选，家庭盘点用）</text>
+        <view class="arc-chips">
+          <view wx:for="{{belongChips}}" wx:key="name" class="arc-chip {{form.belongTo === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="pickBelong">{{item.name}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
         <text class="arc-label">谁可见</text>
         <view class="arc-chips">
           <view class="arc-chip {{form.visibility === 'only_me' ? 'on' : ''}}" data-v="only_me" bindtap="pickVisibility">仅自己</view>
