@@ -1,0 +1,107 @@
+<view class="arc-page">
+  <view class="arc-top">
+    <text class="arc-title">摇号记录</text>
+    <text class="arc-sub">编号、摇号日、结果三件套；摇号日可挂一条待办提醒</text>
+    <view class="arc-add" hover-class="arc-add-hover" bindtap="openNew">＋ 记一场摇号</view>
+  </view>
+
+  <view wx:if="{{viewState === 'loading'}}" class="arc-empty">正在加载…</view>
+
+  <block wx:elif="{{viewState === 'ready'}}">
+    <view
+      wx:for="{{list}}"
+      wx:key="id"
+      class="arc-card lt-card"
+      hover-class="lt-card-hover"
+      data-id="{{item.id}}"
+      bindtap="openEdit"
+    >
+      <view class="arc-row">
+        <view class="arc-ico">{{item.initial}}</view>
+        <view class="arc-main">
+          <view class="arc-l1">
+            <text class="arc-name">{{item.title}}</text>
+            <text class="arc-tag arc-tag-{{item.statusClass}}">{{item.statusLabel}}</text>
+            <text wx:if="{{item.cdText}}" class="arc-tag arc-tag-{{item.cdCls}}">{{item.cdText}}</text>
+          </view>
+          <text class="arc-l2">编号 {{item.code || '未填'}} · {{item.dateText || '未定摇号日'}} · {{item.vis}}</text>
+          <text class="arc-l3 {{item.remindOn ? 'lt-remind-on' : ''}}">{{item.remindText}}</text>
+          <text wx:if="{{item.note}}" class="arc-l3">备注：{{item.note}}</text>
+        </view>
+      </view>
+    </view>
+    <text class="lt-foot">中签后的确认学位、选房、签约等后续动作，本期不自动生成待办，需要时请自己记一条。</text>
+  </block>
+
+  <view wx:elif="{{viewState === 'error'}}" class="arc-empty">
+    <text>没有加载出来，稍后再试</text>
+  </view>
+
+  <view wx:else class="arc-empty">
+    <text>还没有摇号记录</text>
+    <text class="arc-empty-sub">点上面「＋ 记一场摇号」，填事项名、编号和摇号日</text>
+  </view>
+
+  <!-- 新增 / 编辑抽屉 -->
+  <block wx:if="{{sheetVisible}}">
+    <view class="arc-mask" bindtap="closeSheet"></view>
+    <view class="arc-sheet">
+      <view class="arc-sheet-hd">
+        <text class="arc-sheet-title">{{sheetMode === 'new' ? '记一场摇号' : '编辑摇号记录'}}</text>
+        <text class="arc-sheet-close" bindtap="closeSheet">关闭</text>
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">事项名</text>
+        <input class="arc-input" placeholder="如：2026 小客车指标摇号" placeholder-class="arc-input-ph" value="{{form.title}}" data-field="title" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">申请编号 / 摇号码（可选）</text>
+        <input class="arc-input" placeholder="如：2026WZ0123456" placeholder-class="arc-input-ph" value="{{form.code}}" data-field="code" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">摇号日</text>
+        <picker mode="date" value="{{form.drawDate}}" bindchange="onDate">
+          <view class="arc-picker {{form.drawDate ? '' : 'arc-input-ph'}}">{{form.drawDate || '选择摇号日'}}</view>
+        </picker>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">结果</text>
+        <view class="arc-chips">
+          <view wx:for="{{statusTabs}}" wx:key="v" class="arc-chip {{form.status === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickStatus">{{item.label}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
+        <view class="arc-switch-row">
+          <view>
+            <text class="arc-switch-txt">摇号日提醒</text>
+            <text class="arc-switch-sub">开提醒会生成 1 条一次性待办，到点走现有提醒引擎</text>
+          </view>
+          <switch checked="{{form.remindOn}}" color="#3157d5" bindchange="toggleRemind" />
+        </view>
+        <view wx:if="{{form.remindOn}}" class="arc-chips">
+          <view wx:for="{{leadOptions}}" wx:key="v" class="arc-chip {{form.remindBefore === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickLead">{{item.label}}</view>
+        </view>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">备注（凭证位置 / 后续动作，可选）</text>
+        <textarea class="arc-textarea" placeholder="如：回执在抽屉第二格；中签后要去现场确认" placeholder-class="arc-input-ph" value="{{form.note}}" data-field="note" bindinput="onInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">谁可见</text>
+        <view class="arc-chips">
+          <view class="arc-chip {{form.visibility === 'only_me' ? 'on' : ''}}" data-v="only_me" bindtap="pickVisibility">仅自己</view>
+          <view class="arc-chip {{form.visibility === 'family' ? 'on' : ''}}" data-v="family" bindtap="pickVisibility">家人可见</view>
+        </view>
+      </view>
+
+      <view class="arc-btn-row">
+        <view class="arc-btn arc-btn-ghost" hover-class="arc-btn-hover" bindtap="closeSheet">取消</view>
+        <view class="arc-btn arc-btn-primary" hover-class="arc-btn-hover" bindtap="save">{{sheetMode === 'new' ? '保存摇号记录' : '保存修改'}}</view>
+      </view>
+      <view wx:if="{{sheetMode === 'edit'}}" class="arc-btn-row">
+        <view class="arc-btn arc-btn-danger" hover-class="arc-btn-hover" bindtap="remove">删除这条记录</view>
+      </view>
+    </view>
+  </block>
+</view>

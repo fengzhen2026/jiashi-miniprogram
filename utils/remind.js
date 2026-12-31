@@ -315,6 +315,26 @@ function countDueSummary(tasks, now) {
   return { overdue: overdue, today: today, earliest: earliest };
 }
 
+/**
+ * P1：单一提前量提醒（到期提醒 / 借阅还书 / 摇号日 / 生日提前量）。
+ * 提前 N 天 = 相对 dueAt 的 -N*1440 分钟偏移；0 = 当天。返回标准 remind 结构，
+ * 与现有 parseRemindJson / evaluateTask / buildPlans 完全同构。
+ */
+function buildLeadRemind(advanceDays) {
+  var n = Math.max(0, parseInt(advanceDays, 10) || 0);
+  return {
+    scene: 'A',
+    rules: [{
+      kind: 'offset',
+      offsetMinutes: -n * 1440,
+      channel: 'push+inbox',
+      label: n > 0 ? ('提前' + n + '天') : '当天'
+    }],
+    states: ['pending'],
+    status: 'active'
+  };
+}
+
 // ============ 存储映射（cloud-store 专用，纯函数可单测） ============
 /** 行内 remind_json → remind 对象；缺失/损坏返回 null（旧数据兼容）。 */
 function parseRemindJson(s) {
@@ -373,6 +393,7 @@ module.exports = {
   cancelRemind: cancelRemind,
   resetForReschedule: resetForReschedule,
   markRemindDone: markRemindDone,
+  buildLeadRemind: buildLeadRemind,
   evaluateTask: evaluateTask,
   listTodayReminders: listTodayReminders,
   countDueSummary: countDueSummary,

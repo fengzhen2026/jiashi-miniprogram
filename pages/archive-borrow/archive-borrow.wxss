@@ -1,0 +1,16 @@
+@import "../archive/arc-ui.wxss";
+
+.bw-card { padding-bottom: 18rpx; }
+.bw-code { display: block; font-size: 24rpx; color: var(--label-2); margin-top: 8rpx; }
+.bw-bar { display: flex; align-items: center; justify-content: space-between; margin-top: 16rpx; padding-top: 14rpx; border-top: 1rpx solid var(--hairline); }
+.bw-count { font-size: 22rpx; color: var(--label-3); }
+.bw-acts { display: flex; align-items: center; }
+.bw-books { margin-top: 10rpx; }
+.bw-book { display: flex; align-items: center; padding: 14rpx 0; border-top: 1rpx dashed var(--hairline); }
+.bw-book-main { flex: 1; min-width: 0; }
+.bw-book-name { display: block; font-size: 26rpx; font-weight: 600; color: var(--label-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-book-due { display: block; font-size: 22rpx; color: var(--label-3); margin-top: 4rpx; }
+.bw-ok { color: #137a54; border-color: #bfe3d0; }
+.bw-nobook { display: block; font-size: 22rpx; color: var(--label-4); padding-top: 14rpx; border-top: 1rpx dashed var(--hairline); margin-top: 10rpx; }
+.bw-foot { display: block; font-size: 21rpx; color: var(--label-4); line-height: 1.6; margin-top: 8rpx; }
+.bw-sheet-tip { display: block; font-size: 21rpx; color: var(--label-3); line-height: 1.6; margin-top: 4rpx; }

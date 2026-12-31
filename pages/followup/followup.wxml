@@ -36,6 +36,16 @@
       </view>
     </view>
 
+      <view wx:if="{{srcChips.length}}" class="fu-frow fu-frow-last fu-frow-src">
+        <text class="fu-fic-t">档</text>
+        <scroll-view scroll-x class="fu-caps" enhanced show-scrollbar="{{false}}">
+          <view class="fu-caps-in">
+            <view wx:for="{{srcChips}}" wx:key="key" class="fu-cap {{srcChip === item.key ? 'on' : ''}}" bindtap="tapSrcChip" data-key="{{item.key}}">{{item.label}} {{item.count}}</view>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+
     <!-- 状态细字行（① 降权保留：去容器、0 项灰显仍可点） -->
     <view class="fu-sbar">
       <text wx:for="{{tabs}}" wx:key="key" class="fu-st {{item.key === activeTab ? 'on' : ''}} {{item.count === 0 && item.key !== activeTab ? 'zero' : ''}} {{item.key === 'done' && item.key !== activeTab ? 'done' : ''}}" bindtap="switchTab" data-key="{{item.key}}">{{item.label}} {{item.count}}</text>
@@ -52,7 +62,7 @@
     <button class="ghost-button" bindtap="load">重新加载</button>
   </view>
   <view wx:elif="{{groups.length === 0}}" class="state-card">
-    <block wx:if="{{timeChip !== 'all' || whoChip !== 'all'}}">
+    <block wx:if="{{timeChip !== 'all' || whoChip !== 'all' || srcChip !== 'all'}}">
       <text class="state-icon">○</text>
       <text class="state-title">当前筛选下没有事务</text>
       <text class="state-desc">换个时间或负责人条件看看，或一键恢复全部。</text>
@@ -81,6 +91,7 @@
           <view class="fu-r1">
             <view class="fu-title-wrap">
               <text class="fu-title">{{item.title}}</text>
+              <text wx:if="{{item.srcTag}}" class="fu-src">{{item.srcTag}}</text>
               <text wx:if="{{item.demo}}" class="fu-demo">示例</text>
             </view>
             <view wx:if="{{item.overdue}}" class="fu-qacts">

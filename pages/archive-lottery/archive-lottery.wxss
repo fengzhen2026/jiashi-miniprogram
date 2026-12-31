@@ -1,0 +1,5 @@
+@import "../archive/arc-ui.wxss";
+
+.lt-card-hover { opacity: 0.82; }
+.lt-remind-on { color: var(--brand); font-weight: 600; }
+.lt-foot { display: block; font-size: 21rpx; color: var(--label-4); line-height: 1.6; margin-top: 8rpx; }

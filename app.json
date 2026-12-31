@@ -14,6 +14,9 @@
     "pages/jiacang/jiacang",
     "pages/archive/archive",
     "pages/archive-birthday/archive-birthday",
+    "pages/archive-expire/archive-expire",
+    "pages/archive-borrow/archive-borrow",
+    "pages/archive-lottery/archive-lottery",
     "pages/recycle/recycle",
     "pages/join/join"
   ],

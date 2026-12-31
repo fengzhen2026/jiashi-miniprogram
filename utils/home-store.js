@@ -122,27 +122,47 @@ function issuerRequired(category, title) {
   const t = norm(title);
   return !!t && ISSUER_REQUIRED_TITLE.test(t);
 }
-// 云库尚未执行 migrate_home_issuer.sql 时（列不存在）降级：去掉 issuer 重试一次，不阻断保存
+// 云库尚未执行迁移脚本时（列不存在）降级：缺哪列去哪个字段重试，不阻断保存。
+// issuer（migrate_home_issuer.sql）+ 到期提醒/场景四列（migrate_archive_p1.sql）。
 function isMissingIssuerColumn(err) {
   const msg = String((err && (err.message || err.msg)) || err || '');
   return /issuer/i.test(msg) && /column|字段|列|schema|does not exist|不存在|PGRST204/i.test(msg);
 }
-function insertHomeRow(row, allowIssuerRetry) {
+const HOME_OPTIONAL_COLS = ['issuer', 'remind_before', 'remind_to', 'remind_off', 'scene'];
+function missingHomeCol(err, row) {
+  if (!err || !row) return '';
+  const msg = String(err.message || err.msg || err.details || err.hint || err || '');
+  if (!/column|字段|列|schema|does not exist|不存在|PGRST204/i.test(msg)) return '';
+  for (let i = 0; i < HOME_OPTIONAL_COLS.length; i++) {
+    const c = HOME_OPTIONAL_COLS[i];
+    if (Object.prototype.hasOwnProperty.call(row, c) && new RegExp(c, 'i').test(msg)) return c;
+  }
+  return (Object.prototype.hasOwnProperty.call(row, 'issuer') && isMissingIssuerColumn(err)) ? 'issuer' : '';
+}
+function insertHomeRow(row, allowRetry, guard) {
+  const g = guard === undefined ? 5 : guard;
   return cloud.database.from('home_items').insert(row).select().then(function (r) {
-    if (r && r.error && allowIssuerRetry && row && row.issuer !== undefined && isMissingIssuerColumn(r.error)) {
-      const row2 = Object.assign({}, row);
-      delete row2.issuer;
-      return insertHomeRow(row2, false);
+    if (r && r.error && allowRetry && g > 0) {
+      const col = missingHomeCol(r.error, row);
+      if (col) {
+        const row2 = Object.assign({}, row);
+        delete row2[col];
+        return insertHomeRow(row2, true, g - 1);
+      }
     }
     return r;
   }).catch(function (e) { return fail(e); });
 }
-function updateHomeRow(row, id, allowIssuerRetry) {
+function updateHomeRow(row, id, allowRetry, guard) {
+  const g = guard === undefined ? 5 : guard;
   return cloud.database.from('home_items').update(row).eq('id', Number(id)).select().then(function (r) {
-    if (r && r.error && allowIssuerRetry && row && row.issuer !== undefined && isMissingIssuerColumn(r.error)) {
-      const row2 = Object.assign({}, row);
-      delete row2.issuer;
-      return updateHomeRow(row2, id, false);
+    if (r && r.error && allowRetry && g > 0) {
+      const col = missingHomeCol(r.error, row);
+      if (col) {
+        const row2 = Object.assign({}, row);
+        delete row2[col];
+        return updateHomeRow(row2, id, true, g - 1);
+      }
     }
     return r;
   }).catch(function (e) { return fail(e); });
@@ -761,6 +781,11 @@ function rowToItem(row, me) {
     type: row.type === 'info' ? 'info' : 'item',
     value: row.value || '',
     expireAt: row.expire_at || null,
+    // 家庭档案 P1：到期提醒三件套 + 场景标记（borrow=借阅卡卡面）
+    remindBefore: (row.remind_before === null || row.remind_before === undefined) ? null : Number(row.remind_before),
+    remindTo: row.remind_to || 'owner',
+    remindOff: !!row.remind_off,
+    scene: row.scene || '',
     location: row.location || '',
     space: row.space || '',
     category: row.category || '',
@@ -805,6 +830,16 @@ function itemToRow(payload, ctx) {
     row.value = payload.secretLocal ? '' : (norm(payload.value) || '');
   }
   if (payload.expireAt) row.expire_at = payload.expireAt;
+  // 家庭档案 P1：提醒字段（NULL=未开提醒；0=当天）与借阅卡场景标记，仅信息类写入
+  if (payload.type === 'info') {
+    if (payload.scene) row.scene = norm(payload.scene).slice(0, 20);
+    if (payload.remindBefore !== undefined) {
+      const rb = payload.remindBefore;
+      row.remind_before = (rb === null || rb === '' || rb === undefined || isNaN(Number(rb))) ? null : Math.max(0, Math.round(Number(rb)));
+    }
+    if (payload.remindTo !== undefined) row.remind_to = (payload.remindTo === 'family' || (payload.remindTo && payload.remindTo !== 'owner')) ? String(payload.remindTo).slice(0, 64) : 'owner';
+    row.remind_off = !!payload.remindOff;
+  }
   if (payload.photoKey) row.photo_key = payload.photoKey;
   if (shared) {
     const fid = payload.familyId || (ctx.family && ctx.family.familyId) || null;
@@ -886,6 +921,15 @@ function createStore() {
         if (patch.note !== undefined) row.note = norm(patch.note);
         if (patch.type !== undefined) row.type = patch.type === 'info' ? 'info' : 'item';
         if (patch.expireAt !== undefined) row.expire_at = patch.expireAt || null;
+        if (patch.scene !== undefined) row.scene = norm(patch.scene).slice(0, 20) || null;
+        if (patch.remindBefore !== undefined) {
+          const rb = patch.remindBefore;
+          row.remind_before = (rb === null || rb === '' || rb === undefined || isNaN(Number(rb))) ? null : Math.max(0, Math.round(Number(rb)));
+        }
+        if (patch.remindTo !== undefined) {
+          row.remind_to = (patch.remindTo === 'family' || (patch.remindTo && patch.remindTo !== 'owner')) ? String(patch.remindTo).slice(0, 64) : 'owner';
+        }
+        if (patch.remindOff !== undefined) row.remind_off = !!patch.remindOff;
         if (patch.value !== undefined) {
           const red = checkValueRedline(patch.value);
           if (red) return { data: null, error: red };
@@ -900,6 +944,9 @@ function createStore() {
             const fam = getFamilyContext();
             if (!fam || !fam.familyId) return { data: null, error: ERR.NO_FAMILY };
             row.family_id = Number(fam.familyId);
+          } else {
+            // INV-4：可见范围降为私有后，提醒对象只能是 owner
+            row.remind_to = 'owner';
           }
         }
         if (patch.verifiedAt !== undefined) row.verified_at = patch.verifiedAt;
@@ -918,6 +965,22 @@ function createStore() {
               const saved = affected[0];
               const out = { data: rowToItem(saved, ctx.session.user.id), error: null };
               const extra = [];
+
+              // 家庭档案 P1：到期提醒联动（到期日续期 → 替换派生待办；提醒字段变化 → 同步/关闭）
+              // 可见性变化也要重算：降为 only_me 时 remind_to 回退 owner（INV-4），派生待办需同步收口
+              const remindTouched = patch.expireAt !== undefined || patch.remindBefore !== undefined
+                || patch.remindTo !== undefined || patch.remindOff !== undefined || patch.visibility !== undefined;
+              if (remindTouched && saved && saved.type === 'info') {
+                extra.push(safe((function () {
+                  const archiveLink = require('./archive-link');
+                  const taskStore = require('./cloud-store').createTaskStore();
+                  return archiveLink.syncExpireTask(taskStore, rowToItem(saved, ctx.session.user.id), {
+                    meId: saved.owner_id || '',
+                    meName: saved.owner_name || (ctx.session.user && ctx.session.user.name) || '',
+                    members: patch.remindMembers || undefined,
+                  });
+                })().then(function (sr) { return { remindError: sr && sr.error ? sr.error : null }; })));
+              }
 
               // 事件级日志先算：value 的 diff 依赖本地 secret 旧值，必须在 secret 同步之前取
               const summary = diffSummary(oldRow, saved, patch);
@@ -966,6 +1029,7 @@ function createStore() {
                   if (x && x.demoteError) warnings.push('历史可见性同步未完成，请重试');
                   if (x && x.logError) warnings.push('历史记录可能不完整');
                   if (x && x.oldLocError) warnings.push('旧位置索引未更新，搜旧位置可能找不到');
+                  if (x && x.remindError) warnings.push('到期提醒待办未同步，请稍后在到期提醒页重试');
                 });
                 if (warnings.length) out.warning = warnings.join('；');
                 return out;
@@ -979,7 +1043,7 @@ function createStore() {
     updateLocked(id, patch) {
       if (!id) return Promise.resolve({ data: null, error: ERR.INVALID_ID });
       const safePatch = {};
-      ['title', 'location', 'space', 'category', 'issuer', 'note', 'photoKey', 'type', 'value', 'expireAt', 'secretLocal', 'belongTo', 'belongFromName', 'belongToName'].forEach(function (k) {
+      ['title', 'location', 'space', 'category', 'issuer', 'note', 'photoKey', 'type', 'value', 'expireAt', 'secretLocal', 'belongTo', 'belongFromName', 'belongToName', 'scene', 'remindBefore', 'remindTo', 'remindOff'].forEach(function (k) {
         if (patch && patch[k] !== undefined) safePatch[k] = patch[k];
       });
       return this.update(id, safePatch);
@@ -1003,6 +1067,16 @@ function createStore() {
                 return { table: t, error: cr && cr.error ? cr.error : null };
               }));
             });
+            // 家庭档案 P1：删除条目 / 借阅卡 → 级联清理名下派生待办（还书 / 到期），失败不阻断删除
+            cleanups.push((function () {
+              try {
+                const archiveLink = require('./archive-link');
+                const taskStore = require('./cloud-store').createTaskStore();
+                return archiveLink.removeDerivedBySource(taskStore, String(id)).then(function () {
+                  return { table: 'archive_tasks', error: null };
+                }, function () { return { table: 'archive_tasks', error: null }; });
+              } catch (e) { return Promise.resolve({ table: 'archive_tasks', error: null }); }
+            })());
             return Promise.all(cleanups).then(function (rs) {
               const out = { data: { removed: removed.length }, error: null };
               const failed = rs.filter(function (x) { return x && x.error; }).map(function (x) { return x.table; });
@@ -1288,6 +1362,7 @@ module.exports = {
   isInfoCategory, isSensitiveCategory, checkValueRedline, expireLabel, organizableItems,
   getSecretValue, setSecretValue,
   issuerPresets, issuerOptions, touchIssuer, readRecentIssuers, issuerRequired, ISSUER_MAX,
+  _missingHomeCol: missingHomeCol,
   INFO_CATEGORIES, SENSITIVE_CATEGORIES,
   inferProfile, INFO_LEVEL_BASE, INFO_FAMILIES, INFO_PROFILE_HINTS,
   _rowToItem: rowToItem,

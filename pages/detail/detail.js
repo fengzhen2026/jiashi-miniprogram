@@ -952,6 +952,8 @@ Page({
             wx.showModal({ title: '删除失败', content: r.error.message || '请稍后重试', showCancel: false, confirmText: '知道了' });
             return;
           }
+          // 家庭档案 P1：删派生待办 = 关提醒（源条目标记 remind_off，之后改期不自动重开）
+          try { require('../../utils/archive-link').onDerivedTaskRemoved(task); } catch (e) {}
           // 软删除成功：弹回执层告知回收站入口，用户自行选择去回收站或返回。
           self.setData({ deleteDoneVisible: true });
         }).catch(function (e) {

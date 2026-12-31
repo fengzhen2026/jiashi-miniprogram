@@ -1305,6 +1305,8 @@ Page({
       isLeapMonth: isLeapMonth,
       relation: rel.key,
       advanceDays: rel.advance,
+      // 家庭档案 P1：提前 N 天真正驱动提醒排期（原仅展示不生效）
+      remind: remind.buildLeadRemind(rel.advance),
       // 家庭档案 P0：生日识别键（档案生日列表只认 kind='birthday'）+ 云端可持久化的元数据
       kind: 'birthday',
       meta: {

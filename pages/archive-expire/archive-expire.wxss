@@ -1,0 +1,6 @@
+@import "../archive/arc-ui.wxss";
+
+.ex-card-hover { opacity: 0.82; }
+.ex-remind-on { color: var(--brand); font-weight: 600; }
+.ex-hint { display: block; font-size: 21rpx; color: var(--label-4); margin-top: 2rpx; }
+.ex-foot { display: block; font-size: 21rpx; color: var(--label-4); line-height: 1.6; margin-top: 8rpx; }

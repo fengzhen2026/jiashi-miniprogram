@@ -1,0 +1,140 @@
+<view class="arc-page">
+  <view class="arc-top">
+    <text class="arc-title">借阅卡</text>
+    <text class="arc-sub">卡面和证号记在一处；每借一本记一条还书日，到期前 1 天提醒</text>
+    <view class="arc-add" hover-class="arc-add-hover" bindtap="openNewCard">＋ 新建借阅卡</view>
+  </view>
+
+  <view wx:if="{{viewState === 'loading'}}" class="arc-empty">正在加载…</view>
+
+  <block wx:elif="{{viewState === 'ready'}}">
+    <view wx:for="{{cards}}" wx:key="id" class="arc-card bw-card">
+      <view class="arc-row">
+        <view class="arc-ico">{{item.initial}}</view>
+        <view class="arc-main">
+          <view class="arc-l1">
+            <text class="arc-name">{{item.title}}</text>
+            <text wx:if="{{item.issuer}}" class="arc-tag arc-tag-gray">{{item.issuer}}</text>
+          </view>
+          <text class="bw-code">证号 {{item.value || '未填'}}</text>
+          <text class="arc-l3">有效期 {{item.expireAt || '未填'}} · {{item.vis}}</text>
+        </view>
+        <text wx:if="{{item.expireLabel}}" class="arc-tag arc-tag-{{item.levelClass}}">{{item.expireLabel}}</text>
+      </view>
+
+      <view class="bw-bar">
+        <text class="bw-count">当前借阅 {{item.count}} 本</text>
+        <view class="bw-acts">
+          <text wx:if="{{item.canEdit}}" class="arc-mini" data-id="{{item.id}}" catchtap="openAddBook">＋ 记一本</text>
+          <text wx:if="{{item.canEdit}}" class="arc-mini arc-mini-danger" data-id="{{item.id}}" catchtap="deleteCard">删卡</text>
+        </view>
+      </view>
+
+      <view wx:if="{{item.books.length}}" class="bw-books">
+        <view wx:for="{{item.books}}" wx:key="id" wx:for-item="bk" class="bw-book">
+          <view class="bw-book-main">
+            <text class="bw-book-name">《{{bk.book}}》</text>
+            <text class="bw-book-due">{{bk.dueText}}</text>
+          </view>
+          <text class="arc-tag arc-tag-{{bk.leftCls}}">{{bk.leftText}}</text>
+          <block wx:if="{{item.canEdit}}">
+            <text class="arc-mini" data-card="{{item.id}}" data-task="{{bk.id}}" catchtap="openRenew">续借</text>
+            <text class="arc-mini bw-ok" data-id="{{bk.id}}" catchtap="markReturned">已还</text>
+          </block>
+        </view>
+      </view>
+      <text wx:else class="bw-nobook">还没有在借的书<text wx:if="{{item.canEdit}}"> · 点「＋ 记一本」记下应还日</text></text>
+    </view>
+    <text class="bw-foot">家人共享的卡，其他成员只读；删卡会同时删掉名下还书待办。</text>
+  </block>
+
+  <view wx:elif="{{viewState === 'error'}}" class="arc-empty">
+    <text>没有加载出来，稍后再试</text>
+  </view>
+
+  <view wx:else class="arc-empty">
+    <text>还没有借阅卡</text>
+    <text class="arc-empty-sub">点上面「＋ 新建借阅卡」，填卡名、证号和有效期</text>
+  </view>
+
+  <!-- 新建借阅卡 -->
+  <block wx:if="{{sheetVisible && sheetKind === 'card'}}">
+    <view class="arc-mask" bindtap="closeSheet"></view>
+    <view class="arc-sheet">
+      <view class="arc-sheet-hd">
+        <text class="arc-sheet-title">新建借阅卡</text>
+        <text class="arc-sheet-close" bindtap="closeSheet">关闭</text>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">卡名</text>
+        <input class="arc-input" placeholder="如：首都图书馆借书卡" placeholder-class="arc-input-ph" value="{{cardForm.title}}" data-field="title" bindinput="onCardInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">在哪借 / 发卡方（可选）</text>
+        <input class="arc-input" placeholder="如：首都图书馆" placeholder-class="arc-input-ph" value="{{cardForm.issuer}}" data-field="issuer" bindinput="onCardInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">证号 / 卡号</text>
+        <input class="arc-input" placeholder="用于借还时出示" placeholder-class="arc-input-ph" value="{{cardForm.value}}" data-field="value" bindinput="onCardInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">有效期</text>
+        <picker mode="date" value="{{cardForm.expireAt}}" bindchange="onCardDate">
+          <view class="arc-picker {{cardForm.expireAt ? '' : 'arc-input-ph'}}">{{cardForm.expireAt || '选择有效期'}}</view>
+        </picker>
+      </view>
+      <view class="arc-btn-row">
+        <view class="arc-btn arc-btn-ghost" hover-class="arc-btn-hover" bindtap="closeSheet">取消</view>
+        <view class="arc-btn arc-btn-primary" hover-class="arc-btn-hover" bindtap="saveCard">保存借阅卡</view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 记一本借的书 -->
+  <block wx:if="{{sheetVisible && sheetKind === 'book'}}">
+    <view class="arc-mask" bindtap="closeSheet"></view>
+    <view class="arc-sheet">
+      <view class="arc-sheet-hd">
+        <text class="arc-sheet-title">记一本 · {{bookForm.cardTitle}}</text>
+        <text class="arc-sheet-close" bindtap="closeSheet">关闭</text>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">书名</text>
+        <input class="arc-input" placeholder="如：小王子" placeholder-class="arc-input-ph" value="{{bookForm.book}}" bindinput="onBookInput" />
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">应还日</text>
+        <picker mode="date" value="{{bookForm.dueDate}}" bindchange="onBookDate">
+          <view class="arc-picker {{bookForm.dueDate ? '' : 'arc-input-ph'}}">{{bookForm.dueDate || '选择应还日'}}</view>
+        </picker>
+      </view>
+      <text class="bw-sheet-tip">保存后会在「跟进」里生成一条《书名》还书待办，应还日前 1 天提醒。</text>
+      <view class="arc-btn-row">
+        <view class="arc-btn arc-btn-ghost" hover-class="arc-btn-hover" bindtap="closeSheet">取消</view>
+        <view class="arc-btn arc-btn-primary" hover-class="arc-btn-hover" bindtap="saveBook">记下这本</view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 续借 -->
+  <block wx:if="{{sheetVisible && sheetKind === 'renew'}}">
+    <view class="arc-mask" bindtap="closeSheet"></view>
+    <view class="arc-sheet">
+      <view class="arc-sheet-hd">
+        <text class="arc-sheet-title">续借 · 《{{renewForm.book}}》</text>
+        <text class="arc-sheet-close" bindtap="closeSheet">关闭</text>
+      </view>
+      <view class="arc-field">
+        <text class="arc-label">新的应还日</text>
+        <picker mode="date" value="{{renewForm.dueDate}}" bindchange="onRenewDate">
+          <view class="arc-picker {{renewForm.dueDate ? '' : 'arc-input-ph'}}">{{renewForm.dueDate || '选择新的应还日'}}</view>
+        </picker>
+      </view>
+      <text class="bw-sheet-tip">续借只更新这一条的应还日，不会新增第二条待办、也不会重复提醒。</text>
+      <view class="arc-btn-row">
+        <view class="arc-btn arc-btn-ghost" hover-class="arc-btn-hover" bindtap="closeSheet">取消</view>
+        <view class="arc-btn arc-btn-primary" hover-class="arc-btn-hover" bindtap="saveRenew">更新应还日</view>
+      </view>
+    </view>
+  </block>
+</view>

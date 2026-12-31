@@ -2,6 +2,7 @@ const store = require('../../utils/store');
 const due = require('../../utils/due');
 const taskAvatar = require('../../utils/task-avatar');
 const overdueUtil = require('../../utils/overdue');
+const archiveLink = require('../../utils/archive-link');
 const taskStore = store.createTaskStore();
 
 const TABS = [
@@ -69,7 +70,15 @@ function deriveFacets(active, nowTs, selectedWho) {
     return { key: w, label: w, count: whoMap[w] };
   }));
 
+  // 来源维度（家庭档案派生待办）：仅当存在档案来源任务时才出现第三行 chips
+  const archiveCount = active.filter(function (t) { return archiveLink.isArchiveTask(t); }).length;
+  const srcChips = archiveCount > 0 ? [
+    { key: 'all', label: '全部', count: total },
+    { key: 'archive', label: '档案', count: archiveCount },
+  ] : [];
+
   return {
+    srcChips: srcChips,
     summary: {
       total: total,
       overdue: odList.length,
@@ -85,7 +94,7 @@ Page({
   data: {
     tabs: TABS, activeTab: 'todo', viewState: 'loading', groups: [], allTasks: [],
     summary: { total: 0, overdue: 0, maxDays: -1, maxText: '—' },
-    timeChips: [], whoChips: [], timeChip: 'all', whoChip: 'all', todayLine: '',
+    timeChips: [], whoChips: [], srcChips: [], timeChip: 'all', whoChip: 'all', srcChip: 'all', todayLine: '',
     // 折叠态：更早未处理（逾期 >7 天）与已婉拒默认收起，避免旧账铺满主列表。
     expandedOlder: false, expandedDeclined: false,
   },
@@ -143,6 +152,7 @@ Page({
     const key = this.data.activeTab;
     const timeChip = this.data.timeChip || 'all';
     const whoChip = this.data.whoChip || 'all';
+    const srcChip = this.data.srcChip || 'all';
     const nowTs = Date.now();
     const active = this.data.allTasks.filter(function (t) { return t.viewType === key; });
     // 已婉拒不算「待处理」：汇总与双维 chips 均基于排除已婉拒的主集合，保证计数=可见条数、各桶之和=全部。
@@ -151,6 +161,7 @@ Page({
 
     const matchWho = function (t) { return whoChip === 'all' || (t.assignee || '未指定') === whoChip; };
     const matchTime = function (t) { return timeChip === 'all' || bucketOf(t, nowTs) === timeChip; };
+    const matchSrc = function (t) { return srcChip === 'all' || archiveLink.isArchiveTask(t); };
 
     const mapItem = function (t, bucketKey) {
       const dueText = store.dueTextOf(t);
@@ -167,6 +178,7 @@ Page({
         stateClass: STATE_CLASS[t.state] || 'tag-gray',
         dueText: dueText, location: t.location || '', repeat: t.repeat || '',
         relLabel: relLabel,
+        srcTag: archiveLink.archiveTagOf(t),
         overdue: overdueUtil.isOverdue(t, nowTs),
       };
     };
@@ -174,9 +186,9 @@ Page({
     // 已婉拒组：仅在时间 chip 为「全部」时参与展示，避免「逾期 5」与可见条数不符。
     const declinedList = (key === 'done' || timeChip !== 'all')
       ? []
-      : active.filter(function (t) { return t.state === 'declined'; }).filter(matchWho);
+      : active.filter(function (t) { return t.state === 'declined'; }).filter(matchSrc).filter(matchWho);
     const live = (key === 'done' ? active.slice() : active.filter(function (t) { return t.state !== 'declined'; }))
-      .filter(matchTime).filter(matchWho);
+      .filter(matchTime).filter(matchSrc).filter(matchWho);
 
     const groups = [];
     const pushGroup = function (gKey, label, items, foldable, collapsed, foldHint) {
@@ -222,9 +234,9 @@ Page({
   tapSummary(e) {
     const k = e.currentTarget.dataset.k;
     if (k === 'total') {
-      this.setData({ timeChip: 'all', whoChip: 'all' });
+      this.setData({ timeChip: 'all', whoChip: 'all', srcChip: 'all' });
     } else if (k === 'overdue') {
-      this.setData({ timeChip: 'overdue', whoChip: 'all' });
+      this.setData({ timeChip: 'overdue', whoChip: 'all', srcChip: 'all' });
     } else {
       return;
     }
@@ -241,8 +253,13 @@ Page({
     this.applyFilter();
   },
 
+  tapSrcChip(e) {
+    this.setData({ srcChip: e.currentTarget.dataset.key || 'all' });
+    this.applyFilter();
+  },
+
   resetFilter() {
-    this.setData({ timeChip: 'all', whoChip: 'all' });
+    this.setData({ timeChip: 'all', whoChip: 'all', srcChip: 'all' });
     this.applyFilter();
   },
 

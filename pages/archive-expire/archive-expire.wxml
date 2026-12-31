@@ -1,0 +1,78 @@
+<view class="arc-page">
+  <view class="arc-top">
+    <text class="arc-title">到期提醒</text>
+    <text class="arc-sub">证件、保单、卡券的到期日集中看；设了提醒会自动生成一条跟进待办</text>
+    <view wx:if="{{viewState === 'ready'}}" class="arc-add" hover-class="arc-add-hover" bindtap="goJiacang">＋ 去家记加一条有效期</view>
+  </view>
+
+  <view wx:if="{{viewState === 'loading'}}" class="arc-empty">正在加载…</view>
+
+  <block wx:elif="{{viewState === 'ready'}}">
+    <view
+      wx:for="{{list}}"
+      wx:key="id"
+      class="arc-card ex-card"
+      hover-class="ex-card-hover"
+      data-id="{{item.id}}"
+      bindtap="openRemind"
+    >
+      <view class="arc-row">
+        <view class="arc-ico">{{item.initial}}</view>
+        <view class="arc-main">
+          <view class="arc-l1">
+            <text class="arc-name">{{item.title}}</text>
+            <text wx:if="{{item.catLabel}}" class="arc-tag arc-tag-gray">{{item.catLabel}}</text>
+          </view>
+          <text class="arc-l2">{{item.dateText}} 到期<text wx:if="{{item.issuer}}"> · {{item.issuer}}</text> · {{item.vis}}</text>
+          <text class="arc-l3 {{item.remindOn ? 'ex-remind-on' : ''}}">{{item.remindText}}</text>
+        </view>
+        <text class="arc-tag arc-tag-{{item.levelClass}}">{{item.expireLabel}}</text>
+      </view>
+    </view>
+    <text class="ex-foot">到期状态按有效期实时计算，不依赖待办是否完成；家人共享条目只有创建者能改提醒。</text>
+  </block>
+
+  <view wx:elif="{{viewState === 'error'}}" class="arc-empty">
+    <text>没有加载出来，稍后再试</text>
+  </view>
+
+  <view wx:else class="arc-empty">
+    <text>还没有带有效期的记录</text>
+    <text class="arc-empty-sub">去家记添加证件、保单、卡券并填「有效期」，就会出现在这里</text>
+  </view>
+
+  <!-- 提醒设置抽屉 -->
+  <block wx:if="{{sheetVisible && sheet}}">
+    <view class="arc-mask" bindtap="closeSheet"></view>
+    <view class="arc-sheet">
+      <view class="arc-sheet-hd">
+        <text class="arc-sheet-title">到期提醒 · {{sheet.title}}</text>
+        <text class="arc-sheet-close" bindtap="closeSheet">关闭</text>
+      </view>
+      <text class="arc-sheet-tip">到期日 {{sheet.expireAt}}。设提醒后会自动在「跟进」里生成一条待办，到点提醒；点完成待办不会改变这里的到期状态。</text>
+
+      <view class="arc-field">
+        <text class="arc-label">提前多久提醒</text>
+        <view class="arc-chips">
+          <view wx:for="{{leadOptions}}" wx:key="v" class="arc-chip {{leadPick === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="pickLead">{{item.label}}</view>
+        </view>
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">提醒谁</text>
+        <view class="arc-chips">
+          <view wx:for="{{targets}}" wx:key="key" class="arc-chip {{targetPick === item.key ? 'on' : ''}}" data-k="{{item.key}}" bindtap="pickTarget">{{item.label}}</view>
+        </view>
+        <text wx:if="{{targets.length <= 1}}" class="ex-hint">这条记录目前仅自己可见；改成「家人可见」后才能提醒家人</text>
+      </view>
+
+      <view class="arc-btn-row">
+        <view class="arc-btn arc-btn-ghost" hover-class="arc-btn-hover" bindtap="closeSheet">先不改</view>
+        <view class="arc-btn arc-btn-primary" hover-class="arc-btn-hover" bindtap="saveRemind">保存提醒</view>
+      </view>
+      <view wx:if="{{sheet.remindOn}}" class="arc-btn-row">
+        <view class="arc-btn arc-btn-danger" hover-class="arc-btn-hover" bindtap="closeRemind">关闭提醒（删掉跟进里的待办）</view>
+      </view>
+    </view>
+  </block>
+</view>
