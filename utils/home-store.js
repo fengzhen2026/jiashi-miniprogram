@@ -1130,6 +1130,23 @@ function createStore() {
           return safe(cloud.database.from('home_item_history').insert(hrow).then(function (hr) {
             const out = { data: rowToItem(created, ctx.session.user.id), error: null };
             if (hr && hr.error) out.warning = '已记下，但历史记录可能不完整';
+            // 断点②补齐：创建即带提醒参数 → 与 update 同口径派生到期待办。
+            // expireDesired 内部校验 type/expireAt/remindBefore/remindOff，不满足时为 no-op；
+            // safe 包裹 + 函数内延迟 require，防测试环境与循环依赖被击穿；await + 告警口径与 update 一致。
+            const remindGiven = payload.remindBefore !== undefined || payload.remindTo !== undefined
+              || payload.remindOff !== undefined;
+            if (payload.type === 'info' && remindGiven) {
+              const archiveLink = require('./archive-link');
+              const taskStore = require('./cloud-store').createTaskStore();
+              return safe(archiveLink.syncExpireTask(taskStore, rowToItem(created, ctx.session.user.id), {
+                meId: created.owner_id || '',
+                meName: created.owner_name || (ctx.session.user && ctx.session.user.name) || '',
+                members: payload.remindMembers || undefined,
+              }).then(function (sr) {
+                if (sr && sr.error) out.warning = (out.warning ? out.warning + '；' : '') + '到期提醒待办未同步，请稍后在到期提醒页重试';
+                return out;
+              }));
+            }
             return out;
           }));
         }));
