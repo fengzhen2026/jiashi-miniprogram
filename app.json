@@ -17,6 +17,7 @@
     "pages/archive-expire/archive-expire",
     "pages/archive-borrow/archive-borrow",
     "pages/archive-lottery/archive-lottery",
+    "pages/archive-gift/archive-gift",
     "pages/recycle/recycle",
     "pages/join/join"
   ],

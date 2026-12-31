@@ -14,6 +14,7 @@ const fkeys = require('../../utils/family-keys');
 const remind = require('../../utils/remind');
 const quota = require('../../utils/quota');
 const overdueUtil = require('../../utils/overdue');
+const giftTipUtil = require('../../utils/gift-tip');
 const taskStore = store.createTaskStore();
 
 const VIEW_META = {
@@ -60,6 +61,7 @@ Page({
     unclosedCount: 0, unclosedTaskCount: 0, memberCount: 0,
     demoMode: false,
     quotaBanner: null,
+    giftTip: null,
     exitConfirm: false,
     exitMineCount: 0,
     showGuide: false,
@@ -107,6 +109,8 @@ Page({
 
   // 首页本地阈值/过期扫描：低余额优先，快照过期只提示更新（不报低余额）
   refreshQuotaBanner() {
+    // 同屏只 1 条：压岁钱提示条在时让位（压岁钱条关闭/消失后会重新出现）
+    if (this.data.giftTip) { this.setData({ quotaBanner: null }); return; }
     let banner = null;
     try {
       const scan = quota.scan(Date.now());
@@ -128,6 +132,16 @@ Page({
     const b = this.data.quotaBanner;
     const suffix = b && b.itemId ? ('?quotaEdit=' + encodeURIComponent(b.itemId)) : '';
     wx.navigateTo({ url: '/pages/jiacang/jiacang' + suffix });
+  },
+
+  goGiftTip() {
+    wx.navigateTo({ url: '/pages/archive-gift/archive-gift?open=add' });
+  },
+
+  closeGiftTip() {
+    try { giftTipUtil.markClosed(Date.now(), !!store.isDemoMode()); } catch (e) {}
+    this.setData({ giftTip: null });
+    this.refreshQuotaBanner();
   },
 
   _hintKey() {
@@ -377,6 +391,16 @@ Page({
       }
       const meName = me ? me.name : '';
       const isDemo = !!store.isDemoMode();
+      // 压岁钱时机提示条（P2-①）：小年 / 春节 / 元宵三个窗口各 1 次、全年 ≤3 次；
+      // 逾期/到期 banner 优先（让位不记 shown）；出条即记 shown；演示模式不出。
+      let giftTip = null;
+      try {
+        const gd = giftTipUtil.decide({ nowTs: nowTs, isDemo: isDemo, higherPriority: !!dueBanner });
+        if (gd.show) {
+          giftTip = { key: gd.key, label: gd.label, title: gd.title, sub: gd.sub };
+          giftTipUtil.markShown(gd.key, nowTs, isDemo);
+        }
+      } catch (e) {}
       const famCtx = typeof store.getFamilyContext === 'function' ? (store.getFamilyContext() || {}) : {};
       const hintKey = HINT_KEY_PREFIX + (isDemo ? 'demo' : 'live') + '_' + (famCtx.familyId || 'none');
       let cursor = 0;
@@ -417,6 +441,9 @@ Page({
         // 首页「进行中」= todo + wait_other + follow_up，与清单页 scope=unclosed 同口径。
         unclosedTaskCount: todo + wait + follow,
         dueBanner: dueBanner,
+        giftTip: giftTip,
+        // 压岁钱条与额度条同屏只 1 条
+        quotaBanner: giftTip ? null : self.data.quotaBanner,
       });
       // 若当前处于日历模式，数据刷新后同步重建当月网格。
       if (self.data.viewMode === 'calendar') self.buildCalendar(self.data.calYear, self.data.calMonth);

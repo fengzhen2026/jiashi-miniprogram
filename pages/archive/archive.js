@@ -1,10 +1,11 @@
 // 家庭档案（独立页面，不占 tab）：长期资料入口，按场景卡陈列。
-// P0 开放「生日」；P1 开放「借阅卡 / 摇号记录 / 到期提醒」；其余场景（账单与订阅、课程表、压岁钱）只在页脚提示，不堆灰卡。
+// P0 开放「生日」；P1 开放「借阅卡 / 摇号记录 / 到期提醒」；P2-① 开放「压岁钱」；其余场景（账单与订阅、课程表）只在页脚提示，不堆灰卡。
 const SCENES = [
   { key: 'birthday', icon: '🎂', name: '生日', desc: '全家生日，提前提醒', status: 'ready', url: '/pages/archive-birthday/archive-birthday' },
   { key: 'borrow', icon: '📚', name: '借阅卡', desc: '证号 · 在借的书 · 应还日', status: 'ready', url: '/pages/archive-borrow/archive-borrow' },
   { key: 'lottery', icon: '🎲', name: '摇号记录', desc: '编号 · 摇号日 · 结果状态', status: 'ready', url: '/pages/archive-lottery/archive-lottery' },
   { key: 'expire', icon: '⏰', name: '到期提醒', desc: '驾照 · 年检 · 护照 · 卡券', status: 'ready', url: '/pages/archive-expire/archive-expire' },
+  { key: 'gift', icon: '🧧', name: '压岁钱', desc: '谁给的 · 日期 · 金额只在本机', status: 'ready', url: '/pages/archive-gift/archive-gift' },
 ];
 const STATUS_LABEL = { ready: '已支持' };
 

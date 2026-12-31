@@ -1,0 +1,123 @@
+<view class="arc-page">
+  <view class="arc-top">
+    <text class="arc-title">压岁钱</text>
+    <text class="arc-sub">谁给的 · 给谁 · 日期；金额只存在这台手机</text>
+    <view class="arc-add" hover-class="arc-add-hover" bindtap="openNew">＋ 记一笔</view>
+  </view>
+
+  <view class="gf-year">
+    <text class="gf-year-btn {{year <= minYear ? 'off' : ''}}" bindtap="prevYear">‹</text>
+    <text class="gf-year-txt">{{year}} 年</text>
+    <text class="gf-year-btn {{year >= maxYear ? 'off' : ''}}" bindtap="nextYear">›</text>
+  </view>
+
+  <view wx:if="{{viewState === 'loading'}}" class="arc-empty">正在加载…</view>
+
+  <block wx:elif="{{viewState === 'ready'}}">
+    <view class="arc-chips gf-chips">
+      <view
+        wx:for="{{childChips}}"
+        wx:key="key"
+        class="arc-chip {{childKey === item.key ? 'on' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="tapChild"
+      >{{item.label}} {{item.count}}</view>
+    </view>
+
+    <view class="gf-sum">
+      <text class="gf-sum-head">{{summary.head}}</text>
+      <view class="gf-sum-row">
+        <text class="gf-sum-total">{{summary.totalText}}</text>
+        <text wx:if="{{summary.note}}" class="gf-sum-note">{{summary.note}}</text>
+      </view>
+    </view>
+
+    <view
+      wx:for="{{list}}"
+      wx:key="id"
+      class="arc-card gf-card"
+      hover-class="gf-card-hover"
+      data-id="{{item.id}}"
+      bindtap="openEdit"
+    >
+      <view class="arc-row">
+        <view class="arc-ico gf-ico">{{item.initial}}</view>
+        <view class="arc-main">
+          <view class="arc-l1">
+            <text class="arc-name">{{item.giver}}</text>
+            <text class="gf-to">给 {{item.toLabel}}</text>
+          </view>
+          <text class="arc-l2">{{item.dateText}}{{item.note ? ' · ' + item.note : ''}}</text>
+          <text wx:if="{{item.ownerTag}}" class="arc-l3">{{item.ownerTag}}</text>
+        </view>
+        <text class="gf-amt {{item.amountMuted ? 'gf-amt-muted' : ''}}">{{item.amountText}}</text>
+      </view>
+    </view>
+
+    <text class="gf-foot">金额只保存在这台手机上，不上传云端；家人只能看到自己记的那几笔金额。换手机或清缓存后金额显示「—」，条目本身仍在。</text>
+  </block>
+
+  <view wx:elif="{{viewState === 'error'}}" class="arc-empty">
+    <text>没有加载出来，稍后再试</text>
+  </view>
+
+  <view wx:else class="arc-empty">
+    <text>还没有压岁钱记录</text>
+    <text class="arc-empty-sub">点上面「＋ 记一笔」，填谁给的、给谁和金额</text>
+  </view>
+
+  <!-- 记一笔 / 编辑抽屉 -->
+  <block wx:if="{{sheetVisible}}">
+    <view class="arc-mask" bindtap="closeSheet"></view>
+    <view class="arc-sheet">
+      <view class="arc-sheet-hd">
+        <text class="arc-sheet-title">{{sheetMode === 'new' ? '记一笔压岁钱' : '编辑压岁钱'}}</text>
+        <text class="arc-sheet-close" bindtap="closeSheet">关闭</text>
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">给谁</text>
+        <view class="arc-chips">
+          <view
+            wx:for="{{belongChips}}"
+            wx:key="name"
+            class="arc-chip {{form.belongTo === item.id ? 'on' : ''}}"
+            data-id="{{item.id}}"
+            data-name="{{item.name}}"
+            bindtap="pickChild"
+          >{{item.name}}</view>
+        </view>
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">谁给的</text>
+        <input class="arc-input" placeholder="如：姥姥 / 舅舅 / 姑姑" placeholder-class="arc-input-ph" value="{{form.giver}}" data-field="giver" bindinput="onInput" maxlength="20" />
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">金额（只存本机，不上传）</text>
+        <input class="arc-input" type="digit" placeholder="如：200" placeholder-class="arc-input-ph" value="{{form.amount}}" data-field="amount" bindinput="onInput" maxlength="10" />
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">日期</text>
+        <picker mode="date" value="{{form.giftDate}}" bindchange="onDate">
+          <view class="arc-picker {{form.giftDate ? '' : 'arc-input-ph'}}">{{form.giftDate || '选择日期'}}</view>
+        </picker>
+      </view>
+
+      <view class="arc-field">
+        <text class="arc-label">备注（可选）</text>
+        <input class="arc-input" placeholder="如：过年红包" placeholder-class="arc-input-ph" value="{{form.note}}" data-field="note" bindinput="onInput" maxlength="80" />
+      </view>
+
+      <view class="arc-btn-row">
+        <view class="arc-btn arc-btn-ghost" hover-class="arc-btn-hover" bindtap="closeSheet">取消</view>
+        <view class="arc-btn arc-btn-primary" hover-class="arc-btn-hover" bindtap="save">{{sheetMode === 'new' ? '保存' : '保存修改'}}</view>
+      </view>
+      <view wx:if="{{sheetMode === 'edit'}}" class="arc-btn-row">
+        <view class="arc-btn arc-btn-danger" hover-class="arc-btn-hover" bindtap="remove">删除这笔记录</view>
+      </view>
+    </view>
+  </block>
+</view>

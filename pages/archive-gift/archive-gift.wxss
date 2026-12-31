@@ -1,0 +1,22 @@
+@import "../archive/arc-ui.wxss";
+
+.gf-year { display: flex; align-items: center; margin-bottom: 18rpx; }
+.gf-year-btn { width: 56rpx; height: 56rpx; line-height: 54rpx; text-align: center; font-size: 32rpx; color: var(--brand); background: var(--bg-sunken); border-radius: 14rpx; }
+.gf-year-btn.off { color: var(--label-4); opacity: 0.5; }
+.gf-year-txt { font-size: 27rpx; font-weight: 700; color: var(--label-1); margin: 0 20rpx; }
+
+.gf-chips { margin-bottom: 4rpx; }
+
+.gf-sum { background: var(--bg-elevated); border: 1rpx solid var(--hairline); border-radius: 20rpx; padding: 22rpx 24rpx; margin-bottom: 18rpx; }
+.gf-sum-head { display: block; font-size: 22rpx; color: var(--label-3); }
+.gf-sum-row { display: flex; align-items: baseline; margin-top: 6rpx; }
+.gf-sum-total { font-size: 46rpx; font-weight: 700; color: var(--label-1); }
+.gf-sum-note { font-size: 21rpx; color: var(--label-3); margin-left: 14rpx; }
+
+.gf-card-hover { opacity: 0.82; }
+.gf-ico { background: #fdecec; color: #b42318; }
+.gf-to { font-size: 22rpx; color: var(--label-3); }
+.gf-amt { flex: none; margin-left: 12rpx; font-size: 30rpx; font-weight: 700; color: var(--label-1); text-align: right; }
+.gf-amt-muted { font-size: 21rpx; font-weight: 400; color: var(--label-3); max-width: 230rpx; line-height: 1.4; }
+
+.gf-foot { display: block; font-size: 21rpx; color: var(--label-4); line-height: 1.6; margin-top: 8rpx; }
