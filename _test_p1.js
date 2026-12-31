@@ -89,6 +89,35 @@ ok(plans[0].thing.indexOf('已隐藏') === -1, 'BP-07 普通标题不误脱敏')
 var migrated = sub.buildPlans(t1, remind, { now: NOW, openid: 'o1', migrate: function (t) { return t + 3600000; } });
 ok(migrated[0].pushAt === t1.dueAt - 43200 * 60000 + 3600000, 'BP-08 迁移函数生效');
 
+// ---------- 单条计划不变式：1 次授权 = 1 条推送额度（收敛逾期阶梯） ----------
+// 已逾期 1 小时：常规级仍在 24h 窗口内，逾期阶梯有未来档位 → 仍只保留 1 条，且常规级优先
+var tOver = mkTask({ id: 't_over', title: '还房贷', dueAt: NOW - 3600000, remind: { rules: [
+  { offsetMinutes: 0, channel: 'push+inbox', status: 'pending' } ], status: 'active' } });
+var pOver = sub.buildPlans(tOver, remind, { now: NOW, openid: 'o1' });
+eq(pOver.length, 1, 'BP-09 逾期任务也只生成 1 条计划');
+eq(pOver[0].levelIndex, 0, 'BP-10 窗口内常规级优先（pushAt 更早）');
+
+// 常规级超过 24h 窗口：候选只剩逾期阶梯，仍只取最近一条（逾期第 3 天档）
+var tLate = mkTask({ id: 't_late', title: '还房贷', dueAt: NOW - 2 * 86400000, remind: { rules: [
+  { offsetMinutes: 0, channel: 'push+inbox', status: 'pending' } ], status: 'active' } });
+var pLate = sub.buildPlans(tLate, remind, { now: NOW, openid: 'o1' });
+eq(pLate.length, 1, 'BP-11 常规级过期后仍只取 1 条阶梯计划');
+ok(pLate[0].levelIndex >= 900, 'BP-12 候选取逾期阶梯（901-903）');
+eq(pLate[0].pushAt, (NOW - 2 * 86400000) + 3 * 86400000, 'BP-13 阶梯取最近未到点档位');
+ok(overdue.overduePlanTimes(tLate.dueAt, NOW).length >= 2, 'BP-13b 前置：该任务存在多条阶梯候选');
+
+// 无 remind 规则兜底场景：计划数仍不超过 1
+var tNoRemind = mkTask({ id: 't_nr', title: '接送孩子', dueAt: NOW - 3600000 });
+ok(sub.buildPlans(tNoRemind, remind, { now: NOW, openid: 'o1' }).length <= 1, 'BP-14 无规则任务计划数 <= 1');
+
+// 终态 declined 不再生成任何计划（此前只拦了逾期阶梯，常规级会漏出）
+var tDec = mkTask({ id: 't_dec', state: 'declined', dueAt: NOW + 86400000, remind: { rules: rules, status: 'active' } });
+eq(sub.buildPlans(tDec, remind, { now: NOW, openid: 'o1' }).length, 0, 'BP-15 已婉拒不排计划');
+eq(sub.buildPlans(tDone, remind, { now: NOW, openid: 'o1' }).length, 0, 'BP-15b 已完成不排计划');
+
+// 即使调用方请求多条级别，也受单条额度约束
+ok(sub.buildPlans(t1, remind, { now: NOW, openid: 'o1', maxLevels: 2 }).length <= 1, 'BP-16 maxLevels=2 仍只返回 1 条');
+
 // ---------- 幂等键 ----------
 eq(sub.planKey({ taskId: 't1', levelIndex: 0 }), 't1#0', 'PK-01 幂等键格式');
 ok(sub.planKey({ taskId: 't1', levelIndex: 0 }) !== sub.planKey({ taskId: 't1', levelIndex: 1 }), 'PK-02 不同级别不同键');

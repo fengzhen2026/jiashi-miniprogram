@@ -34,3 +34,12 @@
   border-radius: 16rpx;
 }
 .group-fold-text { font-size: 24rpx; color: #667085; }
+
+/* 历史期次折叠展开后的系列头（如「还房贷 · 已归档 11 期」） */
+.archive-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  margin: 8rpx 4rpx 10rpx;
+  padding: 0 4rpx;
+}
+.archive-head-title { font-size: 26rpx; font-weight: 600; color: #344054; }
+.archive-head-meta { font-size: 22rpx; color: #98a2b3; }

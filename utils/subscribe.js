@@ -167,9 +167,10 @@ function criticalLevels(task, remindModule, opts) {
  */
 function buildPlans(task, remindModule, opts) {
   var o = opts || {};
-  var levels = criticalLevels(task, remindModule, o);
-  if (!levels.length) return [];
-  var self = o;
+  var now = o.now || Date.now();
+  // 终态（已完成 / 已婉拒）不再排任何推送计划
+  var terminal = task && (task.state === 'done' || task.state === 'declined');
+  var levels = terminal ? [] : criticalLevels(task, remindModule, o);
   var plans = levels.map(function (lv) {
     var pushAt = lv.pushAt;
     // 免打扰迁移：P0 已实现 migratePushTime，云函数与前端均可复用
@@ -184,17 +185,14 @@ function buildPlans(task, remindModule, opts) {
       dueAt: task.dueAt || 0,
       pushAt: pushAt,
       status: 'pending',
-      createdAt: o.now || Date.now(),
+      createdAt: now,
       sentAt: 0,
       failCount: 0
     };
   });
-  // 逾期阶梯：逾期第 1/3/7 天各提醒一次，之后停止重复（索引 901-903 与常规规则不冲突）。
-  // 仅排尚未到点的级别（不补发历史），且终态（已完成/已婉拒）不再排期。
+  // 逾期阶梯：逾期第 1/3/7 天（索引 901-903）只作为候选参与竞争，不再单独成计划。
   var overdueUtil = require('./overdue');
-  var terminal = task && (task.state === 'done' || task.state === 'declined');
-  if (terminal) return plans;
-  var ladder = overdueUtil.overduePlanTimes(task && task.dueAt, o.now || Date.now());
+  var ladder = terminal ? [] : overdueUtil.overduePlanTimes(task && task.dueAt, now);
   var overduePlans = ladder.map(function (it) {
     return {
       taskId: String(task.id || ''),
@@ -204,12 +202,19 @@ function buildPlans(task, remindModule, opts) {
       dueAt: task.dueAt || 0,
       pushAt: it.time,
       status: 'pending',
-      createdAt: o.now || Date.now(),
+      createdAt: now,
       sentAt: 0,
       failCount: 0
     };
   });
-  return plans.concat(overduePlans);
+  // 一次授权 = 1 条推送额度：同一任务最多保留 1 条计划（候选 = 常规关键级 + 逾期阶梯）。
+  // 规则：丢弃超过 24h 的过点计划（与 sendRemind 的 EXPIRE_MS 窗口对齐，避免发送即失败），
+  // 其余按 pushAt 升序取最近一条；无候选则不建计划（端内 inbox 提醒兜底）。
+  var WINDOW_MS = 24 * 3600 * 1000;
+  var candidates = plans.concat(overduePlans)
+    .filter(function (p) { return p.pushAt > now - WINDOW_MS; })
+    .sort(function (a, b) { return a.pushAt - b.pushAt; });
+  return candidates.slice(0, 1);
 }
 
 /**

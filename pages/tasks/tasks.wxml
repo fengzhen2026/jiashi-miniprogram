@@ -34,17 +34,23 @@
     <block wx:for="{{groups}}" wx:key="key" wx:for-item="group" wx:for-index="gi">
       <view class="group-head {{group.foldable ? 'group-head-fold' : ''}}" bindtap="toggleGroup" data-key="{{group.key}}">
         <text class="group-title">{{group.label}}</text>
-        <text class="group-count">{{group.items.length}}</text>
+        <text class="group-count">{{group.count || group.items.length}}</text>
         <text wx:if="{{group.foldable}}" class="group-fold-arrow">{{group.collapsed ? '展开 ›' : '收起 ⌃'}}</text>
       </view>
       <view wx:if="{{group.foldable && group.collapsed}}" class="group-fold-hint" bindtap="toggleGroup" data-key="{{group.key}}">
         <text class="group-fold-text">{{group.foldHint}}</text>
       </view>
       <block wx:if="{{!group.foldable || !group.collapsed}}">
-        <view wx:for="{{group.items}}" wx:key="id" wx:for-item="item" wx:for-index="ii" class="task-card" bindtap="goDetail" data-id="{{item.id}}">
+        <block wx:for="{{group.items}}" wx:key="id" wx:for-item="item" wx:for-index="ii">
+        <view wx:if="{{item.isHead}}" class="archive-head">
+          <text class="archive-head-title">{{item.headTitle}}</text>
+          <text class="archive-head-meta">{{item.headMeta}}</text>
+        </view>
+        <view wx:else class="task-card" bindtap="goDetail" data-id="{{item.id}}">
           <view class="task-top">
             <text class="tag {{item.stateClass}}">{{item.stateLabel}}</text>
             <text wx:if="{{item.demo}}" class="tag tag-amber">示例</text>
+            <text wx:if="{{item.archiveTag}}" class="tag tag-gray">{{item.archiveTag}}</text>
             <view class="task-assignee-wrap">
               <view class="assignee-avatar" style="background:{{item.avatarColor || '#98a2b3'}}">
                 <image wx:if="{{item.avatarUrl}}" class="assignee-avatar-img" src="{{item.avatarUrl}}" mode="aspectFill" data-gi="{{gi}}" data-idx="{{ii}}" data-key="{{item.avatarKey}}" binderror="onAssigneeAvatarError"></image>
@@ -62,6 +68,7 @@
             <text wx:if="{{item.remindLabel}}" class="task-remind">{{item.remindLabel}}·提醒到点</text>
           </view>
         </view>
+        </block>
       </block>
     </block>
   </view>
