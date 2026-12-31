@@ -258,6 +258,25 @@ store.create({ title: '视频会员', type: 'info', category: '卡券', issuer: 
   sim.noAccountCol = false;
   ok(!r12.error && r12.data && r12.data.title === '降级会员', 'G17 未迁移列 update 降级成功', r12 && r12.error);
 }).then(function () {
+  // G18-G20 回收站：软删保留 account 原文，回收站列表可读出，恢复后仍在（家藏走通用软删链路）
+  return store.create({ title: '回收站会员', type: 'info', category: '卡券', issuer: '腾讯视频', account: '13812345678', value: '', location: '', space: '其他' });
+}).then(function (r13) {
+  const id = r13.data && r13.data.id;
+  return store.remove(id).then(function (rm) {
+    const row = tableData.home_items.find((x) => x.id === id);
+    ok(!rm.error && row && Number(row.deleted_at) > 0, 'G18 软删写入 deleted_at', row && row.deleted_at);
+    ok(row && row.account === '13812345678', 'G18b 软删保留 account 原文', row && row.account);
+    return store.listDeleted().then(function (ld) {
+      const dl = (ld.data || []).find((x) => String(x.id) === String(id));
+      ok(!!dl && dl.account === '13812345678', 'G19 回收站列表保留 account', dl && dl.account);
+      return store.restore(id).then(function (rs) {
+        const r = tableData.home_items.find((x) => String(x.id) === String(id));
+        ok(!rs.error && r && Number(r.deleted_at) === 0, 'G20 恢复清 deleted_at', rs && rs.error);
+        ok(r && r.account === '13812345678', 'G20b 恢复后平台账号仍在', r && r.account);
+      });
+    });
+  });
+}).then(function () {
   console.log('\nRESULT pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
 }).catch(function (e) {
