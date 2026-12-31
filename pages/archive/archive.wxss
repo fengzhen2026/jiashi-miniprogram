@@ -1,0 +1,50 @@
+/* 家庭档案：场景卡网格（图标 20px 与名称同行、描述单行，4 行一屏放得下） */
+.page-archive { min-height: 100vh; box-sizing: border-box; padding: 28rpx 28rpx 60rpx; background: var(--bg); }
+
+.a-head { margin-bottom: 24rpx; }
+.a-title { display: block; font-size: var(--fs-title, 34rpx); font-weight: 700; color: var(--label-1); }
+.a-sub { display: block; font-size: var(--fs-footnote, 24rpx); color: var(--label-3); margin-top: 8rpx; }
+
+.scene-grid { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.scene {
+  width: 48.4%;
+  box-sizing: border-box;
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--hairline);
+  border-radius: var(--r-card, 20rpx);
+  padding: 24rpx 22rpx 20rpx;
+  margin-bottom: 20rpx;
+  display: flex;
+  flex-direction: column;
+}
+.scene-hover { opacity: 0.75; }
+.scene-off { background: #fbfcfe; border-style: dashed; }
+.scene-off .se { opacity: 0.5; }
+.scene-off .sn { color: var(--label-2); }
+
+.sh { display: flex; align-items: center; }
+.se { font-size: 40rpx; line-height: 1; margin-right: 14rpx; flex: none; }
+.sn { font-size: 28rpx; font-weight: 600; color: var(--label-1); }
+.sd {
+  display: block;
+  font-size: 22rpx;
+  color: var(--label-3);
+  margin-top: 10rpx;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st {
+  align-self: flex-start;
+  margin-top: 16rpx;
+  font-size: 20rpx;
+  line-height: 1.6;
+  padding: 2rpx 14rpx;
+  border-radius: 999rpx;
+}
+.st-ready { background: var(--brand-subtle); color: var(--brand); font-weight: 600; }
+.st-soon { background: var(--bg-sunken); color: var(--label-3); }
+.st-plan { background: var(--bg-sunken); color: var(--label-3); }
+
+.a-foot { display: block; text-align: center; font-size: 22rpx; color: var(--label-4); margin-top: 12rpx; }

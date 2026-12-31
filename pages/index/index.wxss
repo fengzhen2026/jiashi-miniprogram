@@ -496,3 +496,13 @@
 .quota-banner-count { font-size: 21rpx; color: #3157d5; background: #ffffff; border-radius: 8rpx; padding: 4rpx 12rpx; flex: none; white-space: nowrap; }
 .quota-banner-sub { font-size: 22rpx; color: #4a67b0; margin-top: 6rpx; }
 .quota-banner-arrow { font-size: 40rpx; color: #93a8dd; }
+
+/* 家庭档案轻入口（家庭档案 P0）：比家记卡矮一半，虚线浅底，不加角标与计数 */
+.archive-entry { display:flex; align-items:center; background:var(--bg-elevated); border:1rpx dashed var(--brand-line); border-radius:18rpx; padding:16rpx 24rpx; margin-bottom:24rpx; }
+.archive-entry-hover { opacity:0.75; }
+.archive-icon { width:48rpx; height:48rpx; border-radius:12rpx; background:var(--brand-subtle); display:flex; align-items:center; justify-content:center; margin-right:16rpx; flex:none; }
+.archive-glyph { font-size:26rpx; font-weight:700; color:var(--brand); }
+.archive-text-wrap { flex:1; display:flex; align-items:baseline; min-width:0; }
+.archive-title { font-size:26rpx; font-weight:700; color:var(--label-1); flex:none; margin-right:12rpx; }
+.archive-sub { flex:1; min-width:0; font-size:22rpx; color:var(--label-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archive-arrow { font-size:38rpx; color:var(--label-3); margin-left:8rpx; }

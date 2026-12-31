@@ -56,6 +56,16 @@
     <view class="jiacang-arrow">›</view>
   </view>
 
+  <!-- 家庭档案轻入口（家庭档案 P0）：长期资料（生日 / 借阅 / 课表），定位「长期用得上」而非「随时搜得到」 -->
+  <view class="archive-entry" hover-class="archive-entry-hover" hover-stay-time="80" bindtap="goArchive">
+    <view class="archive-icon"><text class="archive-glyph">档</text></view>
+    <view class="archive-text-wrap">
+      <text class="archive-title">家庭档案</text>
+      <text class="archive-sub">生日 · 借阅 · 课表，长期用得上</text>
+    </view>
+    <view class="archive-arrow">›</view>
+  </view>
+
   <!-- 到期提示条（P0 端内）：逾期未办 / 今日待办，按 dueAt 口径；无到期项不显示 -->
   <view wx:if="{{viewState === 'ready' && dueBanner}}" class="due-banner" hover-class="due-banner-hover" hover-stay-time="80" bindtap="goDueBanner">
     <view class="due-banner-icon">

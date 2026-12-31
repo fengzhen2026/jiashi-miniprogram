@@ -181,6 +181,11 @@ Page({
       autoFocus: !!prefill || !!draftId,
     });
     this.refreshHeaderDate();
+    // 家庭档案 P0：从档案页「＋ 记一个生日」带参直达 ?open=birthday，进页即打开生日弹层（不碰 NLP 草稿）
+    if (options && options.open === 'birthday') {
+      this._birthdayFromArchive = true;
+      this.openBirthday();
+    }
     // 聚合成员 + 历史两个异步源，一次写入；期间保留中性兜底，不闪空白。
     // 版本捕获：若用户此刻清空/输入/卸载，旧结果不得覆盖。
     const version = this._inputVersion;
@@ -1300,11 +1305,25 @@ Page({
       isLeapMonth: isLeapMonth,
       relation: rel.key,
       advanceDays: rel.advance,
+      // 家庭档案 P0：生日识别键（档案生日列表只认 kind='birthday'）+ 云端可持久化的元数据
+      kind: 'birthday',
+      meta: {
+        relation: rel.key,
+        calendarType: calendarType,
+        lunarMonth: lunarMonth,
+        lunarDay: lunarDay,
+        isLeapMonth: isLeapMonth,
+        advanceDays: rel.advance,
+      },
       rawText: '',
     }).then(function (result) {
       if (result.error) { wx.showToast({ title: '保存失败', icon: 'none' }); return; }
       wx.showToast({ title: '生日提醒已保存', icon: 'success' });
       self.closeBirthday();
+      // 带参直达（来自档案页）：保存成功自动返回上一页，档案页 onShow 重新拉列表刷新
+      if (self._birthdayFromArchive && typeof wx.navigateBack === 'function') {
+        setTimeout(function () { wx.navigateBack({ delta: 1 }); }, 400);
+      }
     });
   },
 

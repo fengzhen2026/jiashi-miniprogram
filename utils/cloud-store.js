@@ -467,6 +467,7 @@ function rowToTask(row) {
   const ctx = getFamilyContext() || {};
   const meId = ctx.meId || '';
   const assigneeId = row.assignee_id || '';
+  const meta = (row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)) ? row.meta : {};
   return {
     id: String(row.id),
     title: row.title || '',
@@ -483,6 +484,17 @@ function rowToTask(row) {
     trip: row.trip && typeof row.trip === 'object' ? row.trip : null,
     tripDate: row.trip_date || 0,
     tripWeatherOff: !!(row.trip && row.trip.weatherOff),
+    kind: row.kind || '',
+    meta: meta,
+    sourceId: row.source_id || '',
+    sourceSeq: Number(row.source_seq) || 0,
+    // 生日事实平铺到顶层：首页月历投影（index.js _taskDaysInMonth）按顶层 calendarType/lunarMonth 读取
+    calendarType: meta.calendarType === 'lunar' ? 'lunar' : 'solar',
+    lunarMonth: Number(meta.lunarMonth) || 0,
+    lunarDay: Number(meta.lunarDay) || 0,
+    isLeapMonth: !!meta.isLeapMonth,
+    relation: meta.relation || '',
+    advanceDays: Number(meta.advanceDays) || 0,
     repeat: repeatTextOfRow(row),
     // 结构化周期规则（JSON 串）与幂等键；旧行 repeat_rule 为中文词时 repeatRule 为空，读取方按 repeat 降级
     repeatRule: isJsonRule(row.repeat_rule) ? row.repeat_rule : '',
@@ -536,6 +548,32 @@ function isMissingColumnError(err, col) {
   return code === '42703' || code === 'PGRST204' || /column|schema cache|does not exist/i.test(msg);
 }
 
+// 家庭档案 P0 新增列：云库未迁移时逐列降级重试，不阻断任务保存/修改
+const ARCHIVE_COLS = ['meta', 'kind', 'source_id', 'source_seq'];
+function missingArchiveCol(err, row) {
+  if (!row) return '';
+  for (var i = 0; i < ARCHIVE_COLS.length; i++) {
+    var c = ARCHIVE_COLS[i];
+    if (Object.prototype.hasOwnProperty.call(row, c) && isMissingColumnError(err, c)) return c;
+  }
+  return '';
+}
+// 生日元数据：优先 payload.meta；兼容只传顶层生日字段的调用方（collect / local-store 同构）
+function pickTaskMeta(payload) {
+  if (payload.meta && typeof payload.meta === 'object' && !Array.isArray(payload.meta)) return payload.meta;
+  if (payload.kind === 'birthday' || payload.calendarType || payload.lunarMonth) {
+    return {
+      relation: payload.relation || '',
+      calendarType: payload.calendarType === 'lunar' ? 'lunar' : 'solar',
+      lunarMonth: Number(payload.lunarMonth) || 0,
+      lunarDay: Number(payload.lunarDay) || 0,
+      isLeapMonth: !!payload.isLeapMonth,
+      advanceDays: Number(payload.advanceDays) || 0,
+    };
+  }
+  return {};
+}
+
 function taskToRow(payload, ctx) {
   // 微信会话里没有显示名，创建者名取家庭上下文里的本地显示名（加入家庭时填写）。
   const fctx = getFamilyContext() || {};
@@ -566,6 +604,11 @@ function taskToRow(payload, ctx) {
     // 提醒结构随行存储（TEXT/空串）：创建时有 dueAt 自动按场景模板初始化，见 remind.initRemindJsonForCreate
     remind_json: remind.initRemindJsonForCreate(payload),
     raw_text: payload.rawText || '',
+    // 家庭档案 P0：任务类型键 + 扩展元数据（生日事实）；source_* 为 P1 派生待办预留，P0 留空
+    kind: payload.kind || '',
+    meta: pickTaskMeta(payload),
+    source_id: payload.sourceId || '',
+    source_seq: Number(payload.sourceSeq) || 0,
     owner_name: fctx.meName || (ctx && ctx.meName) || null,
     logs: [],
   };
@@ -752,13 +795,17 @@ function createTaskStore() {
             const merged = Object.assign({}, payload, { title: title, assigneeId: assigneeId });
             const row = taskToRow(merged, ctx);
             row.family_id = ctx.familyId;
-            return safe(cloud.database.from('tasks').insert(row).select().then(function (r0) {
-              if (r0.error && isMissingColumnError(r0.error, 'period_key') && Object.prototype.hasOwnProperty.call(row, 'period_key')) {
-                const row2 = Object.assign({}, row); delete row2.period_key;
-                return safe(cloud.database.from('tasks').insert(row2).select());
-              }
-              return r0;
-            }).then(function (r) {
+            const insertRow = function (rw, guard) {
+              return cloud.database.from('tasks').insert(rw).select().then(function (r0) {
+                if (r0 && r0.error && guard > 0) {
+                  const col = (isMissingColumnError(r0.error, 'period_key') && Object.prototype.hasOwnProperty.call(rw, 'period_key'))
+                    ? 'period_key' : missingArchiveCol(r0.error, rw);
+                  if (col) { const rw2 = Object.assign({}, rw); delete rw2[col]; return insertRow(rw2, guard - 1); }
+                }
+                return r0;
+              });
+            };
+            return safe(insertRow(row, 5).then(function (r) {
               if (r.error) {
                 // 并发兜底：两台设备同时查不到并 INSERT，后者撞部分唯一索引 → 回读复用，不向用户报错
                 if (isUniqueViolation(r.error) && payload.periodKey) {
@@ -811,6 +858,10 @@ function createTaskStore() {
         // repeat 仅在未给结构化规则时作旧路径兼容（避免 JSON 规则被中文词覆盖）
         if (patch.repeat !== undefined && patch.repeatRule === undefined) row.repeat_rule = patch.repeat;
         if (patch.periodKey !== undefined) row.period_key = patch.periodKey || '';
+        if (patch.kind !== undefined) row.kind = patch.kind || '';
+        if (patch.meta !== undefined) row.meta = (patch.meta && typeof patch.meta === 'object') ? patch.meta : {};
+        if (patch.sourceId !== undefined) row.source_id = patch.sourceId || '';
+        if (patch.sourceSeq !== undefined) row.source_seq = Number(patch.sourceSeq) || 0;
         if (patch.logs !== undefined) row.logs = patch.logs;
         // remind 联动：显式 patch.remind 直接落库；否则「改期→重置 pending」「完成→cancel」。
         // 需要读旧行决定联动值（cancel/reset 基于现有 remind 结构），读不到则不写该列。
@@ -824,13 +875,17 @@ function createTaskStore() {
               .eq('family_id', ctx.familyId)
               .select());
           };
-          return runUpdate(row).then(function (r) {
-            if (r.error && isMissingColumnError(r.error, 'period_key') && Object.prototype.hasOwnProperty.call(row, 'period_key')) {
-              const row2 = Object.assign({}, row); delete row2.period_key;
-              return runUpdate(row2);
-            }
-            return r;
-          }).then(function (r) {
+          const updateWithDegrade = function (updateRow, guard) {
+            return runUpdate(updateRow).then(function (r) {
+              if (r && r.error && guard > 0) {
+                const col = (isMissingColumnError(r.error, 'period_key') && Object.prototype.hasOwnProperty.call(updateRow, 'period_key'))
+                  ? 'period_key' : missingArchiveCol(r.error, updateRow);
+                if (col) { const rw2 = Object.assign({}, updateRow); delete rw2[col]; return updateWithDegrade(rw2, guard - 1); }
+              }
+              return r;
+            });
+          };
+          return updateWithDegrade(row, 5).then(function (r) {
               if (r.error) return { data: null, error: r.error };
               const affected = Array.isArray(r.data) ? r.data : [];
               if (!affected.length) return { data: null, error: ERR.NOT_FOUND };

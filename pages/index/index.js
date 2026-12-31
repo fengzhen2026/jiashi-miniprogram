@@ -671,6 +671,8 @@ Page({
   goFollowup() { wx.switchTab({ url: '/pages/followup/followup' }); },
   goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
   goJiacang() { wx.navigateTo({ url: '/pages/jiacang/jiacang' }); },
+  // 家庭档案（P0）：独立页面，不占 tab；返回码只读投影，这里不传参
+  goArchive() { wx.navigateTo({ url: '/pages/archive/archive' }); },
 
   // 家记卡总数：与家藏页「当前家」视图同口径（当前家共享 + 本人私密）；失败静默。
   loadHomeCount() {

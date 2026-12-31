@@ -785,11 +785,13 @@ Page({
         // 统一规则引擎：锚点日固定，31 号 / 季度 31 号不漂移；旧数据无 repeatRule 时按 dueAt 懒推断。
         var repeatRule = repeatEngine.parseRepeatRule(task.repeatRule || task.repeat_rule || task.repeat, task.dueAt);
         if (!repeatRule) return null;
-        var next = store.nextDueAt(task.dueAt, task.repeat, repeatRule);
+        var lunarExtra = task.calendarType === 'lunar' && task.lunarMonth
+          ? { lunarMonth: task.lunarMonth, lunarDay: task.lunarDay, isLeapMonth: task.isLeapMonth } : null;
+        var next = store.nextDueAt(task.dueAt, task.repeat, repeatRule, lunarExtra);
         var guard = 0;
         // 若原截止时间已过去，向后滚动到最近的未来周期，避免生成已过期的下次。
         while (next && next <= Date.now() && guard < 500) {
-          next = store.nextDueAt(next, task.repeat, repeatRule);
+          next = store.nextDueAt(next, task.repeat, repeatRule, lunarExtra);
           guard++;
         }
         if (!next) return null;
@@ -809,6 +811,8 @@ Page({
           state: task.assigneeId && task.assigneeId === who.id ? 'active' : 'pending',
           dueAt: next, dueText: ai.formatDue(next, true, ''),
           repeat: repeatRule.text || task.repeat, rawText: task.rawText || '', force: true,
+          // 家庭档案 P0：下期继承生日识别键与元数据（否则完成一次后档案生日列表丢条目、农历退化成公历）
+          kind: task.kind || '', meta: (task.meta && typeof task.meta === 'object') ? task.meta : {},
           repeatRule: JSON.stringify(repeatRule), seriesId: seriesId,
           periodKey: repeatEngine.buildPeriodKey(seriesId, repeatRule, next),
           remind: nextRemind,

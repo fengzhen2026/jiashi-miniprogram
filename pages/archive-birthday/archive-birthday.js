@@ -1,0 +1,128 @@
+// 档案 · 生日：只读 tasks 投影（kind='birthday'），不回写、不迁移生日数据（A-2）。
+// 识别只认 kind；旧行 kind 为空但标题含「生日」→ 给「标为生日」手动兜底（A-1 / A-7）。
+const store = require('../../utils/store');
+const lunar = require('../../utils/lunar');
+const taskStore = store.createTaskStore();
+
+const REL_LABEL = {
+  self: '自己', spouse: '配偶', child: '孩子', parent: '父母',
+  friend: '朋友/闺蜜', colleague: '同事/领导', other: '其他',
+};
+
+function startOfToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+// 下次生日：不依赖 dueAt 的旧年份 —— 公历取月日滚动到今年/明年；农历按 meta 月日换算公历。
+function nextBirthday(t, now) {
+  const meta = t.meta || {};
+  const lunarMonth = Number(meta.lunarMonth) || Number(t.lunarMonth) || 0;
+  const lunarDay = Number(meta.lunarDay) || Number(t.lunarDay) || 0;
+  const isLunar = (meta.calendarType || t.calendarType) === 'lunar' && lunarMonth > 0 && lunarDay > 0;
+  const today = startOfToday();
+  const y0 = new Date(now).getFullYear();
+  if (isLunar) {
+    for (let y = y0; y <= y0 + 2; y++) {
+      const conv = lunar.lunar2solar(y, lunarMonth, lunarDay, !!meta.isLeapMonth);
+      if (!conv) continue;
+      const ts = new Date(conv.cYear, conv.cMonth - 1, conv.cDay, 0, 0, 0).getTime();
+      if (ts >= today) return { ts: ts, lunar: true, lunarMonth: lunarMonth, lunarDay: lunarDay };
+    }
+    return null;
+  }
+  const base = new Date(Number(t.dueAt) || now);
+  if (isNaN(base.getTime())) return null;
+  const m = base.getMonth();
+  const d = base.getDate();
+  let ts = new Date(y0, m, d, 0, 0, 0).getTime();
+  if (ts < today) ts = new Date(y0 + 1, m, d, 0, 0, 0).getTime();
+  return { ts: ts, lunar: false, month: m + 1, day: d };
+}
+
+Page({
+  data: {
+    viewState: 'loading',
+    list: [],
+    legacy: [],
+  },
+
+  onShow() { this.load(); },
+
+  load() {
+    const self = this;
+    this.setData({ viewState: 'loading' });
+    Promise.resolve(taskStore.list()).then(function (r) {
+      const tasks = (r && r.data) || [];
+      const now = Date.now();
+      const today = startOfToday();
+      const rows = [];
+      const legacy = [];
+      tasks.forEach(function (t) {
+        if (!t) return;
+        // 已完成 / 已婉拒的往期不显示（周期生日的下一期由引擎另建，不在此重复展示）
+        if (t.state === 'done' || t.state === 'declined') return;
+        if (!t.kind && /生日/.test(t.title || '')) {
+          legacy.push({ id: t.id, title: t.title || '' });
+          return;
+        }
+        if (t.kind !== 'birthday') return;
+        const nb = nextBirthday(t, now);
+        const meta = t.meta || {};
+        const rel = REL_LABEL[meta.relation || t.relation] || '';
+        let dateText = '';
+        if (nb && nb.lunar) dateText = '每年农历' + nb.lunarMonth + '月' + nb.lunarDay + '日';
+        else if (nb) dateText = nb.month + '月' + nb.day + '日';
+        const days = nb ? Math.round((nb.ts - today) / 86400000) : 0;
+        rows.push({
+          id: t.id,
+          title: t.title || '',
+          initial: (t.title || '生').charAt(0),
+          rel: rel,
+          dateText: dateText,
+          days: days,
+          whenText: !nb ? '' : (days === 0 ? '今天' : (days === 1 ? '明天' : '还有 ' + days + ' 天')),
+          soon: !!nb && days <= 7,
+          vis: t.visibility === 'only_me' ? '仅自己' : '家人可见',
+        });
+      });
+      rows.sort(function (a, b) { return a.days - b.days; });
+      self.setData({
+        viewState: rows.length ? 'ready' : (legacy.length ? 'ready' : 'empty'),
+        list: rows,
+        legacy: legacy,
+      });
+    }).catch(function () {
+      self.setData({ viewState: 'error', list: [], legacy: [] });
+    });
+  },
+
+  // 固定入口：带参直达收集页生日弹层（不碰 NLP 草稿）；保存成功自动返回，onShow 刷新
+  goAdd() {
+    wx.navigateTo({ url: '/pages/collect/collect?open=birthday' });
+  },
+
+  openDetail(e) {
+    const id = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '';
+    if (!id) return;
+    wx.navigateTo({ url: '/pages/detail/detail?id=' + encodeURIComponent(id) });
+  },
+
+  // 兜底：旧行手动标为生日（一次性写 kind + 空 meta；不回填假数据）
+  markBirthday(e) {
+    const id = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '';
+    if (!id) return;
+    const self = this;
+    Promise.resolve(taskStore.update(id, {
+      kind: 'birthday',
+      meta: { relation: '', calendarType: 'solar', lunarMonth: 0, lunarDay: 0, isLeapMonth: false, advanceDays: 0 },
+    })).then(function (r) {
+      if (r && r.error) { wx.showToast({ title: '没保存成功，请再试一次', icon: 'none' }); return; }
+      wx.showToast({ title: '已标为生日', icon: 'success' });
+      self.load();
+    }).catch(function () {
+      wx.showToast({ title: '没保存成功，请再试一次', icon: 'none' });
+    });
+  },
+});

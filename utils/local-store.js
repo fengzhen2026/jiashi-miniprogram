@@ -461,6 +461,14 @@ function createTaskStore() {
           lunarMonth: payload.lunarMonth || 0, lunarDay: payload.lunarDay || 0,
           isLeapMonth: !!payload.isLeapMonth,
           relation: payload.relation || '', advanceDays: payload.advanceDays || 0,
+          // 家庭档案 P0：与云端 tasks.kind / tasks.meta 同构（生日投影靠 kind 识别）
+          kind: payload.kind || '',
+          meta: (payload.meta && typeof payload.meta === 'object' && !Array.isArray(payload.meta))
+            ? payload.meta
+            : ((payload.kind === 'birthday' || payload.calendarType || payload.lunarMonth)
+              ? { relation: payload.relation || '', calendarType: payload.calendarType === 'lunar' ? 'lunar' : 'solar', lunarMonth: payload.lunarMonth || 0, lunarDay: payload.lunarDay || 0, isLeapMonth: !!payload.isLeapMonth, advanceDays: payload.advanceDays || 0 }
+              : {}),
+          sourceId: payload.sourceId || '', sourceSeq: Number(payload.sourceSeq) || 0,
           // 目的地天气：weatherOff 存在 trip 对象内，云端只加 trip / trip_date 两列即可持久化。
           trip: payload.trip && typeof payload.trip === 'object'
             ? Object.assign({}, payload.trip, { weatherOff: !!payload.tripWeatherOff })
@@ -691,8 +699,8 @@ function dueTextOf(t) {
 // 计算下一次到期时间：支持 每天 / 每周X / 每月 / 每季度。
 // 计算下一次到期时间：统一委托 utils/repeat.js 规则引擎（含 每半年 / 每学期 / 每年，
 // 且以锚点日递推避免 1/31 → 2/28 → 3/28 的月末粘连）。第三参可传结构化 repeatRule。
-function nextDueAt(fromTs, repeatText, repeatRule) {
-  return repeatEngine.computeNextDue(repeatRule || repeatText, fromTs);
+function nextDueAt(fromTs, repeatText, repeatRule, lunar) {
+  return repeatEngine.computeNextDue(repeatRule || repeatText, fromTs, undefined, lunar);
 }
 
 // 按到期时间升序：有时间的在前，无时间的按创建时间倒序排尾。

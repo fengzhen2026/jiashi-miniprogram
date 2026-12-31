@@ -3,6 +3,21 @@
 // 兼容：旧任务只有 repeat 中文词、没有 repeatRule，读取时按 dueAt 懒推断锚点。
 
 var DEFAULT_TERMS = [{ m: 9, d: 1 }, { m: 3, d: 1 }];
+var lunarUtil = require('./lunar');
+
+// 农历生日递推：从 fromTs 起找下一个农历(lunarMonth, lunarDay)对应的公历 9:00（严格大于 fromTs）。
+// 该年无闰月由 lunar2solar 按平月降级；越界/无解返回 0（调用方回退公历 +12 月）。
+function nextLunarBirthday(lunar, fromTs) {
+  if (!lunar || !lunar.lunarMonth || !lunar.lunarDay) return 0;
+  var baseYear = new Date(fromTs).getFullYear();
+  for (var y = baseYear; y <= baseYear + 2; y++) {
+    var conv = lunarUtil.lunar2solar(y, lunar.lunarMonth, lunar.lunarDay, !!lunar.isLeapMonth);
+    if (!conv) continue;
+    var ts = new Date(conv.cYear, conv.cMonth - 1, conv.cDay, 9, 0, 0).getTime();
+    if (ts > fromTs) return ts;
+  }
+  return 0;
+}
 
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
@@ -109,7 +124,7 @@ function addMonths(fromTs, step, anchorDay, fixedMonth) {
 var STEP_MONTHS = { monthly: 1, quarterly: 3, semiannual: 6, yearly: 12 };
 
 // 下一次到期时间。fromTs 必须是有效时间戳；无规则或无法递推 → 0
-function computeNextDue(ruleOrRaw, fromTs, fromDueTs) {
+function computeNextDue(ruleOrRaw, fromTs, fromDueTs, lunar) {
   if (!fromTs) return 0;
   var rule = (ruleOrRaw && typeof ruleOrRaw === 'object' && ruleOrRaw.type)
     ? ruleOrRaw
@@ -125,6 +140,11 @@ function computeNextDue(ruleOrRaw, fromTs, fromDueTs) {
     return addMonths(fromTs, STEP_MONTHS[rule.type], rule.anchorDay);
   }
   if (rule.type === 'yearly') {
+    // 农历生日：按农历年重算公历日期（不按公历同日 +12 月，否则跨年错位）
+    if (lunar && lunar.lunarMonth && lunar.lunarDay) {
+      var lunarNext = nextLunarBirthday(lunar, fromTs);
+      if (lunarNext) return lunarNext;
+    }
     return addMonths(fromTs, 12, rule.anchorDay, rule.anchorMonth || (new Date(fromTs).getMonth() + 1));
   }
   if (rule.type === 'semester') {

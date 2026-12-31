@@ -12,6 +12,8 @@
     "pages/report/report",
     "pages/tasks/tasks",
     "pages/jiacang/jiacang",
+    "pages/archive/archive",
+    "pages/archive-birthday/archive-birthday",
     "pages/recycle/recycle",
     "pages/join/join"
   ],

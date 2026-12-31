@@ -1,0 +1,27 @@
+<view class="page-archive">
+  <view class="a-head">
+    <text class="a-title">家庭档案</text>
+    <text class="a-sub">长期资料，不是记账本</text>
+  </view>
+
+  <view class="scene-grid">
+    <view
+      wx:for="{{scenes}}"
+      wx:key="key"
+      class="scene {{item.status === 'ready' ? '' : 'scene-off'}}"
+      hover-class="{{item.status === 'ready' ? 'scene-hover' : ''}}"
+      data-key="{{item.key}}"
+      data-status="{{item.status}}"
+      bindtap="onSceneTap"
+    >
+      <view class="sh">
+        <text class="se">{{item.icon}}</text>
+        <text class="sn">{{item.name}}</text>
+      </view>
+      <text class="sd">{{item.desc}}</text>
+      <text class="st st-{{item.status}}">{{item.statusLabel}}</text>
+    </view>
+  </view>
+
+  <text class="a-foot">更多场景陆续开放；先把生日用起来。</text>
+</view>
