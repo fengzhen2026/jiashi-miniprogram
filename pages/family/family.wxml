@@ -53,7 +53,16 @@
         <text class="h-name">{{item.name}}</text>
         <text class="h-role {{item.role === '管理员' ? 'h-role-admin' : ''}}">{{item.isVirtual ? '待加入' : item.role}}</text>
       </view>
+      <view wx:if="{{!demoMode}}" class="mcard" catchtap="openAddMember">
+        <view class="h-avatar h-avatar-add">＋</view>
+        <text class="h-name h-name-add">加家人</text>
+        <text class="h-role"></text>
+      </view>
     </scroll-view>
+    <view wx:if="{{!demoMode && virtualCount > 0}}" class="guest-manage-row">
+      <text class="guest-manage-tip">待加入占位不计入成员数</text>
+      <text class="guest-clear-link" bindtap="clearAllVirtual">清空待加入占位（{{virtualCount}}）</text>
+    </view>
     <!-- 一人多号口径提示：仅检测到重复称呼时出现 -->
     <text wx:if="{{dupHint}}" class="dup-hint">有重复称呼：一人多号请用可区分的称呼（如「爸爸-工作号」），统计按账号计。</text>
   </view>
@@ -159,6 +168,36 @@
       </view>
       <view wx:if="{{guestRenameError}}" class="rename-error">{{guestRenameError}}</view>
       <button class="primary-button rename-save-btn" loading="{{guestRenameBusy}}" disabled="{{guestRenameBusy}}" bindtap="submitGuestRename">保存</button>
+    </view>
+  </view>
+
+  <!-- 统一「＋加家人」半屏层：除你之外的家人，按最终称呼去重、排除已有成员，≤10 占位 -->
+  <view wx:if="{{addMemberOpen}}" class="sheet-mask" catchtouchmove="noop" bindtap="closeAddMember">
+    <view class="sheet add-member-sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-title">＋ 加家人</text>
+        <text class="sheet-close" bindtap="closeAddMember">✕</text>
+      </view>
+      <text class="switch-tip">除你之外的家人；先建「待加入」占位即可派活，对方用邀请码加入后一键认领。最多 10 位占位。</text>
+      <view class="ic-chips">
+        <view wx:for="{{addMemberChips}}" wx:key="label" class="ic-chip {{item.on?'on':''}}" data-label="{{item.label}}" bindtap="tapAddMemberChip">
+          <text class="ic-badge {{item.on?'':'off'}}" style="background:{{item.color}}">{{item.on ? item.char : '+'}}</text>
+          <text>{{item.label}}</text>
+        </view>
+      </view>
+      <view wx:if="{{addMemberRows.length}}" class="preset-rows">
+        <view wx:for="{{addMemberRows}}" wx:key="id" class="preset-row">
+          <text class="preset-badge" style="background:{{item.badgeColor}}">{{item.badgeChar}}</text>
+          <input class="preset-input" value="{{item.name}}" placeholder="{{item.type==='孩子'?'填小名，如朵朵':'称呼'}}"
+            data-id="{{item.id}}" bindinput="onAddMemberName" maxlength="-1" />
+          <text class="preset-del" data-id="{{item.id}}" bindtap="removeAddMemberRow">×</text>
+        </view>
+      </view>
+      <text wx:if="{{virtualCount + addMemberRows.length < 10}}" class="add-more" bindtap="addAnotherChildRow">＋ 再加一个孩子</text>
+      <input class="add-member-free" placeholder="也可直接输入：爸爸、朵朵、豆豆" value="{{addMemberFreeText}}" bindinput="onAddMemberFreeText" maxlength="-1" />
+      <text class="switch-tip">按最终称呼去重、排除已有成员；留空不创建。</text>
+      <view wx:if="{{addMemberError}}" class="rename-error">{{addMemberError}}</view>
+      <button class="primary-button rename-save-btn" loading="{{addMemberBusy}}" disabled="{{addMemberBusy}}" bindtap="submitAddMembers">添加为待加入</button>
     </view>
   </view>
 </view>

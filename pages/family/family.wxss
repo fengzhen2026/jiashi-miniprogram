@@ -84,6 +84,37 @@
 .h-name { display: block; max-width: 112rpx; font-size: var(--fs-caption); font-weight: var(--fw-bold); margin-top: 8rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h-role { display: block; font-size: 20rpx; color: var(--label-3); margin-top: 2rpx; } /* 角色小字：非正文字号，FS_EXEMPT */
 .h-role-admin { color: var(--brand); }
+.h-avatar-add { background: var(--brand-subtle, #eef2fd); color: var(--brand); border: 2rpx dashed var(--brand-line, #b9c8ef); font-size: 44rpx; font-weight: var(--fw-bold); }
+.h-name-add { color: var(--brand); }
+.guest-manage-row { display: flex; align-items: center; justify-content: space-between; margin-top: var(--sp-2); }
+.guest-manage-tip { font-size: var(--fs-caption); color: var(--label-3); }
+.guest-clear-link { font-size: var(--fs-caption); color: var(--danger); text-decoration: underline; }
+.add-member-sheet { max-height: 88vh; overflow-y: auto; }
+.ic-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); margin: var(--sp-3) 0 var(--sp-4); }
+.ic-chip {
+  display: flex; align-items: center; justify-content: center; gap: 6rpx;
+  padding: var(--sp-2) 6rpx; border-radius: 999rpx;
+  border: 1rpx solid var(--line); background: var(--bg-elevated, #fff);
+  font-size: var(--fs-caption); color: var(--label-2); white-space: nowrap;
+}
+.ic-chip.on { border-color: var(--brand); background: var(--brand-subtle, #eef2fd); color: var(--brand); font-weight: var(--fw-bold); }
+.ic-badge { width: 32rpx; height: 32rpx; line-height: 32rpx; text-align: center; border-radius: 50%; color: #fff; font-size: 20rpx; flex: none; }
+.ic-badge.off { opacity: .45; filter: grayscale(.4); }
+.preset-rows { margin-bottom: var(--sp-3); }
+.preset-row {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2);
+  border: 1rpx solid var(--line); border-radius: var(--r-card); background: var(--bg-elevated, #fff);
+}
+.preset-badge { width: 44rpx; height: 44rpx; line-height: 44rpx; text-align: center; border-radius: 50%; color: #fff; font-size: var(--fs-caption); flex: none; }
+.preset-input { flex: 1; min-width: 0; font-size: var(--fs-body); color: var(--label-1); }
+.preset-del { font-size: var(--fs-h2); color: var(--label-3); padding: 0 var(--sp-2); }
+.add-more { display: inline-block; font-size: var(--fs-caption); color: var(--brand); margin: 0 0 var(--sp-3); }
+.add-member-free {
+  width: 100%; border: 1rpx solid var(--brand-line); border-radius: var(--r-block);
+  padding: var(--sp-3) var(--sp-4); font-size: var(--fs-body); color: var(--label-1);
+  background: var(--bg-elevated, #fff); margin-bottom: var(--sp-2); box-sizing: border-box;
+}
 .dup-hint { display: block; font-size: var(--fs-caption); color: var(--label-3); margin-top: var(--sp-2); line-height: 1.6; }
 
 /* ＋邀请入口（收纳态，成员卡标题右侧） */

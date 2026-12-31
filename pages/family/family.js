@@ -44,6 +44,15 @@ Page({
     multiFamily: false,
     familySwitchOpen: false,
     currentFamilyId: '',
+    // 统一「＋加家人」半屏层：复用 setup-preset 的 chips 与可编辑行口径
+    addMemberOpen: false,
+    addMemberRows: [],
+    addMemberChips: preset.chipsState([]),
+    addMemberFreeText: '',
+    addMemberError: '',
+    addMemberBusy: false,
+    // 整批撤销量化确认防重入
+    clearGuestsBusy: false,
   },
 
   // 只保留 onShow：首次进入时 onLoad 与 onShow 必然连续触发，双入口会让成员查询重复发两次。
@@ -53,6 +62,9 @@ Page({
     const self = this;
     const ctx = store.getFamilyContext() || {};
     const demo = store.isDemoMode();
+    if (demo && (this.data.addMemberOpen || this.data.addMemberBusy)) {
+      this.setData({ addMemberOpen: false, addMemberBusy: false });
+    }
     this._epoch = typeof store.getFamilyEpoch === 'function' ? store.getFamilyEpoch() : 0;
     const familyList = typeof store.getFamilyList === 'function' ? (store.getFamilyList() || []) : [];
     if (!demo && !(ctx && ctx.familyId)) {
@@ -63,6 +75,8 @@ Page({
         familyList: [], multiFamily: false, familySwitchOpen: false,
         canRenameFamily: false, renameOpen: false, renameBusy: false, renameError: '',
         guestRenameOpen: false, guestRenameBusy: false, guestRenameError: '',
+        addMemberOpen: false, addMemberRows: [], addMemberChips: preset.chipsState([]),
+        addMemberFreeText: '', addMemberError: '', addMemberBusy: false, clearGuestsBusy: false,
       });
       return;
     }
@@ -81,6 +95,7 @@ Page({
       currentFamilyId: ctx.familyId || '',
       canRenameFamily: false, renameOpen: false, renameBusy: false, renameError: '',
       guestRenameOpen: false, guestRenameBusy: false, guestRenameError: '',
+      addMemberOpen: false, addMemberBusy: false,
     });
     store.listMembersDetail().then(function (r) {
       if (self._epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== self._epoch) return;
@@ -453,6 +468,189 @@ Page({
         });
       },
     });
+  },
+
+  // ---------- 统一「＋加家人」半屏层（与建家 v2.4 同口径） ----------
+  openAddMember() {
+    if (this.data.demoMode) {
+      wx.showToast({ title: '演示模式不支持添加家人', icon: 'none' });
+      return;
+    }
+    this._epoch = typeof store.getFamilyEpoch === 'function' ? store.getFamilyEpoch() : this._epoch;
+    this.setData({
+      addMemberOpen: true, addMemberRows: [], addMemberChips: preset.chipsState([]),
+      addMemberFreeText: '', addMemberError: '', addMemberBusy: false,
+    });
+  },
+
+  closeAddMember() {
+    if (this.data.addMemberBusy) return;
+    this.setData({ addMemberOpen: false, addMemberError: '' });
+  },
+
+  _addMemberCap() { return Math.max(0, preset.MAX_PRESET_ROWS - Number(this.data.virtualCount || 0)); },
+
+  _syncAddRows(rows) {
+    this.setData({ addMemberRows: rows, addMemberChips: preset.chipsState(rows), addMemberError: '' });
+  },
+
+  tapAddMemberChip(e) {
+    const label = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.label;
+    const rows = this.data.addMemberRows || [];
+    const idx = rows.findIndex(function (r) { return r.type === label; });
+    if (idx >= 0) {
+      this._syncAddRows(preset.removeRow(rows, rows[idx].id));
+      return;
+    }
+    if (rows.length >= this._addMemberCap()) {
+      this.setData({ addMemberError: '最多预置 10 位待加入家人' });
+      return;
+    }
+    this._syncAddRows(rows.concat([preset.makeRow(label)]));
+  },
+
+  addAnotherChildRow() {
+    const rows = this.data.addMemberRows || [];
+    if (rows.length >= this._addMemberCap()) {
+      this.setData({ addMemberError: '最多预置 10 位待加入家人' });
+      return;
+    }
+    const last = rows[rows.length - 1];
+    this._syncAddRows(rows.concat([preset.makeRow(last ? last.type : '孩子')]));
+  },
+
+  onAddMemberName(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    const v = e && e.detail && e.detail.value;
+    this._syncAddRows(preset.setRowName(this.data.addMemberRows, id, v));
+  },
+
+  removeAddMemberRow(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    this._syncAddRows(preset.removeRow(this.data.addMemberRows, id));
+  },
+
+  onAddMemberFreeText(e) {
+    this.setData({ addMemberFreeText: (e && e.detail && e.detail.value) || '', addMemberError: '' });
+  },
+
+  submitAddMembers() {
+    const self = this;
+    if (this.data.addMemberBusy || !this.data.addMemberOpen) return;
+    if (this.data.demoMode) { this.setData({ addMemberError: '演示模式不支持添加家人' }); return; }
+    const rows = this.data.addMemberRows || [];
+    const freeText = this.data.addMemberFreeText || '';
+    if (preset.hasOverlongName(rows, freeText)) {
+      this.setData({ addMemberError: '称呼需为 1–12 个字' });
+      return;
+    }
+    const cap = this._addMemberCap();
+    const used = {};
+    (this.data.members || []).forEach(function (m) {
+      const n = String((m && m.name) || '').trim();
+      if (n) used[n] = true;
+    });
+    const ctx = store.getFamilyContext() || {};
+    if (ctx.meName) used[String(ctx.meName).trim()] = true;
+    const cand = [];
+    const push = function (raw) {
+      const n = String(raw || '').trim();
+      if (!n || used[n] || preset.cpLen(n) > preset.MEMBER_NAME_MAX || cand.indexOf(n) !== -1) return;
+      if (cand.length < cap) cand.push(n);
+    };
+    rows.forEach(function (r) { push(r && r.name); });
+    preset.parseInviteNames(freeText, '', cap).forEach(push);
+    if (!cand.length) {
+      this.setData({ addMemberError: '请至少填写一位家人称呼（且不与现有成员重名）' });
+      return;
+    }
+    const epoch = this._epoch;
+    this.setData({ addMemberBusy: true, addMemberError: '' });
+    const okNames = [];
+    const failed = [];
+    const step = function (i) {
+      if (epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== epoch) {
+        self.setData({ addMemberBusy: false, addMemberOpen: false });
+        return;
+      }
+      if (i >= cand.length) {
+        self.setData({
+          addMemberBusy: false, addMemberOpen: false, addMemberRows: [],
+          addMemberChips: preset.chipsState([]), addMemberFreeText: '', addMemberError: '',
+        });
+        wx.showToast({
+          title: failed.length ? '已添加 ' + okNames.length + ' 位，' + failed.length + ' 位失败' : '已添加 ' + okNames.length + ' 位待加入',
+          icon: 'none', duration: 2000,
+        });
+        self.load();
+        return;
+      }
+      Promise.resolve(store.addGuestMember(cand[i])).then(function (r) {
+        if (r && !r.error && r.data) okNames.push(cand[i]); else failed.push(cand[i]);
+        step(i + 1);
+      }).catch(function () { failed.push(cand[i]); step(i + 1); });
+    };
+    step(0);
+  },
+
+  // 一键整批撤销：先汇总名下未完成任务数做量化确认，再逐条移除并释放任务
+  clearAllVirtual() {
+    const self = this;
+    if (this.data.clearGuestsBusy || this.data.demoMode) return;
+    const guests = (this.data.members || []).filter(function (m) { return m && m.isVirtual; });
+    if (!guests.length) return;
+    const names = guests.map(function (m) { return m.name || '家人'; }).join('、');
+    this._epoch = typeof store.getFamilyEpoch === 'function' ? store.getFamilyEpoch() : this._epoch;
+    const epoch = this._epoch;
+    this.setData({ clearGuestsBusy: true });
+    Promise.all(guests.map(function (m) {
+      return Promise.resolve(store.countAssigneeTasks(m.id)).then(function (r) {
+        return (r && !r.error && Number(r.data)) || 0;
+      }).catch(function () { return 0; });
+    })).then(function (counts) {
+      if (epoch !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== epoch) {
+        self.setData({ clearGuestsBusy: false });
+        return;
+      }
+      const total = counts.reduce(function (a, b) { return a + b; }, 0);
+      self.setData({ clearGuestsBusy: false });
+      wx.showModal({
+        title: '清空所有「待加入」占位',
+        content: '共 ' + guests.length + ' 个占位将被移除；名下 ' + total + ' 条未完成任务会变成「待认领」。\n\n' + names,
+        confirmText: '确认清空',
+        confirmColor: '#b42318',
+        success: function (r) {
+          if (!r || !r.confirm) return;
+          const ep = self._epoch;
+          self.setData({ clearGuestsBusy: true });
+          let released = 0, done = 0, failed = 0;
+          const step = function (i) {
+            if (ep !== undefined && typeof store.getFamilyEpoch === 'function' && store.getFamilyEpoch() !== ep) {
+              self.setData({ clearGuestsBusy: false });
+              return;
+            }
+            if (i >= guests.length) {
+              self.setData({ clearGuestsBusy: false });
+              wx.showToast({
+                title: failed ? '已移除 ' + done + ' 个，' + failed + ' 个失败'
+                  : '已移除 ' + done + ' 个占位，释放 ' + released + ' 条任务',
+                icon: 'none', duration: 2000,
+              });
+              self.load();
+              return;
+            }
+            Promise.resolve(store.removeGuestMember(guests[i].memberRowId)).then(function (res) {
+              if (res && !res.error) {
+                done++;
+                released += (res.data && res.data.tasksReleased != null) ? Number(res.data.tasksReleased) : (counts[i] || 0);
+              } else failed++;
+              step(i + 1);
+            }).catch(function () { failed++; step(i + 1); });
+          };
+          step(0);
+        },
+      });
+    }).catch(function () { self.setData({ clearGuestsBusy: false }); });
   },
 
   onShareAppMessage() {
