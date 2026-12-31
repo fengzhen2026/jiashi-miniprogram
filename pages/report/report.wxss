@@ -11,6 +11,8 @@
 .summary-num.green { color: var(--success); }
 .summary-num.amber { color: var(--warning); }
 .summary-label { font-size: var(--fs-caption); color: var(--label-3); margin-top: var(--sp-2); }
+.week-extra { display: flex; justify-content: center; margin: -12rpx 0 var(--sp-6); }
+.week-extra-text { font-size: var(--fs-caption); color: var(--label-3); }
 
 .list-line { display: flex; align-items: center; padding: var(--sp-3) 0; border-bottom: 1rpx solid var(--separator); }
 .list-line:last-child { border-bottom: 0; }

@@ -507,6 +507,8 @@ function rowToTask(row) {
     ownerName: row.owner_name || '',
     createdAt: row.created_at ? Date.parse(row.created_at) : 0,
     updatedAt: row.updated_at ? Date.parse(row.updated_at) : 0,
+    // 完成时间（毫秒，done_at 列）：重新打开 / 改回其它状态时清 0；旧库未迁移时读不到按 0 兜底
+    doneAt: Number(row.done_at) || 0,
     deletedAt: Number(row.deleted_at) || 0,
   };
 }
@@ -548,8 +550,8 @@ function isMissingColumnError(err, col) {
   return code === '42703' || code === 'PGRST204' || /column|schema cache|does not exist/i.test(msg);
 }
 
-// 家庭档案 P0 新增列：云库未迁移时逐列降级重试，不阻断任务保存/修改
-const ARCHIVE_COLS = ['meta', 'kind', 'source_id', 'source_seq'];
+// 任务新增列：云库未迁移时逐列降级重试，不阻断任务保存/修改（档案 4 列 + 完成时间 done_at）
+const ARCHIVE_COLS = ['meta', 'kind', 'source_id', 'source_seq', 'done_at'];
 function missingArchiveCol(err, row) {
   if (!row) return '';
   for (var i = 0; i < ARCHIVE_COLS.length; i++) {
@@ -612,6 +614,8 @@ function taskToRow(payload, ctx) {
     owner_name: fctx.meName || (ctx && ctx.meName) || null,
     logs: [],
   };
+  // 完成时间（done_at，毫秒）：只有已完成才写列，避免普通新任务给未迁移库多一次列探测
+  if (payload.doneAt || payload.state === 'done') row.done_at = Number(payload.doneAt) || Date.now();
   return row;
 }
 
@@ -863,6 +867,10 @@ function createTaskStore() {
         if (patch.sourceId !== undefined) row.source_id = patch.sourceId || '';
         if (patch.sourceSeq !== undefined) row.source_seq = Number(patch.sourceSeq) || 0;
         if (patch.logs !== undefined) row.logs = patch.logs;
+        // 完成时间：显式 doneAt 优先；标记完成写当前时间；重新打开 / 改回其它状态清 0
+        if (patch.doneAt !== undefined) row.done_at = Number(patch.doneAt) || 0;
+        else if (patch.state === 'done') row.done_at = Date.now();
+        else if (patch.state !== undefined) row.done_at = 0;
         // remind 联动：显式 patch.remind 直接落库；否则「改期→重置 pending」「完成→cancel」。
         // 需要读旧行决定联动值（cancel/reset 基于现有 remind 结构），读不到则不写该列。
         const needRemindRead = patch.remind === undefined &&

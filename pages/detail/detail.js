@@ -356,12 +356,15 @@ Page({
         color: m ? (m.color || '#98a2b3') : '#98a2b3',
       };
     }).reverse();
-    // 已完成态：取最后一条完成日志时间，供顶部左标签使用，避免与右侧「已完成」重复。
+    // 已完成态：优先取 done_at 列（完成时间）；旧数据 / 未迁移库回退完成日志与 updated_at。
     let doneText = '';
     if (found.state === 'done') {
-      let doneAt = found.updatedAt || 0;
-      for (let j = logs.length - 1; j >= 0; j--) {
-        if (logs[j].type === 'complete') { doneAt = logs[j].at; break; }
+      let doneAt = Number(found.doneAt) || 0;
+      if (!doneAt) {
+        doneAt = found.updatedAt || 0;
+        for (let j = logs.length - 1; j >= 0; j--) {
+          if (logs[j].type === 'complete') { doneAt = logs[j].at; break; }
+        }
       }
       doneText = doneAt ? formatTime(doneAt) : '';
     }

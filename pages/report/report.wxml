@@ -2,23 +2,26 @@
   <view class="hero">
     <text class="hero-eyebrow">家庭周报</text>
     <text class="hero-title">这一周，家里的事</text>
-    <text class="hero-sub">{{weekLabel}} · 由事务自动汇聚，定期回看与分享。</text>
+    <text class="hero-sub">{{weekLabel}} · 按自然周（周一至周日）由事务自动汇聚。</text>
   </view>
 
   <block wx:if="{{hasData}}">
     <view class="summary">
-      <view class="summary-item"><text class="summary-num green">{{doneCount}}</text><text class="summary-label">已完成</text></view>
+      <view class="summary-item"><text class="summary-num green">{{doneCount}}</text><text class="summary-label">本周完成</text></view>
       <view class="summary-item"><text class="summary-num amber">{{unclosedCount}}</text><text class="summary-label">未闭环</text></view>
       <view class="summary-item"><text class="summary-num">{{activeCount}}</text><text class="summary-label">进行中</text></view>
     </view>
+    <view class="week-extra">
+      <text class="week-extra-text">本周新增 {{newCount}} 件事 · 新增家藏 {{homeNewCount}} 件</text>
+    </view>
 
     <view class="card">
-      <text class="card-title">✓ 已完成</text>
+      <text class="card-title">✓ 本周已完成</text>
       <view wx:if="{{doneList.length === 0}}" class="card-sub">本周暂无完成记录</view>
       <view wx:for="{{doneList}}" wx:key="id" class="list-line">
         <text class="list-dot green-dot"></text>
         <text class="list-text">{{item.title}}</text>
-        <text class="list-who">{{item.assignee}}</text>
+        <text class="list-who">{{item.assignee}} · {{item.doneText}}</text>
       </view>
     </view>
 

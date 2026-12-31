@@ -169,6 +169,7 @@ function seedDemo() {
       location: '', assignee: '妈妈', visibility: 'family',
       viewType: 'done', state: 'done', dueAt: now - day,
       repeat: '每季度', rawText: '物业费每季度交一下', createdAt: now - 6 * day, updatedAt: now - 2 * day,
+      doneAt: now - 2 * day,
       dueText: '', demo: true, logs: [{ text: '已完成，附回执：缴清', at: now - 2 * day }],
     },
     {
@@ -405,6 +406,8 @@ function createTaskStore() {
             tripWeatherOff: !!(trip && trip.weatherOff),
           });
           if (out.state === 'done' && out.viewType !== 'done') out.viewType = 'done';
+          // 旧本地数据没有 doneAt：已完成行以 updatedAt 近似兜底，避免周报把旧完成项漏掉
+          if (out.state === 'done' && !out.doneAt) out.doneAt = out.updatedAt || 0;
           return out;
         });
         return { data: fixed, error: null };
@@ -475,6 +478,8 @@ function createTaskStore() {
             : null,
           tripDate: payload.tripDate || 0,
           tripWeatherOff: !!payload.tripWeatherOff,
+          // 完成时间（与云端 tasks.done_at 同口径）：只有已完成才带值
+          doneAt: payload.doneAt !== undefined ? (Number(payload.doneAt) || 0) : (payload.state === 'done' ? now : 0),
           createdAt: now, updatedAt: now, logs: [],
         };
         // 周期任务补齐规则 / 系列 / 期次键：所有创建入口统一在此兜底，
@@ -501,6 +506,10 @@ function createTaskStore() {
         const idx = findIndex(items, String(id));
         if (idx === -1) return { data: null, error: ERR.NOT_FOUND };
         const next = Object.assign({}, items[idx], patch, { updatedAt: Date.now() });
+        // 完成时间与云端同口径：显式 doneAt 优先；标记完成写当前时间；重新打开 / 改回其它状态清 0
+        if (patch.doneAt !== undefined) next.doneAt = Number(patch.doneAt) || 0;
+        else if (patch.state === 'done') next.doneAt = Date.now();
+        else if (patch.state !== undefined) next.doneAt = 0;
         // 顶格 tripWeatherOff 只是页面便捷参数，真相仍写回 trip.weatherOff，
         // 与云端 applyTripPatch 保持同一口径，避免关闭/重新开启不一致。
         if (patch.trip !== undefined || patch.tripWeatherOff !== undefined) {

@@ -172,8 +172,8 @@ Page({
       if (r && r.error) return { error: r.error };
       const ts = (r && r.data) || [];
       return {
-        // done_at 列尚未上线（批次二），完成时间以 updated_at 近似；口径偏差已知可接受。
-        done: ts.filter(function (t) { return t.viewType === 'done' && (t.updatedAt || t.dueAt || 0) >= monday; }).length,
+        // 本周完成以 done_at（doneAt）为准；未迁移库 / 旧本地数据 doneAt=0 时回退 updated_at 近似。
+        done: ts.filter(function (t) { return t.viewType === 'done' && (t.doneAt || t.updatedAt || t.dueAt || 0) >= monday; }).length,
         pending: ts.filter(function (t) { return t.state !== 'done'; }).length,
       };
     });
