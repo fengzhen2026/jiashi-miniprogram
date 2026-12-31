@@ -34,7 +34,6 @@
           </view>
         </scroll-view>
       </view>
-    </view>
 
       <view wx:if="{{srcChips.length}}" class="fu-frow fu-frow-last fu-frow-src">
         <text class="fu-fic-t">档</text>
