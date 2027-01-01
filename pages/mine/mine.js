@@ -277,7 +277,7 @@ Page({
       gifts.forEach(function (g) {
         if (!g.canEdit) return;
         const n = giftStore.getAmount(g.id);
-        if (n > 0) lines.push('压岁钱 ' + g.giftDate + ' ' + g.giver + ' ' + fmt(n));
+        if (n > 0) lines.push('压岁钱' + (g.direction === 'out' ? '(给出)' : '') + ' ' + g.giftDate + ' ' + g.giver + ' ' + fmt(n));
       });
       bills.forEach(function (b) {
         if (!b.canEdit) return;

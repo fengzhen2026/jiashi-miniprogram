@@ -25,12 +25,15 @@ function shortDate(ds) {
   return ('0' + Number(m[2])).slice(-2) + '-' + ('0' + Number(m[3])).slice(-2);
 }
 
-/** 按年份 / 孩子筛选（childKey='all' 全部；'' 不指定；其它为成员 id） */
-function filterItems(all, year, childKey) {
+/** 按年份 / 孩子 / 方向筛选（childKey='all' 全部；'' 不指定；其它为成员 id；dirKey='in'/'out' 缺省不过滤方向） */
+function filterItems(all, year, childKey, dirKey) {
   const arr = Array.isArray(all) ? all : [];
-  const inYear = arr.filter(function (g) { return String(g.giftDate || '').slice(0, 4) === String(year); });
-  if (childKey === 'all' || childKey === undefined || childKey === null) return inYear;
-  return inYear.filter(function (g) { return String(g.belongTo || '') === String(childKey); });
+  let rows = arr.filter(function (g) { return String(g.giftDate || '').slice(0, 4) === String(year); });
+  if (dirKey === 'in' || dirKey === 'out') {
+    rows = rows.filter(function (g) { return (g.direction === 'out' ? 'out' : 'in') === dirKey; });
+  }
+  if (childKey === 'all' || childKey === undefined || childKey === null) return rows;
+  return rows.filter(function (g) { return String(g.belongTo || '') === String(childKey); });
 }
 
 /** 年份范围：有数据的年份 ∪ 今年，连续展开 */
@@ -55,6 +58,8 @@ Page({
     year: new Date().getFullYear(),
     minYear: new Date().getFullYear(),
     maxYear: new Date().getFullYear(),
+    dirKey: 'in',
+    dirChips: [],
     childChips: [],
     childKey: 'all',
     summary: { head: '', totalText: '—', totalVisible: false, note: '' },
@@ -62,7 +67,7 @@ Page({
     belongChips: [{ id: '', name: '不指定' }],
     sheetVisible: false,
     sheetMode: 'new',
-    form: { id: '', belongTo: '', belongName: '', giver: '', amount: '', giftDate: '', note: '' },
+    form: { id: '', direction: 'in', belongTo: '', belongName: '', giver: '', amount: '', giftDate: '', note: '' },
   },
 
   onLoad(options) {
@@ -81,7 +86,7 @@ Page({
     const done = function (chips) {
       self.setData({ belongChips: chips });
       const kid = chips.filter(function (c) { return c.isKid; })[0];
-      if (kid && self.data.sheetMode === 'new' && self.data.form.giver === '' && !self.data.form.belongTo) {
+      if (kid && self.data.sheetMode === 'new' && self.data.form.direction !== 'out' && self.data.form.giver === '' && !self.data.form.belongTo) {
         self.setData({ 'form.belongTo': kid.id, 'form.belongName': kid.name });
       }
     };
@@ -126,23 +131,70 @@ Page({
     const years = yearRange(all, now.getFullYear());
     let year = Number(this.data.year);
     if (year < years[0] || year > years[years.length - 1]) year = now.getFullYear();
+    // 方向三档：收到（默认）/ 给出 / 全部；三档均先按年份收敛
+    const dirKey = this.data.dirKey === 'out' || this.data.dirKey === 'all' ? this.data.dirKey : 'in';
     const inYear = filterItems(all, year, 'all');
-    const childChips = gift.groupByChild(inYear).map(function (c) {
+    const inAll = filterItems(all, year, 'all', 'in');
+    const outAll = filterItems(all, year, 'all', 'out');
+    const dirChips = [
+      { key: 'in', label: '收到', count: inAll.length },
+      { key: 'out', label: '给出', count: outAll.length },
+      { key: 'all', label: '全部', count: inYear.length },
+    ];
+    // 孩子 chips：收到档按收到口径（与旧版一致）；全部档含给出记录（归「不指定」）；给出档不展示
+    const chipBase = dirKey === 'all' ? inYear : inAll;
+    const childChips = dirKey === 'out' ? [] : gift.groupByChild(chipBase).map(function (c) {
       return { key: c.key, label: c.label, count: c.count };
     });
     let childKey = this.data.childKey;
     const hasKey = childChips.some(function (c) { return String(c.key) === String(childKey); });
     if (!hasKey) childKey = 'all';
-    const filtered = filterItems(all, year, childKey);
-    const sum = gift.sumOf(filtered, meId, map);
+    const filtered = dirKey === 'out'
+      ? outAll
+      : (dirKey === 'all' ? filterItems(all, year, childKey) : filterItems(all, year, childKey, 'in'));
     const chipLabel = childChips.filter(function (c) { return String(c.key) === String(childKey); })[0];
+    let summary;
+    if (dirKey === 'all') {
+      // 全部档：收 / 给各自按口径①分别求和（不给跨方向净额）
+      const inSub = filtered.filter(function (g) { return g.direction !== 'out'; });
+      const outSub = filtered.filter(function (g) { return g.direction === 'out'; });
+      const si = gift.sumOf(inSub, meId, map);
+      const so = gift.sumOf(outSub, meId, map);
+      const parts = [];
+      if (si.count > 0) parts.push({ key: 'in', label: '收到', text: si.totalText, note: si.mixed ? '含家人记录' : (si.missing ? '有记录缺金额' : '') });
+      if (so.count > 0) parts.push({ key: 'out', label: '给出', text: so.totalText, note: so.mixed ? '含家人记录' : (so.missing ? '有记录缺金额' : '') });
+      summary = {
+        head: year + ' 年 · 全部 · ' + (chipLabel && chipLabel.key !== 'all' ? chipLabel.label + ' · ' : '') + filtered.length + ' 笔',
+        dual: true,
+        parts: parts,
+        totalText: '—',
+        totalVisible: false,
+        note: '',
+      };
+    } else {
+      const sum = gift.sumOf(filtered, meId, map);
+      const headParts = [year + ' 年', dirKey === 'out' ? '给出' : '收到'];
+      if (dirKey !== 'out' && chipLabel && chipLabel.key !== 'all') headParts.push(chipLabel.label);
+      headParts.push(sum.count + ' 笔');
+      summary = {
+        head: headParts.join(' · '),
+        dual: false,
+        parts: [],
+        totalText: sum.totalText,
+        totalVisible: !!sum.totalVisible,
+        note: sum.mixed ? '含家人记录' : (sum.missing ? '金额只存本机，有记录缺金额' : ''),
+      };
+    }
     const rows = filtered.map(function (g) {
       const isMine = String(g.ownerId || '') === String(meId);
       const amountText = gift.amountOf(g, meId, map);
+      const isOut = g.direction === 'out';
       return {
         id: g.id,
+        dir: isOut ? 'out' : 'in',
         giver: g.giver || '未填',
         initial: (g.giver || '礼').charAt(0),
+        showTo: !isOut,
         toLabel: g.belongTo ? (g.belongName || '家人') : '不指定',
         dateText: shortDate(g.giftDate),
         note: g.note || '',
@@ -162,14 +214,11 @@ Page({
       year: year,
       minYear: years[0],
       maxYear: years[years.length - 1],
+      dirKey: dirKey,
+      dirChips: dirChips,
       childChips: childChips,
       childKey: childKey,
-      summary: {
-        head: year + ' 年 · ' + (chipLabel ? chipLabel.label : '全部') + ' · ' + sum.count + ' 笔',
-        totalText: sum.totalText,
-        totalVisible: !!sum.totalVisible,
-        note: sum.mixed ? '含家人记录' : (sum.missing ? '金额只存本机，有记录缺金额' : ''),
-      },
+      summary: summary,
       list: rows,
     });
   },
@@ -189,15 +238,25 @@ Page({
     this.render();
   },
 
+  // 方向档切换：收到 / 给出 / 全部；切换后孩子筛选归「全部」
+  pickDir(e) {
+    const raw = String(e.currentTarget.dataset.key || 'in');
+    this.setData({ dirKey: (raw === 'out' || raw === 'all') ? raw : 'in', childKey: 'all' });
+    this.render();
+  },
+
   openNew() {
     const chips = this.data.belongChips || [];
     const kid = chips.filter(function (c) { return c.isKid; })[0];
+    const dir = this.data.dirKey === 'out' ? 'out' : 'in';
+    const useKid = dir === 'in' && !!kid;
     this.setData({
       sheetVisible: true,
       sheetMode: 'new',
       amountHist: [],
       form: {
-        id: '', belongTo: kid ? kid.id : '', belongName: kid ? kid.name : '',
+        id: '', direction: dir,
+        belongTo: useKid ? kid.id : '', belongName: useKid ? kid.name : '',
         giver: '', amount: '', giftDate: todayStr(), note: '',
       },
     });
@@ -222,6 +281,7 @@ Page({
       amountHist: amountHist,
       form: {
         id: raw.id,
+        direction: raw.direction === 'out' ? 'out' : 'in',
         belongTo: raw.belongTo || '',
         belongName: raw.belongName || '',
         giver: raw.giver || '',
@@ -245,16 +305,32 @@ Page({
     this.setData({ 'form.belongTo': id, 'form.belongName': id ? (ds.name || '') : '' });
   },
 
+  // 抽屉内方向切换：切给出清空孩子；切回收到且未选孩子时补选第一个孩子
+  pickDirForm(e) {
+    const dir = e.currentTarget.dataset.key === 'out' ? 'out' : 'in';
+    const patch = { 'form.direction': dir };
+    if (dir === 'out') {
+      patch['form.belongTo'] = '';
+      patch['form.belongName'] = '';
+    } else if (!this.data.form.belongTo) {
+      const kid = (this.data.belongChips || []).filter(function (c) { return c.isKid; })[0];
+      if (kid) { patch['form.belongTo'] = kid.id; patch['form.belongName'] = kid.name; }
+    }
+    this.setData(patch);
+  },
+
   save() {
     const self = this;
     const f = this.data.form;
-    if (!String(f.giver || '').trim()) { wx.showToast({ title: '请填写谁给的', icon: 'none' }); return; }
+    const isOut = f.direction === 'out';
+    if (!String(f.giver || '').trim()) { wx.showToast({ title: isOut ? '请填写给谁的' : '请填写谁给的', icon: 'none' }); return; }
     const pa = gift.parseAmount(f.amount);
     if (!pa.ok) { wx.showToast({ title: pa.message, icon: 'none' }); return; }
     if (!f.giftDate) { wx.showToast({ title: '请选择日期', icon: 'none' }); return; }
     const payload = {
+      direction: isOut ? 'out' : 'in',
       giver: f.giver, amount: f.amount, giftDate: f.giftDate,
-      belongTo: f.belongTo, belongName: f.belongName, note: f.note,
+      belongTo: isOut ? '' : f.belongTo, belongName: isOut ? '' : f.belongName, note: f.note,
     };
     const isNew = this.data.sheetMode === 'new';
     const p = isNew
@@ -275,7 +351,8 @@ Page({
         wx.showToast({ title: '已保存', icon: 'success' });
       }
       const y = Number(String(f.giftDate || '').slice(0, 4)) || self.data.year;
-      self.setData({ sheetVisible: false, year: y, childKey: 'all' });
+      // 保存后落到该方向档并回到记录年份，保证刚记的那笔立刻可见
+      self.setData({ sheetVisible: false, year: y, dirKey: payload.direction, childKey: 'all' });
       self.load();
     }).catch(function () { wx.showToast({ title: '没保存成功，请再试一次', icon: 'none' }); });
   },

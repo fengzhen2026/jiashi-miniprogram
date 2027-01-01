@@ -1,7 +1,7 @@
 <view class="arc-page">
   <view class="arc-top">
     <text class="arc-title">压岁钱</text>
-    <text class="arc-sub">谁给的 · 给谁 · 日期；金额只存在这台手机</text>
+    <text class="arc-sub">收与给 · 日期；金额只存在这台手机</text>
     <view class="arc-add" hover-class="arc-add-hover" bindtap="openNew">＋ 记一笔</view>
   </view>
 
@@ -14,7 +14,17 @@
   <view wx:if="{{viewState === 'loading'}}" class="arc-empty">正在加载…</view>
 
   <block wx:elif="{{viewState === 'ready'}}">
-    <view class="arc-chips gf-chips">
+    <view class="arc-chips gf-dir">
+      <view
+        wx:for="{{dirChips}}"
+        wx:key="key"
+        class="arc-chip gf-dir-chip {{dirKey === item.key ? 'on' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="pickDir"
+      >{{item.label}} {{item.count}}</view>
+    </view>
+
+    <view wx:if="{{dirKey !== 'out'}}" class="arc-chips gf-chips">
       <view
         wx:for="{{childChips}}"
         wx:key="key"
@@ -26,7 +36,17 @@
 
     <view class="gf-sum">
       <text class="gf-sum-head">{{summary.head}}</text>
-      <view class="gf-sum-row">
+      <view wx:if="{{summary.dual}}" class="gf-split">
+        <block wx:for="{{summary.parts}}" wx:key="key">
+          <view wx:if="{{index > 0}}" class="gf-split-div"></view>
+          <view class="gf-split-col">
+            <text class="gf-split-lab">{{item.label}}</text>
+            <text class="gf-split-val {{item.key === 'out' ? 'gf-split-out' : ''}}">{{item.text}}</text>
+            <text wx:if="{{item.note}}" class="gf-split-note">{{item.note}}</text>
+          </view>
+        </block>
+      </view>
+      <view wx:else class="gf-sum-row">
         <text class="gf-sum-total">{{summary.totalText}}</text>
         <text wx:if="{{summary.note}}" class="gf-sum-note">{{summary.note}}</text>
       </view>
@@ -41,16 +61,17 @@
       bindtap="openEdit"
     >
       <view class="arc-row">
-        <view class="arc-ico gf-ico">{{item.initial}}</view>
+        <view class="arc-ico gf-ico {{item.dir === 'out' ? 'gf-ico-out' : ''}}">{{item.initial}}</view>
         <view class="arc-main">
           <view class="arc-l1">
+            <text class="gf-tag {{item.dir === 'out' ? 'gf-tag-out' : 'gf-tag-in'}}">{{item.dir === 'out' ? '给出' : '收到'}}</text>
             <text class="arc-name">{{item.giver}}</text>
-            <text class="gf-to">给 {{item.toLabel}}</text>
+            <text wx:if="{{item.showTo}}" class="gf-to">给 {{item.toLabel}}</text>
           </view>
           <text class="arc-l2">{{item.dateText}}{{item.note ? ' · ' + item.note : ''}}</text>
           <text wx:if="{{item.ownerTag}}" class="arc-l3">{{item.ownerTag}}</text>
         </view>
-        <text class="gf-amt {{item.amountMuted ? 'gf-amt-muted' : ''}}">{{item.amountText}}</text>
+        <text class="gf-amt {{item.dir === 'out' ? 'gf-amt-out' : ''}} {{item.amountMuted ? 'gf-amt-muted' : ''}}">{{item.amountText}}</text>
       </view>
     </view>
 
@@ -63,7 +84,7 @@
 
   <view wx:else class="arc-empty">
     <text>还没有压岁钱记录</text>
-    <text class="arc-empty-sub">点上面「＋ 记一笔」，填谁给的、给谁和金额</text>
+    <text class="arc-empty-sub">点上面「＋ 记一笔」，记下收到或给出的压岁钱</text>
   </view>
 
   <!-- 记一笔 / 编辑抽屉 -->
@@ -76,6 +97,14 @@
       </view>
 
       <view class="arc-field">
+        <text class="arc-label">方向</text>
+        <view class="arc-chips">
+          <view class="arc-chip {{form.direction === 'in' ? 'on' : ''}}" data-key="in" bindtap="pickDirForm">收到</view>
+          <view class="arc-chip {{form.direction === 'out' ? 'on' : ''}}" data-key="out" bindtap="pickDirForm">给出</view>
+        </view>
+      </view>
+
+      <view wx:if="{{form.direction !== 'out'}}" class="arc-field">
         <text class="arc-label">给谁</text>
         <view class="arc-chips">
           <view
@@ -90,8 +119,8 @@
       </view>
 
       <view class="arc-field">
-        <text class="arc-label">谁给的</text>
-        <input class="arc-input" placeholder="如：姥姥 / 舅舅 / 姑姑" placeholder-class="arc-input-ph" value="{{form.giver}}" data-field="giver" bindinput="onInput" maxlength="20" />
+        <text class="arc-label">{{form.direction === 'out' ? '给谁的' : '谁给的'}}</text>
+        <input class="arc-input" placeholder="{{form.direction === 'out' ? '如：表哥家二宝 / 同事孩子' : '如：姥姥 / 舅舅 / 姑姑'}}" placeholder-class="arc-input-ph" value="{{form.giver}}" data-field="giver" bindinput="onInput" maxlength="20" />
       </view>
 
       <view class="arc-field">
@@ -118,7 +147,7 @@
 
       <view class="arc-field">
         <text class="arc-label">备注（可选）</text>
-        <input class="arc-input" placeholder="如：过年红包" placeholder-class="arc-input-ph" value="{{form.note}}" data-field="note" bindinput="onInput" maxlength="80" />
+        <input class="arc-input" placeholder="{{form.direction === 'out' ? '如：表哥家 · 过年红包' : '如：过年红包'}}" placeholder-class="arc-input-ph" value="{{form.note}}" data-field="note" bindinput="onInput" maxlength="80" />
       </view>
 
       <view class="arc-btn-row">

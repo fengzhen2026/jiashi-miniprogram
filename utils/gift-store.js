@@ -212,6 +212,9 @@ function dateOf(v) {
   return m[1] + '-' + ('0' + Number(m[2])).slice(-2) + '-' + ('0' + Number(m[3])).slice(-2);
 }
 
+// 方向：in=收到（缺省，兼容存量无 direction 行）/ out=给出
+function directionOf(g) { return g && g.direction === 'out' ? 'out' : 'in'; }
+
 function rowToGift(row, me) {
   return {
     id: row.id,
@@ -221,6 +224,7 @@ function rowToGift(row, me) {
     visibility: (row.visibility && row.visibility !== 'only_me') ? 'family' : 'only_me',
     belongTo: row.belong_to || '',
     belongName: row.belong_name || '',
+    direction: directionOf(row),
     giver: row.giver || '',
     giftDate: dateOf(row.gift_date),
     note: row.note || '',
@@ -233,14 +237,16 @@ function rowToGift(row, me) {
 
 function giftToRow(payload, ctx) {
   const p = payload || {};
+  const direction = p.direction === 'out' ? 'out' : 'in';
   const giver = norm(p.giver).slice(0, 20);
   if (!giver) return { error: ERR.INVALID_PAYLOAD };
   const giftDate = dateOf(p.giftDate);
   if (!giftDate) return { error: ERR.INVALID_PAYLOAD };
   const red = checkRedline(giver) || checkRedline(p.note);
   if (red) return { error: red };
-  const belongTo = norm(p.belongTo).slice(0, 64);
-  const belongName = norm(p.belongName).slice(0, 30);
+  // 给出记录不归属自家孩子：一律清空孩子字段，只留对方名字（giver）+ 备注
+  const belongTo = direction === 'out' ? '' : norm(p.belongTo).slice(0, 64);
+  const belongName = direction === 'out' ? '' : norm(p.belongName).slice(0, 30);
   // 默认家人可见；没有家庭上下文时自动降为仅自己（单机也能用，不报错）
   const session = ctx && ctx.session;
   const fam = ctx && ctx.family;
@@ -248,6 +254,7 @@ function giftToRow(payload, ctx) {
   let visibility = p.visibility === 'only_me' ? 'only_me' : 'family';
   if (visibility !== 'only_me' && !familyId) visibility = 'only_me';
   const row = {
+    direction: direction,
     belong_to: belongTo,
     belong_name: belongName,
     giver: giver,
@@ -353,6 +360,8 @@ function updateGift(id, patch) {
     // 编辑金额：旧值在云端更新前取（record 内部自判 from>0 且 from!==to，演示模式不记）
     const oldAmount = hasAmount ? getAmount(id) : 0;
     const row = { updated_at: nowIso() };
+    if (p.direction !== undefined) row.direction = p.direction === 'out' ? 'out' : 'in';
+    const dirOut = row.direction === 'out';
     if (p.giver !== undefined) {
       const g = norm(p.giver).slice(0, 20);
       if (!g) return { data: null, error: ERR.INVALID_PAYLOAD };
@@ -365,7 +374,10 @@ function updateGift(id, patch) {
       if (!d) return { data: null, error: ERR.INVALID_PAYLOAD };
       row.gift_date = d;
     }
-    if (p.belongTo !== undefined || p.belongName !== undefined) {
+    if (dirOut) {
+      row.belong_to = '';
+      row.belong_name = '';
+    } else if (p.belongTo !== undefined || p.belongName !== undefined) {
       row.belong_to = norm(p.belongTo).slice(0, 64);
       row.belong_name = norm(p.belongName).slice(0, 30);
     }
@@ -570,6 +582,7 @@ module.exports = {
   sumOf: sumOf,
   groupByChild: groupByChild,
   dateOf: dateOf,
+  directionOf: directionOf,
   _rowToGift: rowToGift,
   _giftToRow: giftToRow,
   _useBackend: _useBackend,

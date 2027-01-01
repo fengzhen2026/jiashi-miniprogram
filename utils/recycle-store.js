@@ -111,8 +111,11 @@ function normalizeLottery(l, meId) {
   return baseItem('lottery', l.id, l.title, joinParts([l.drawDate ? '摇号日 ' + l.drawDate : '', l.statusLabel || '']), Number(l.deletedAt) || 0, meId, l.ownerId || '');
 }
 function normalizeGift(g, meId) {
-  const title = g.giver ? (g.giver + (g.belongName ? ' · ' + g.belongName : '')) : '压岁钱';
-  const sub = joinParts([g.giftDate, g.belongName ? ('给 ' + g.belongName) : '']);
+  const isOut = g.direction === 'out';
+  const title = g.giver
+    ? (g.giver + (!isOut && g.belongName ? ' · ' + g.belongName : ''))
+    : (isOut ? '压岁钱（给出）' : '压岁钱');
+  const sub = joinParts([isOut ? '给出' : '', g.giftDate, !isOut && g.belongName ? ('给 ' + g.belongName) : '']);
   return baseItem('gift', g.id, title, sub, Number(g.deletedAt) || 0, meId, g.ownerId || '');
 }
 function normalizeBill(b, meId) {

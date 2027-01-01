@@ -337,6 +337,127 @@ async function main() {
   ok(collectWxml.indexOf('{{featureCard.eyebrow}}') >= 0 && collectJs.indexOf('PROMO_EYEBROW') >= 0, 'P19 gift 眉题绑定 eyebrow（春节收了压岁钱？）');
   ok(collectJs.indexOf('PROMO_SAMPLE') >= 0 && tip.PROMO_SAMPLE.indexOf('压岁钱') >= 0 && tip.PROMO_SAMPLE.indexOf('1000') >= 0, 'P20 样例文案=记一笔压岁钱，姑姑给了 1000');
 
+
+  // ---------- T10 方向字段（direction：in=收到 默认 / out=给出） ----------
+  const mIn = gift._rowToGift({ id: 1, giver: '姥姥', gift_date: '2026-02-17' }, 'me1');
+  ok(mIn.direction === 'in', 'T10a 存量无 direction → 归 in（兼容）', mIn.direction);
+  const mOut = gift._rowToGift({ id: 2, direction: 'out', giver: '表哥家二宝', gift_date: '2026-02-17' }, 'me1');
+  ok(mOut.direction === 'out', 'T10b direction=out 映射保留', mOut.direction);
+  ok(gift.directionOf({ direction: 'out' }) === 'out' && gift.directionOf({}) === 'in' && gift.directionOf(null) === 'in', 'T10c directionOf 归一（缺省/非法 → in）');
+
+  const rowIn = gift._giftToRow({ giver: '姥姥', giftDate: '2026-02-17', belongTo: 'kid1', belongName: '小满' }, {});
+  ok(rowIn.row.direction === 'in' && rowIn.row.belong_to === 'kid1', 'T10d 缺省方向写 in，孩子字段保留', rowIn.row);
+  const rowOut = gift._giftToRow({ direction: 'out', giver: '表哥家二宝', giftDate: '2026-02-17', belongTo: 'kid1', belongName: '小满', note: '表哥家' }, {});
+  ok(rowOut.row.direction === 'out' && rowOut.row.belong_to === '' && rowOut.row.belong_name === '' && rowOut.row.giver === '表哥家二宝', 'T10e 给出：写入 out 且强制清空孩子字段（不归属自家孩子）', rowOut.row);
+  const rowBad = gift._giftToRow({ direction: 'weird', giver: 'x', giftDate: '2026-02-17' }, {});
+  ok(rowBad.row.direction === 'in', 'T10f 非法方向白名单归 in');
+
+  gift._useSession({ user: { id: 'me1', name: '我' } });
+  const beOut = makeBackend({ ownerId: 'me1' });
+  gift._useBackend(beOut);
+  mem[gift.KEY_LIVE] = {};
+  const co = await gift.createGift({ direction: 'out', giver: '表哥家二宝', giftDate: '2026-02-17', belongTo: 'kid1', belongName: '小满', note: '表哥家', amount: '200' });
+  ok(co.data && co.data.direction === 'out' && beOut._rows[0].direction === 'out' && beOut._rows[0].belong_to === '' && gift.getAmount(co.data.id) === 200,
+    'T10g createGift 给出：云端写 direction=out、无孩子字段、本机金额仍记 g:<id>', co.error || beOut._rows[0]);
+  const uo = await gift.updateGift(co.data.id, { direction: 'in', giver: '退回', belongTo: 'kid2', belongName: '弟弟' });
+  ok(uo.data && uo.data.direction === 'in' && beOut._rows[0].direction === 'in' && beOut._rows[0].belong_to === 'kid2', 'T10h updateGift 切回收到：可重新归属孩子', uo.error || beOut._rows[0]);
+  const uo2 = await gift.updateGift(co.data.id, { direction: 'out', giver: '再给出', belongTo: 'kid2', belongName: '弟弟' });
+  ok(uo2.data && uo2.data.direction === 'out' && beOut._rows[0].belong_to === '' && beOut._rows[0].belong_name === '', 'T10i updateGift 切给出：清空孩子字段', uo2.error || beOut._rows[0]);
+  const uo3 = await gift.updateGift(co.data.id, { direction: 'out', amount: '300' });
+  ok(uo3.data && uo3.data.direction === 'out' && gift.getAmount(co.data.id) === 300, 'T10j 改方向与改金额同请求互不干扰', gift.getAmount(co.data.id));
+  gift._useBackend(null);
+  gift._useSession(null);
+
+  // ---------- T11 方向过滤（filterItems 第 4 参） ----------
+  const dl = [
+    { id: 1, giftDate: '2026-02-17', belongTo: 'kid1', direction: 'in' },
+    { id: 2, giftDate: '2026-02-17', belongTo: '', direction: 'out' },
+    { id: 3, giftDate: '2026-02-17', belongTo: 'kid2' },
+  ];
+  ok(giftPage.filterItems(dl, 2026, 'all').length === 3, 'T11a 不传方向 → 不过滤（旧调用兼容）');
+  ok(giftPage.filterItems(dl, 2026, 'all', 'in').length === 2 && giftPage.filterItems(dl, 2026, 'all', 'out').length === 1, 'T11b 方向过滤：in 含缺省行 / out 单列');
+  ok(giftPage.filterItems(dl, 2026, 'kid1', 'in').length === 1 && giftPage.filterItems(dl, 2026, '', 'out').length === 1, 'T11c 方向+孩子组合过滤');
+
+  // ---------- T12 页面渲染（方向三档 / 全部档双列合计 / 给出隐藏孩子筛） ----------
+  function loadGiftPage() {
+    let opts = null;
+    const prev = global.Page;
+    global.Page = function (o) { opts = o; };
+    delete require.cache[require.resolve('./pages/archive-gift/archive-gift.js')];
+    require('./pages/archive-gift/archive-gift.js');
+    global.Page = prev;
+    return opts;
+  }
+  const gOpts = loadGiftPage();
+  function mkPage(over) {
+    const inst = {};
+    Object.keys(gOpts).forEach(function (k) { inst[k] = gOpts[k]; });
+    inst.data = JSON.parse(JSON.stringify(gOpts.data));
+    Object.keys(over || {}).forEach(function (k) { inst.data[k] = over[k]; });
+    inst.setData = function (p) { Object.keys(p).forEach(function (k) { inst.data[k] = p[k]; }); };
+    return inst;
+  }
+  mem['jiashi_family_ctx_v1'] = { familyId: 7, meId: 'me1', meName: '我' };
+  delete mem['jiashi_mode_v1'];
+  mem[gift.KEY_LIVE] = { 'g:201': 500, 'g:202': 300, 'g:203': 200 };
+  const yNow = new Date().getFullYear();
+  const dNow = yNow + '-02-17';
+  const renderRows = [
+    { id: 201, ownerId: 'me1', ownerName: '我', familyId: 7, visibility: 'family', direction: 'in', giver: '姑姑', giftDate: dNow, belongTo: 'kid1', belongName: '小满', note: '', canEdit: true, deletedAt: 0 },
+    { id: 202, ownerId: 'me1', ownerName: '我', familyId: 7, visibility: 'family', direction: 'in', giver: '姥姥', giftDate: dNow, belongTo: 'kid2', belongName: '弟弟', note: '', canEdit: true, deletedAt: 0 },
+    { id: 203, ownerId: 'me1', ownerName: '我', familyId: 7, visibility: 'family', direction: 'out', giver: '表哥家二宝', giftDate: dNow, belongTo: '', belongName: '', note: '表哥家', canEdit: true, deletedAt: 0 },
+  ];
+  const pgIn = mkPage({});
+  pgIn._all = renderRows;
+  pgIn.render();
+  ok(pgIn.data.dirKey === 'in' && pgIn.data.list.length === 2 && pgIn.data.list.every(function (r) { return r.dir === 'in'; }), 'T12a 默认收到档：只列收到记录', pgIn.data.list.length);
+  ok(pgIn.data.dirChips.map(function (c) { return c.key + ':' + c.count; }).join(',') === 'in:2,out:1,all:3', 'T12b 方向三档计数（收到2/给出1/全部3）', pgIn.data.dirChips);
+  ok(pgIn.data.childChips.map(function (c) { return c.key + ':' + c.count; }).join(',') === 'all:2,kid1:1,kid2:1', 'T12c 收到档孩子 chips 与旧口径一致（不含给出记录）', pgIn.data.childChips);
+  ok(pgIn.data.summary.dual === false && pgIn.data.summary.totalText === '¥800' && /收到/.test(pgIn.data.summary.head), 'T12d 收到档单值合计 ¥800（head 标「收到」）', pgIn.data.summary);
+
+  const pgOut = mkPage({ dirKey: 'out' });
+  pgOut._all = renderRows;
+  pgOut.render();
+  ok(pgOut.data.list.length === 1 && pgOut.data.list[0].dir === 'out' && pgOut.data.list[0].showTo === false, 'T12e 给出档：只列给出记录，不显示「给 X」', pgOut.data.list[0]);
+  ok(pgOut.data.childChips.length === 0, 'T12f 给出档隐藏孩子 chips');
+  ok(pgOut.data.summary.dual === false && pgOut.data.summary.totalText === '¥200' && pgOut.data.summary.head === yNow + ' 年 · 给出 · 1 笔', 'T12g 给出档合计 ¥200 与文案', pgOut.data.summary);
+
+  const pgAll = mkPage({ dirKey: 'all' });
+  pgAll._all = renderRows;
+  pgAll.render();
+  ok(pgAll.data.list.length === 3 && pgAll.data.summary.dual === true && pgAll.data.summary.parts.length === 2, 'T12h 全部档：收到+给出混排，合计双列', pgAll.data.summary);
+  ok(pgAll.data.summary.parts[0].key === 'in' && pgAll.data.summary.parts[0].text === '¥800' && pgAll.data.summary.parts[1].key === 'out' && pgAll.data.summary.parts[1].text === '¥200', 'T12i 全部档两列各自口径（收到 ¥800 / 给出 ¥200，不给净额）', pgAll.data.summary.parts);
+  ok(pgAll.data.childChips.some(function (c) { return c.key === '' && c.count === 1; }), 'T12j 全部档：给出记录归「不指定 1」', pgAll.data.childChips);
+
+  const pgAllKid = mkPage({ dirKey: 'all', childKey: 'kid1' });
+  pgAllKid._all = renderRows;
+  pgAllKid.render();
+  ok(pgAllKid.data.list.length === 1 && pgAllKid.data.summary.parts.length === 1 && pgAllKid.data.summary.parts[0].key === 'in', 'T12k 全部档选孩子：仅该孩子收到记录与单列合计', pgAllKid.data.summary);
+
+  const pgAllNone = mkPage({ dirKey: 'all', childKey: '' });
+  pgAllNone._all = renderRows;
+  pgAllNone.render();
+  ok(pgAllNone.data.list.length === 1 && pgAllNone.data.summary.parts.length === 1 && pgAllNone.data.summary.parts[0].key === 'out', 'T12l 全部档选「不指定」：只剩给出记录与给出一列', pgAllNone.data.summary);
+
+  const pgKid = mkPage({ childKey: 'kid2' });
+  pgKid._all = renderRows;
+  pgKid.render();
+  ok(pgKid.data.list.length === 1 && pgKid.data.summary.totalText === '¥300' && /弟弟/.test(pgKid.data.summary.head), 'T12m 收到档选孩子筛选（弟弟 ¥300）', pgKid.data.summary);
+
+  // ---------- T13 页面接线（WXML / 表单 / 文案） ----------
+  const gw = fs.readFileSync('pages/archive-gift/archive-gift.wxml', 'utf8');
+  ok(gw.indexOf('bindtap="pickDir"') >= 0 && gw.indexOf('bindtap="pickDirForm"') >= 0, 'T13a WXML：方向 tab 与抽屉方向切换已接线');
+  ok(gw.indexOf("wx:if=\"{{dirKey !== 'out'}}\"") >= 0 && gw.indexOf("wx:if=\"{{form.direction !== 'out'}}\"") >= 0, 'T13b WXML：给出档隐藏孩子 chips / 给出表单隐藏「给谁」');
+  ok(gw.indexOf('summary.dual') >= 0 && gw.indexOf('gf-split') >= 0 && gw.indexOf('gf-tag-out') >= 0, 'T13c WXML：全部档双列合计 + 行内方向小标');
+  ok(gw.indexOf("form.direction === 'out' ? '给谁的' : '谁给的'") >= 0 && gw.indexOf('如：表哥家 · 过年红包') >= 0, 'T13d 给出表单 label/占位：给谁的 + 备注写对方家');
+  const gjs = fs.readFileSync('pages/archive-gift/archive-gift.js', 'utf8');
+  ok(gjs.indexOf("'请填写给谁的'") >= 0 && gjs.indexOf("direction: isOut ? 'out' : 'in'") >= 0, 'T13e 保存：方向随表单落盘 + 给出必填提示');
+  const rc = fs.readFileSync('utils/recycle-store.js', 'utf8');
+  ok(rc.indexOf("isOut ? '给出' : ''") >= 0 && rc.indexOf("'压岁钱（给出）'") >= 0, 'T13f 回收站礼金行带给出标识');
+  const mineSrc = fs.readFileSync('pages/mine/mine.js', 'utf8');
+  ok(mineSrc.indexOf("g.direction === 'out' ? '(给出)' : ''") >= 0, 'T13g 金额清单标出「(给出)」');
+  ok(archiveSrc.indexOf('收与给 · 日期') >= 0, 'T13h 档案卡压岁钱 desc 改为收与给');
+
   console.log('\nRESULT pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
 }

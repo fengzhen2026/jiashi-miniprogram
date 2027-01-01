@@ -14,7 +14,7 @@ const SCENES = [
   { key: 'borrow', icon: '📚', name: '借阅卡', desc: '证号 · 在借的书 · 应还日', status: 'ready', emptyCta: '+ 添加借阅卡', url: '/pages/archive-borrow/archive-borrow' },
   { key: 'lottery', icon: '🎲', name: '摇号记录', desc: '编号 · 摇号日 · 结果状态', status: 'ready', emptyCta: '+ 记摇号编号', url: '/pages/archive-lottery/archive-lottery' },
   { key: 'expire', icon: '⏰', name: '到期提醒', desc: '驾照 · 年检 · 护照 · 卡券', status: 'ready', emptyCta: '+ 记到期日', url: '/pages/archive-expire/archive-expire' },
-  { key: 'gift', icon: '🧧', name: '压岁钱', desc: '谁给的 · 日期 · 金额只在本机', status: 'ready', emptyCta: '+ 记一笔压岁钱', url: '/pages/archive-gift/archive-gift' },
+  { key: 'gift', icon: '🧧', name: '压岁钱', desc: '收与给 · 日期 · 金额只在本机', status: 'ready', emptyCta: '+ 记一笔压岁钱', url: '/pages/archive-gift/archive-gift' },
   { key: 'bills', icon: '💳', name: '账单与订阅', desc: '订阅扣费 · 生活缴费', status: 'ready', emptyCta: '+ 添加账单', url: '/pages/archive-bills/archive-bills' },
   { key: 'schedule', icon: '🗓\uFE0F', name: '课程表', desc: '按周查看孩子的课', status: 'ready', emptyCta: '+ 排一节课', url: '/pages/archive-schedule/archive-schedule' },
 ];
