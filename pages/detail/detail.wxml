@@ -99,6 +99,10 @@
       </view>
       <view class="kv"><text class="k">可见范围</text><text class="v">{{visibilityLabel}}</text></view>
       <view wx:if="{{task.repeat}}" class="kv"><text class="k">重复</text><text class="v">{{task.repeat}}</text></view>
+      <view wx:if="{{task.kind === 'expire' && task.sourceId}}" class="kv kv-link" bindtap="goArchiveRecord">
+        <text class="k">关联记录</text>
+        <text class="v link-v">查看家记原件 ›</text>
+      </view>
     </view>
 
     <!-- 交接动作 -->

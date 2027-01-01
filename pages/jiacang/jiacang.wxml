@@ -157,7 +157,7 @@
         <text class="sheet-title">{{roItem.isInfo ? '信息详情（只读）' : '物品详情（只读）'}}</text>
         <text class="sheet-close" catchtap="closeRoDetail">×</text>
       </view>
-      <view class="source-row">
+      <view wx:if="{{roItem.crossFamily}}" class="source-row">
         <text class="source-tag"><text wx:if="{{roItem.sourceIcon}}" class="source-tag-icon">{{roItem.sourceIcon}}</text>来源：{{roItem.sourceName}}</text>
         <text class="ro-badge">只读</text>
       </view>
@@ -175,10 +175,14 @@
       <view wx:if="{{roItem.expire}}" class="ro-line"><text class="ro-label">到期</text>{{roItem.expire.label}}</view>
       <view wx:if="{{roItem.note}}" class="ro-line"><text class="ro-label">备注</text>{{roItem.note}}</view>
       <view wx:if="{{roItem.updatedMeta}}" class="ro-line"><text class="ro-label">更新</text>{{roItem.updatedMeta}}</view>
-      <view class="ro-source-tip">{{roItem.isInfo ? '具体值可在卡片中点「显示 / 复制」查看。' : ''}}修改、删除或位置核对需先切到「{{roItem.sourceName}}」再处理，避免跨家误写归属。</view>
+      <view class="ro-source-tip">
+        <text wx:if="{{roItem.isInfo}}">具体值可在卡片中点「显示 / 复制」查看。</text>
+        <text wx:if="{{roItem.crossFamily}}">修改、删除或位置核对需先切到「{{roItem.sourceName}}」再处理，避免跨家误写归属。</text>
+        <text wx:else>这条由家人创建，你只能查看；需要修改或删除请联系创建者。</text>
+      </view>
       <view class="sheet-actions">
         <view class="btn btn-ghost" catchtap="openRoHistory">变更历史</view>
-        <view class="btn btn-primary ro-switch-btn" catchtap="switchToItemFamily">切到该家庭再处理</view>
+        <view wx:if="{{roItem.crossFamily}}" class="btn btn-primary ro-switch-btn" catchtap="switchToItemFamily">切到该家庭再处理</view>
       </view>
     </view>
   </view>

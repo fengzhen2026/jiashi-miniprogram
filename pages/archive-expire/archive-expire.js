@@ -14,6 +14,12 @@ const LEAD_OPTIONS = [
   { v: 30, label: '提前 30 天' },
   { v: 90, label: '提前 90 天' },
 ];
+// 关联查看：到期条目 → 家记定位该条（可编辑→修改弹层；仅可查看→只读详情）
+function focusUrl(id) {
+  if (id === undefined || id === null || id === '') return '';
+  return '/pages/jiacang/jiacang?focus=' + encodeURIComponent(String(id));
+}
+
 const LEVEL_CLASS = { expired: 'red', danger: 'red', warn: 'amber' };
 
 function remindTextOf(it, members) {
@@ -152,8 +158,24 @@ Page({
 
   goJiacang() { wx.navigateTo({ url: '/pages/jiacang/jiacang' }); },
 
+  goRecord(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    const url = focusUrl(id);
+    if (!url) return;
+    wx.navigateTo({ url: url });
+  },
+
+  goRecordFromSheet() {
+    const sh = this.data.sheet;
+    const url = focusUrl(sh && sh.id);
+    if (!url) return;
+    this.setData({ sheetVisible: false, sheet: null });
+    wx.navigateTo({ url: url });
+  },
+
   // 测试钩子：纯函数校验
   _remindTextOf: remindTextOf,
+  _focusUrl: focusUrl,
 });
 
-module.exports = { remindTextOf: remindTextOf, LEAD_OPTIONS: LEAD_OPTIONS };
+module.exports = { remindTextOf: remindTextOf, LEAD_OPTIONS: LEAD_OPTIONS, focusUrl: focusUrl };

@@ -301,6 +301,10 @@ Page({
     if (options && options.space) {
       try { this._initSpace = decodeURIComponent(options.space); } catch (e) { this._initSpace = options.space; }
     }
+    // 到期提醒/到期待办「查看记录」深链：load() 后定位该条（可编辑→修改弹层；仅可查看→只读详情），一次性消费
+    if (options && options.focus !== undefined && options.focus !== null && options.focus !== '') {
+      try { this._focusId = decodeURIComponent(String(options.focus)); } catch (e) { this._focusId = String(options.focus); }
+    }
     // 盘点引导条：× 关闭后本机记住，不再打扰
     try { this.setData({ invHintEligible: !wx.getStorageSync(INV_HINT_DISMISSED_KEY) }); } catch (e) {}
   },
@@ -392,6 +396,11 @@ Page({
         categoryIconMap: self._catIconMap(self._catBaseForMode()),
         spaceIconMap: self._spaceIconMap(spOpts2),
       });
+      // 深链定位（focus）优先于一切筛选：清空空间/归属/搜索并回当前家作用域，保证目标条可见
+      if (self._focusId) {
+        self._initSpace = null;
+        self.setData({ activeSpace: 'all', activeBelong: 'all', keyword: '', scope: 'current' });
+      }
       // 盘点页「去家记 ›」带来的空间参数：空间存在于词表/条目时自动选中（一次性消费）
       if (self._initSpace) {
         const sp = self._initSpace;
@@ -399,6 +408,7 @@ Page({
         if (spOpts2.indexOf(sp) >= 0 && self.data.activeSpace === 'all') self.setData({ activeSpace: sp });
       }
       self.applyView();
+      self._consumeFocus();
       self.refreshSuggests();
       self.loadMembersBestEffort();
       if (self._pendingQuotaEdit) {
@@ -1539,6 +1549,25 @@ Page({
   isCrossFamilyItem(it) {
     const curFid = (fkeys.readCtx() || {}).familyId;
     return !!(it && it.familyId && curFid != null && String(curFid) !== '' && String(it.familyId) !== String(curFid));
+  },
+
+  // 深链定位（到期提醒/到期待办 ?focus=<id> 一次消费）：
+  //   命中且可编辑 → 打开修改弹层（看全字段、可改）
+  //   命中但仅可查看（家人创建共享）→ 打开只读详情弹层
+  //   未命中 → 提示并留在正常列表；无论结果都清空 _focusId，避免 onShow 重载重复弹层
+  _consumeFocus() {
+    const fid = this._focusId;
+    if (!fid) return;
+    this._focusId = null;
+    const raw = (this.data.all || []).filter(function (x) { return String(x.id) === String(fid); })[0];
+    if (!raw) { wx.showToast({ title: '没找到这条记录，可能已删除或不在当前家', icon: 'none' }); return; }
+    if (raw.canEdit === true && !this.isCrossFamilyItem(raw)) {
+      this.openEdit({ currentTarget: { dataset: { id: raw.id } } });
+      return;
+    }
+    const it = (this.data.items || []).filter(function (x) { return String(x.id) === String(fid); })[0];
+    if (it) this.setData({ activeMenuId: null, roDetailOpen: true, roItem: it });
+    else wx.showToast({ title: '没找到这条记录，可能已删除或不在当前家', icon: 'none' });
   },
 
   onItemCardTap(e) {

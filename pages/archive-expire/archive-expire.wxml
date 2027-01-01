@@ -26,7 +26,10 @@
           <text class="arc-l2">{{item.dateText}} 到期<text wx:if="{{item.issuer}}"> · {{item.issuer}}</text> · {{item.vis}}</text>
           <text class="arc-l3 {{item.remindOn ? 'ex-remind-on' : ''}}">{{item.remindText}}</text>
         </view>
-        <text class="arc-tag arc-tag-{{item.levelClass}}">{{item.expireLabel}}</text>
+        <view class="ex-side">
+          <text class="arc-tag arc-tag-{{item.levelClass}}">{{item.expireLabel}}</text>
+          <text class="ex-link" catchtap="goRecord" data-id="{{item.id}}">查看记录 ›</text>
+        </view>
       </view>
     </view>
     <text class="ex-foot">到期状态按有效期实时计算，不依赖待办是否完成；家人共享条目只有创建者能改提醒。</text>
@@ -50,6 +53,7 @@
         <text class="arc-sheet-close" bindtap="closeSheet">关闭</text>
       </view>
       <text class="arc-sheet-tip">到期日 {{sheet.expireAt}}。设提醒后会自动在「跟进」里生成一条待办，到点提醒；点完成待办不会改变这里的到期状态。</text>
+      <text class="ex-record-link" catchtap="goRecordFromSheet">查看这条记录（去家记） ›</text>
 
       <view class="arc-field">
         <text class="arc-label">提前多久提醒</text>

@@ -74,6 +74,9 @@
 /* 逾期语义只在文案上一处落地：danger 色 + 「逾期N天/超时N小时」，不再叠加「已过」胶囊。
    选择器需与 `.kv .v` 同权重（0,2,0），再靠后定义覆盖，否则会被 label-1 色压掉。 */
 .kv .v-overdue { color: var(--danger); }
+/* 关联记录入口（到期提醒派生待办）：整行可点，值用品牌色，权重与 .kv .v 同阶 */
+.kv-link { cursor: pointer; }
+.kv .v.link-v { color: var(--brand); }
 
 /* 目的地天气：挂在「地点」行末尾，点击可纠错；编辑态与详情共用一行，不新增卡片 */
 .trip-wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; text-align: right; }

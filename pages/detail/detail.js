@@ -998,6 +998,14 @@ Page({
 
   goHome() { wx.switchTab({ url: '/pages/index/index' }); },
 
+  // 到期待办的关联查看入口：直达家记并定位来源记录（无 sourceId 不跳）
+  goArchiveRecord() {
+    const t = this.data.task;
+    const sid = t && t.sourceId;
+    if (sid === undefined || sid === null || sid === '') return;
+    wx.navigateTo({ url: '/pages/jiacang/jiacang?focus=' + encodeURIComponent(String(sid)) });
+  },
+
   // 删除回执：去回收站用 redirectTo 替换当前详情页，避免返回时落到已删事务的失效页。
   goRecycleFromDelete() {
     this.setData({ deleteDoneVisible: false });

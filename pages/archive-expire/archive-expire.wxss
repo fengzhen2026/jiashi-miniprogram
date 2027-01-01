@@ -4,3 +4,18 @@
 .ex-remind-on { color: var(--brand); font-weight: 600; }
 .ex-hint { display: block; font-size: 21rpx; color: var(--label-4); margin-top: 2rpx; }
 .ex-foot { display: block; font-size: 21rpx; color: var(--label-4); line-height: 1.6; margin-top: 8rpx; }
+/* 关联查看入口：到期签下方浅底胶囊（与空卡 CTA 的信息签体系一致），整行点击仍是设提醒 */
+.ex-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; margin-left: 8rpx; }
+.ex-side .arc-tag { margin-left: 0; }
+.ex-link {
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--brand-subtle, #eef3ff);
+  border-radius: 999rpx;
+  padding: 3rpx 12rpx;
+  white-space: nowrap;
+}
+.ex-record-link { display: block; font-size: 23rpx; font-weight: 600; color: var(--brand); margin: -8rpx 0 18rpx; padding: 4rpx 0; }
