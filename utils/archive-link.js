@@ -25,6 +25,8 @@ const SOURCE_KINDS = ['expire', 'return', 'draw', 'bill', 'course']; // 带 sour
 const KIND_LABEL = { expire: '到期', return: '还书', draw: '摇号', birthday: '生日', bill: '扣费', course: '上课' };
 // 派生待办来源标用小图标：与档案页场景卡一一对应（🗓️ 带 VS16 保证小 tag 内彩色渲染）
 const KIND_ICON = { expire: '⏰', return: '📚', draw: '🎲', birthday: '🎂', bill: '💳', course: '🗓\uFE0F' };
+// 借出 / 借入（复用 kind='return'，meta.sourceType='loan' 区分）
+const LOAN_LABEL = { out: '借出', in: '借入' };
 // 重要日子四类（kind='birthday' 下按 meta.eventType 区分；缺省按 birthday）：
 // 图标用于跟进页来源标与档案列表行（忌日专属 🕯️，带 VS16 保证彩色渲染）；里程碑为一次性节点。
 const EVENT_TAG = {
@@ -91,6 +93,7 @@ function derivedBySource(tasks, sourceId, kind) {
 function isArchiveTask(t) {
   if (!t) return false;
   if (t.kind === 'birthday') return true;
+  if (isLoanTask(t)) return true; // 借出/借入：无卡直存（sourceId 为空），单独识别
   if (SOURCE_KINDS.indexOf(t.kind) >= 0 && sourceIdOf(t)) return true;
   return false;
 }
@@ -121,6 +124,7 @@ function anniversaryText(evType, sinceYear, occYear) {
 function archiveKindTagOf(t) {
   if (!isArchiveTask(t)) return '';
   const k = (t && t.kind) || '';
+  if (isLoanTask(t)) return '📦 ' + (LOAN_LABEL[loanDirOf(t)] || '借出');
   if (k === 'birthday') {
     const tag = EVENT_TAG[eventTypeOf(t)] || EVENT_TAG.birthday;
     return tag.icon + ' ' + tag.label;
@@ -612,6 +616,103 @@ function completeReturnTask(taskStore, taskId) {
   });
 }
 
+// ---------- 借阅卡 · 借出 / 借入（无卡直存任务，不建表不加列） ----------
+// 复用 kind='return'（跟进「档案」筛选、完成/软删/回收站恢复全部复用），meta.sourceType='loan' 区分于图书借阅；
+// sourceId 恒为空串：不关联 home_items（不进删卡级联、回收站恢复不走孤儿守卫、detail 删除不回写任何来源）。
+
+/** 是否借出/借入记录（看 meta.sourceType，不看 sourceId） */
+function isLoanTask(t) {
+  return !!t && t.kind === 'return' && !!t.meta && t.meta.sourceType === 'loan';
+}
+function loanDirOf(t) { return (t && t.meta && t.meta.loan === 'in') ? 'in' : 'out'; }
+
+/** 待办标题：借出「向张姐收回电钻」；借入「归还张姐的电钻」 */
+function loanTitle(dir, item, counterparty) {
+  const w = String(counterparty == null ? '' : counterparty).trim();
+  const it = String(item == null ? '' : item).trim();
+  return dir === 'in' ? ('归还' + w + '的' + it) : ('向' + w + '收回' + it);
+}
+
+function loanPayload(src, opts) {
+  const o = opts || {};
+  const p = src || {};
+  const dir = p.loan === 'in' ? 'in' : 'out';
+  const item = String(p.item == null ? '' : p.item).trim().slice(0, 30);
+  const who = String(p.counterparty == null ? '' : p.counterparty).trim().slice(0, 20);
+  const note = String(p.note == null ? '' : p.note).trim().slice(0, 60);
+  const vis = (p.visibility === 'core_family' || p.visibility === 'family') ? 'core_family' : 'only_me';
+  const task = baseTask({
+    title: loanTitle(dir, item, who),
+    sourceLabel: '借阅卡',
+    assignee: o.meName || '我',
+    assigneeId: o.meId || '',
+    state: o.meId ? 'active' : 'pending',
+    visibility: vis,
+    dueAt: dateToTs(p.dueDate),
+    kind: 'return',
+    meta: { sourceType: 'loan', loan: dir, item: item, counterparty: who, note: note },
+    sourceId: '',
+    sourceSeq: 0,
+    remind: remind.buildLeadRemind(1), // 到期前 1 天提醒，与图书借阅同口径
+  });
+  if (note) task.note = note; // 用户备注写进待办备注（无备注保留「来自家庭档案 · 借阅卡」）
+  return task;
+}
+
+function createLoanTask(taskStore, opts) {
+  const o = opts || {};
+  const dir = o.loan === 'in' ? 'in' : 'out';
+  if (!String(o.item || '').trim() || !String(o.counterparty || '').trim() || !o.dueDate || isDemoGuard(o.demo)) {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_PAYLOAD', message: '请填写物品、对方和日期' } });
+  }
+  if (!dateToTs(o.dueDate)) {
+    return Promise.resolve({ data: null, error: { code: 'INVALID_PAYLOAD', message: dir === 'in' ? '请选择应还日' : '请选择该收回日' } });
+  }
+  const payload = loanPayload(o, o);
+  return Promise.resolve(taskStore.create(payload)).then(function (r) {
+    if (r && r.error) return { data: null, error: r.error };
+    // force 绕同标题判重，仍可能撞周期幂等 → 直接复用旧条，不报错
+    if (r && r.data && r.data.conflict) return { data: r.data.existing || null, error: null };
+    return { data: r.data, error: null };
+  });
+}
+
+/** 改一下：物品 / 对方 / 日期 / 备注 / 可见性一起更新，标题与 meta 同步重算 */
+function updateLoanTask(taskStore, taskId, patch, opts) {
+  const o = opts || {};
+  if (!taskId) return Promise.resolve({ data: null, error: { code: 'INVALID_ID', message: '缺少记录 id' } });
+  return Promise.resolve(taskStore.list()).then(function (res) {
+    if (res && res.error) return { data: null, error: res.error };
+    const cur = ((res && res.data) || []).filter(function (t) { return String(t.id) === String(taskId); })[0];
+    if (!cur || !isLoanTask(cur)) return { data: null, error: { code: 'NOT_FOUND', message: '这条记录可能已被删除' } };
+    const meta = cur.meta || {};
+    const next = Object.assign({
+      loan: loanDirOf(cur), item: meta.item || '', counterparty: meta.counterparty || '',
+      note: meta.note || '', dueDate: tsToDate(cur.dueAt), visibility: cur.visibility || 'only_me',
+    }, patch || {});
+    if (!String(next.item || '').trim() || !String(next.counterparty || '').trim() || !next.dueDate) {
+      return { data: null, error: { code: 'INVALID_PAYLOAD', message: '请填写物品、对方和日期' } };
+    }
+    const payload = loanPayload(next, {
+      meId: cur.assigneeId || o.meId || '',
+      meName: cur.assignee || o.meName || '我',
+    });
+    return Promise.resolve(taskStore.update(taskId, {
+      title: payload.title,
+      meta: payload.meta,
+      note: payload.note,
+      visibility: payload.visibility,
+      dueAt: payload.dueAt,
+      remind: payload.remind,
+    })).then(function (r) {
+      if (r && r.error) return { data: null, error: r.error };
+      return { data: r.data, error: null };
+    });
+  }).catch(function (e) {
+    return { data: null, error: { code: 'CLIENT_EXCEPTION', message: (e && e.message) || String(e) } };
+  });
+}
+
 /**
  * 回收站恢复前校验：同 kind + sourceId 已有活跃派生待办时拒绝恢复。
  * 否则改期作废的旧条被恢复后会与新条并存，等于同一份档案重复提醒（违反 INV-2「同一时刻仅 1 条活跃」）。
@@ -833,6 +934,13 @@ module.exports = {
   createReturnTask: createReturnTask,
   renewReturnTask: renewReturnTask,
   completeReturnTask: completeReturnTask,
+  LOAN_LABEL: LOAN_LABEL,
+  isLoanTask: isLoanTask,
+  loanDirOf: loanDirOf,
+  loanTitle: loanTitle,
+  loanPayload: loanPayload,
+  createLoanTask: createLoanTask,
+  updateLoanTask: updateLoanTask,
   removeDerivedBySource: removeDerivedBySource,
   restoreDerivedBySource: restoreDerivedBySource,
   sourceState: sourceState,

@@ -1,5 +1,6 @@
 // 档案 · 借阅卡：卡面 = home_items(type=info, category=卡券, scene='borrow')；
 // 当前借阅 = tasks(kind='return', sourceId=卡面 id)；已还 = 完成待办；续借 = 原地更新同一待办 due（L-04）。
+// 借出 / 借入 = tasks(kind='return', meta.sourceType='loan', sourceId 为空)：无卡直存，与图书借阅互不干扰。
 const store = require('../../utils/store');
 const home = require('../../utils/home-store');
 const archiveLink = require('../../utils/archive-link');
@@ -25,11 +26,13 @@ Page({
   data: {
     viewState: 'loading',
     cards: [],
+    loans: [],
     sheetVisible: false,
     sheetKind: '',
     cardForm: { title: '', issuer: '', value: '', expireAt: '' },
     bookForm: { cardId: '', cardTitle: '', book: '', dueDate: '' },
     renewForm: { taskId: '', book: '', dueDate: '' },
+    loanForm: { id: '', loan: 'out', item: '', counterparty: '', dueDate: '', note: '', visibility: 'only_me' },
   },
 
   onShow() { this.load(); },
@@ -51,7 +54,8 @@ Page({
       self._cards = allItems;
       const idSet = {};
       allItems.forEach(function (it) { idSet[String(it.id)] = true; });
-      const tasks = ((pair[1] && pair[1].data) || []).filter(function (t) {
+      const allTasks = (pair[1] && pair[1].data) || [];
+      const tasks = allTasks.filter(function (t) {
         return isOpenTask(t) && idSet[String(t.sourceId || '')];
       });
       const now = Date.now();
@@ -85,7 +89,37 @@ Page({
           count: books.length,
         };
       });
-      self.setData({ viewState: cards.length ? 'ready' : 'empty', cards: cards });
+      const loanRows = allTasks.filter(function (t) {
+        return archiveLink.isLoanTask(t) && !archiveLink.isClosedTask(t);
+      }).map(function (t) {
+        const meta = t.meta || {};
+        const dir = archiveLink.loanDirOf(t);
+        const lf = bookLeft(t.dueAt, now);
+        const who = meta.counterparty || '对方';
+        return {
+          id: t.id,
+          dir: dir,
+          dirLabel: dir === 'in' ? '借入' : '借出',
+          initial: (meta.item || '物').charAt(0),
+          item: meta.item || '',
+          counterparty: meta.counterparty || '',
+          whoLine: dir === 'in' ? ('向 ' + who + ' 借') : ('借给 ' + who),
+          dueText: lf.dateStr
+            ? (lf.dateStr + (dir === 'in' ? ' 应还' : ' 该收回'))
+            : (dir === 'in' ? '未设应还日' : '未设收回日'),
+          leftText: lf.text,
+          leftCls: lf.cls,
+          dueDate: lf.dateStr,
+          note: meta.note || '',
+          vis: t.visibility === 'only_me' ? '仅自己' : '家人可见',
+        };
+      }).sort(function (a, b) {
+        const da = a.dueDate ? archiveLink.daysUntil(a.dueDate, now) : null;
+        const db = b.dueDate ? archiveLink.daysUntil(b.dueDate, now) : null;
+        return (da === null ? 99999 : da) - (db === null ? 99999 : db);
+      });
+      self._loans = loanRows;
+      self.setData({ viewState: (cards.length || loanRows.length) ? 'ready' : 'empty', cards: cards, loans: loanRows });
     }).catch(function () {
       self.setData({ viewState: 'error', cards: [] });
     });
@@ -162,6 +196,83 @@ Page({
       wx.showToast({ title: '已还，从当前借阅移除', icon: 'success' });
       self.load();
     }).catch(function () { wx.showToast({ title: '没更新成功，请再试一次', icon: 'none' }); });
+  },
+
+  // ---------- 借出 / 借入（无卡直存任务，默认仅自己可见） ----------
+  openNewLoan() {
+    this.setData({
+      sheetVisible: true, sheetKind: 'loan',
+      loanForm: { id: '', loan: 'out', item: '', counterparty: '', dueDate: '', note: '', visibility: 'only_me' },
+    });
+  },
+  openEditLoan(e) {
+    const id = e.currentTarget.dataset.id;
+    const row = (this._loans || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!row) return;
+    this.setData({
+      sheetVisible: true, sheetKind: 'loan',
+      loanForm: {
+        id: row.id, loan: row.dir, item: row.item, counterparty: row.counterparty,
+        dueDate: row.dueDate, note: row.note, visibility: row.vis === '家人可见' ? 'core_family' : 'only_me',
+      },
+    });
+  },
+  onLoanInput(e) { this.setData({ ['loanForm.' + e.currentTarget.dataset.field]: e.detail.value }); },
+  onLoanDate(e) { this.setData({ 'loanForm.dueDate': e.detail.value }); },
+  pickLoanDir(e) { this.setData({ 'loanForm.loan': e.currentTarget.dataset.key === 'in' ? 'in' : 'out' }); },
+  pickLoanVis(e) { this.setData({ 'loanForm.visibility': e.currentTarget.dataset.key === 'core_family' ? 'core_family' : 'only_me' }); },
+  saveLoan() {
+    const self = this;
+    const f = this.data.loanForm;
+    const isIn = f.loan === 'in';
+    if (!String(f.item || '').trim()) { wx.showToast({ title: '请填写借的是什么', icon: 'none' }); return; }
+    if (!String(f.counterparty || '').trim()) { wx.showToast({ title: isIn ? '请填写向谁借' : '请填写借给谁', icon: 'none' }); return; }
+    if (!f.dueDate) { wx.showToast({ title: isIn ? '请选择应还日' : '请选择该收回日', icon: 'none' }); return; }
+    const ctx = store.getFamilyContext() || {};
+    const opts = {
+      loan: f.loan, item: f.item, counterparty: f.counterparty, dueDate: f.dueDate,
+      note: f.note, visibility: f.visibility,
+      meId: ctx.meId || '', meName: ctx.meName || '我', demo: store.isDemoMode(),
+    };
+    const isEdit = !!f.id;
+    const p = isEdit
+      ? archiveLink.updateLoanTask(taskStore, f.id, opts, opts)
+      : archiveLink.createLoanTask(taskStore, opts);
+    return p.then(function (res) {
+      if (!res || res.error) { wx.showToast({ title: (res && res.error && res.error.message) || '没记上，请再试一次', icon: 'none' }); return; }
+      wx.showToast({ title: isEdit ? '已更新' : '已记下，到期前 1 天提醒', icon: 'success' });
+      self.setData({ sheetVisible: false, sheetKind: '' });
+      self.load();
+    }).catch(function () { wx.showToast({ title: '没记上，请再试一次', icon: 'none' }); });
+  },
+  markLoanDone(e) {
+    const self = this;
+    const ds = e.currentTarget.dataset || {};
+    return archiveLink.completeReturnTask(taskStore, ds.id).then(function (res) {
+      if (!res || res.error) { wx.showToast({ title: '没更新成功，请再试一次', icon: 'none' }); return; }
+      wx.showToast({ title: (ds.dir === 'in' ? '已还' : '已收回') + '，从当前清单移除', icon: 'success' });
+      self.load();
+    }).catch(function () { wx.showToast({ title: '没更新成功，请再试一次', icon: 'none' }); });
+  },
+  deleteLoan(e) {
+    const self = this;
+    const id = e.currentTarget.dataset.id;
+    const row = (this._loans || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!row) return;
+    wx.showModal({
+      title: '删除这条记录？',
+      content: '「' + (row.dir === 'in' ? '借入' : '借出') + ' · ' + row.item + '」和对应提醒会移入回收站，30 天内可恢复。',
+      confirmColor: '#b42318',
+      success: function (r) {
+        if (!r.confirm) return;
+        Promise.resolve(taskStore.remove(id)).then(function (res) {
+          if (!res || res.error) { wx.showToast({ title: (res && res.error && res.error.message) || '没删成功，请再试一次', icon: 'none' }); return; }
+          wx.showToast({ title: '已删除', icon: 'success' });
+          self.setData({ sheetVisible: false, sheetKind: '' });
+          self.load();
+        }).catch(function () { wx.showToast({ title: '没删成功，请再试一次', icon: 'none' }); });
+      },
+    });
   },
 
   // ---------- 续借 ----------

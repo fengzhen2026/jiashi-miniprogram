@@ -11,7 +11,7 @@ const lotteryStore = require('../../utils/lottery-store');
 
 const SCENES = [
   { key: 'birthday', icon: '🎂', name: '重要日子', desc: '生日 · 纪念日 · 升学节点', status: 'ready', emptyCta: '+ 记个日子', url: '/pages/archive-birthday/archive-birthday' },
-  { key: 'borrow', icon: '📚', name: '借阅卡', desc: '证号 · 在借的书 · 应还日', status: 'ready', emptyCta: '+ 添加借阅卡', url: '/pages/archive-borrow/archive-borrow' },
+  { key: 'borrow', icon: '📚', name: '借阅卡', desc: '证号 · 在借的书 · 借出/借入', status: 'ready', emptyCta: '+ 添加借阅卡', url: '/pages/archive-borrow/archive-borrow' },
   { key: 'lottery', icon: '🎲', name: '摇号记录', desc: '编号 · 摇号日 · 结果状态', status: 'ready', emptyCta: '+ 记摇号编号', url: '/pages/archive-lottery/archive-lottery' },
   { key: 'expire', icon: '⏰', name: '到期提醒', desc: '驾照 · 年检 · 护照 · 卡券', status: 'ready', emptyCta: '+ 记到期日', url: '/pages/archive-expire/archive-expire' },
   { key: 'gift', icon: '🧧', name: '压岁钱', desc: '收与给 · 日期 · 金额只在本机', status: 'ready', emptyCta: '+ 记一笔压岁钱', url: '/pages/archive-gift/archive-gift' },
@@ -35,16 +35,18 @@ function countBirthday(tasks) {
   return n;
 }
 
-// 借阅计数（双口径）：total=卡面数（判层用）；onLoan=名下未还待办数（胶囊用）
+// 借阅计数（三口径）：total=卡面数（判层用）；onLoan=名下未还图书数；loanN=未收回/未还的借出借入数（无卡）
 function countBorrow(items, tasks) {
   const cards = (items || []).filter(function (it) { return it && it.type === 'info' && it.scene === 'borrow'; });
   const idSet = {};
   cards.forEach(function (it) { idSet[String(it.id)] = true; });
-  let onLoan = 0;
+  let onLoan = 0, loanN = 0;
   (tasks || []).forEach(function (t) {
-    if (t && t.kind === 'return' && !archiveLink.isClosedTask(t) && idSet[String(t.sourceId || '')]) onLoan++;
+    if (!t || t.kind !== 'return' || archiveLink.isClosedTask(t)) return;
+    if (archiveLink.isLoanTask(t)) { loanN++; return; }
+    if (idSet[String(t.sourceId || '')]) onLoan++;
   });
-  return { total: cards.length, onLoan: onLoan };
+  return { total: cards.length, onLoan: onLoan, loanN: loanN };
 }
 
 // 到期计数：total=所有带 expireAt 的信息条目；soon=未来 30 天内（含今天）；overdue=已过期（days<0，优先于 soon 展示）
@@ -80,6 +82,12 @@ function sceneChip(key, c) {
   const n = c || {};
   if (key === 'birthday') return n.total > 0 ? { label: n.total + ' 个日子', cls: 'st-ready', empty: false } : { label: '', cls: '', empty: true };
   if (key === 'borrow') {
+    // 有借出/借入未结 → 「借还 N 笔」（在借书 + 借出借入合计）；否则沿用「在借 N 本」/「都还完了」
+    const loanN = Number(n.loanN) || 0;
+    if (loanN > 0) {
+      const books = Number(n.onLoan) || 0;
+      return { label: '借还 ' + (books + loanN) + ' 笔', cls: 'st-ready', empty: false };
+    }
     if (n.onLoan > 0) return { label: '在借 ' + n.onLoan + ' 本', cls: 'st-ready', empty: false };
     if (n.total > 0) return { label: '都还完了', cls: 'st-dim', empty: false };
     return { label: '', cls: '', empty: true };

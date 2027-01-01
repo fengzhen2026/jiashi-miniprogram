@@ -14,3 +14,16 @@
 .bw-nobook { display: block; font-size: 22rpx; color: var(--label-4); padding-top: 14rpx; border-top: 1rpx dashed var(--hairline); margin-top: 10rpx; }
 .bw-foot { display: block; font-size: 21rpx; color: var(--label-4); line-height: 1.6; margin-top: 8rpx; }
 .bw-sheet-tip { display: block; font-size: 21rpx; color: var(--label-3); line-height: 1.6; margin-top: 4rpx; }
+
+/* 借出 / 借入分区 */
+.bw-none { padding: 26rpx 0 14rpx; text-align: center; }
+.bw-none-t { display: block; font-size: 26rpx; color: var(--label-3); }
+.bw-loan-hd { display: flex; align-items: center; justify-content: space-between; margin: 24rpx 0 12rpx; }
+.bw-loan-hd-l { flex: 1; min-width: 0; margin-right: 16rpx; }
+.bw-loan-title { display: block; font-size: 28rpx; font-weight: 700; color: var(--label-1); }
+.bw-loan-sub { display: block; font-size: 21rpx; color: var(--label-3); margin-top: 4rpx; }
+.bw-loan-tag { margin-left: 0; margin-right: 10rpx; }
+.bw-loan-ico { width: 64rpx; height: 64rpx; border-radius: 16rpx; font-size: 26rpx; }
+.bw-ico-in { background: #eaf2ff; color: #1d5fbf; }
+.bw-ico-out { background: #fff4e5; color: #b45309; }
+.bw-loan-empty { border-top: none; text-align: center; padding: 22rpx 0; margin-top: 0; }
