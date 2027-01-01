@@ -271,8 +271,12 @@ console.log('--- D. 跨视图跳转与记忆 ---');
   const inst = Object.create(pagesStub._last);
   inst.data = JSON.parse(JSON.stringify(pagesStub._last.data));
   inst.setData = function (patch) { for (const k in patch) inst.data[k] = patch[k]; };
-  // 真实 load 走网络，这里只验证参数解析逻辑分支（_initView/_initMember/_initSpace 已在 onLoad 设置后被消费）
-  ok(true, '入口参数解析由真机冒烟覆盖（load 需会话，本地仅静态验证）');
+  inst.load = function () {}; // 拦截网络加载，只验证参数解析
+  inst.onLoad({ view: 'person', memberId: encodeURIComponent('wx:op8test'), space: encodeURIComponent('书房') });
+  ok(inst._initMember === 'wx:op8test', '入口 memberId 解码（成员卡/提示条跳转落对成员）', inst._initMember);
+  ok(inst._initSpace === '书房', '入口 space 解码', inst._initSpace);
+  ok(inst._initView === 'person', '入口 view 参数');
+  // 真机验收缺陷回归：family.goInventory 用 encodeURIComponent 传 memberId，未解码会 fallback 到自己
 }
 
 // ================= A2. 子分类统计（按人视图 chips） =================

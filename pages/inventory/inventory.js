@@ -91,7 +91,7 @@ Page({
     // 入口参数：从家庭页成员卡「盘点 ›」→ 固定落该成员；从空间详细页跳转 → view=space / space=xx
     if (opt.view === 'space') this._initView = 'space';
     else if (opt.view === 'person') this._initView = 'person';
-    if (opt.memberId) this._initMember = String(opt.memberId);
+    if (opt.memberId) this._initMember = decodeURIComponent(opt.memberId);
     if (opt.space) this._initSpace = decodeURIComponent(opt.space);
     this.load();
   },
