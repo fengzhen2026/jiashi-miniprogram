@@ -48,6 +48,8 @@
 .st-plan { background: var(--bg-sunken); color: var(--label-3); }
 /* 到期警示签（30 天内到期 N>0） */
 .st-warn { background: var(--danger-subtle); color: var(--danger); font-weight: 600; }
+/* 已过期签（优先级最高，实心红底反白，压过浅红警示签） */
+.st-overdue { background: var(--danger); color: #ffffff; font-weight: 600; }
 /* 「都还完了」弱状态签（在借 0 但有历史，留上层） */
 .st-dim { background: var(--bg-sunken); color: var(--label-3); font-weight: 500; }
 /* 空卡邀请 CTA（浅灰实底 + 定制动词文案，与虚线边框组合成「待开启区」） */

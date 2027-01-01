@@ -47,7 +47,7 @@ function countBorrow(items, tasks) {
   return { total: cards.length, onLoan: onLoan };
 }
 
-// 到期计数：total=所有带 expireAt 的信息条目；soon=未来 30 天内（含今天，不含已过期）
+// 到期计数：total=所有带 expireAt 的信息条目；soon=未来 30 天内（含今天）；overdue=已过期（days<0，优先于 soon 展示）
 // expireAt 兼容两种形态：日期字符串（线上 rowToItem 口径，如 '2027-01-31'）与数字时间戳
 function expireDaysOf(expireAt, now) {
   if (!expireAt) return null;
@@ -63,14 +63,16 @@ function expireDaysOf(expireAt, now) {
   return isNaN(days) ? null : days;
 }
 function countExpire(items, now) {
-  let total = 0, soon = 0;
+  let total = 0, soon = 0, overdue = 0;
   (items || []).forEach(function (it) {
     if (!it || it.type !== 'info' || !it.expireAt) return;
     total++;
     const days = expireDaysOf(it.expireAt, now);
-    if (days !== null && days >= 0 && days <= 30) soon++;
+    if (days === null) return;
+    if (days < 0) overdue++;
+    else if (days <= 30) soon++;
   });
-  return { total: total, soon: soon };
+  return { total: total, soon: soon, overdue: overdue };
 }
 
 // 胶囊三态：空 = CTA 邀请（empty:true）；borrow 双口径特殊（在借 0 但有历史 → 「都还完了」弱签留上层）
@@ -84,6 +86,8 @@ function sceneChip(key, c) {
   }
   if (key === 'lottery') return n.total > 0 ? { label: n.total + ' 个编号', cls: 'st-ready', empty: false } : { label: '', cls: '', empty: true };
   if (key === 'expire') {
+    // 过期优先：已过期条目是最该被看见的，用实心红签压过 30 天内浅红签与普通蓝签
+    if (n.overdue > 0) return { label: '已过期 ' + n.overdue + ' 件', cls: 'st-overdue', empty: false };
     if (n.soon > 0) return { label: '30 天内到期 ' + n.soon, cls: 'st-warn', empty: false };
     if (n.total > 0) return { label: n.total + ' 件', cls: 'st-ready', empty: false };
     return { label: '', cls: '', empty: true };

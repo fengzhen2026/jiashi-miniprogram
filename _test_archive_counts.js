@@ -116,9 +116,15 @@ ok(cb0.total === 3 && cb0.onLoan === 0, 'B4 全还完：total=3 onLoan=0（双�
   const items = [mkStr(0), mkStr(29), mkStr(30), mkStr(31), mkStr(-5), mkStr(45), mkNum(10), { type: 'item', expireAt: now }, {}];
   const ce = arch.countExpire(items, now);
   // days 口径=expireLabel（due 日 T23:59:59 距今 0 点的自然日差）：同日=1、29 天后=30、30 天后=31 不计
-  ok(ce.total === 7 && ce.soon === 3, 'B5 到期分层：同日/29 天/时间戳10 计 soon、31 天与过期不计、非 info 不计（字符串+数字双形态）', ce);
+  ok(ce.total === 7 && ce.soon === 3 && ce.overdue === 1, 'B5 到期分层：同日/29 天/时间戳10 计 soon、31 天不计、过期单列 overdue、非 info 不计（字符串+数字双形态）', ce);
   const ceEmpty = arch.countExpire([], now);
-  ok(ceEmpty.total === 0 && ceEmpty.soon === 0, 'B6 空列表到期计数 0/0');
+  ok(ceEmpty.total === 0 && ceEmpty.soon === 0 && ceEmpty.overdue === 0, 'B6 空列表到期计数 0/0/0');
+  // B7 仅过期无 soon：overdue 独立计数，不与 soon 混
+  const onlyOver = arch.countExpire([mkStr(-30), mkStr(-1), mkNum(60), mkStr(45)], now);
+  ok(onlyOver.total === 4 && onlyOver.soon === 1 && onlyOver.overdue === 1, 'B7 过期单列 overdue 不进 soon（含 31 天外与数字时间戳混合形态）', onlyOver);
+  // B8 过期边界严格沿用 home.expireLabel 的 days（t=到期日T23:59:59 起算）：days<0 才算已过期；昨天到期=days 0 归 soon（浅红）
+  const edge = arch.countExpire([mkStr(-2), mkStr(-1), mkStr(0)], now);
+  ok(edge.overdue === 1 && edge.soon === 2, 'B8 过期边界与 expireLabel 对齐（前天过期计 overdue；昨/今天到期仍归 soon）', edge);
 }
 
 // ===== C. 胶囊三态 =====
@@ -137,6 +143,15 @@ ok(chipOf('lottery', { total: 3 }).label === '3 个编号', 'C5 摇号签');
   const b = chipOf('expire', { total: 5, soon: 0 });
   ok(b.label === '5 件' && b.cls === 'st-ready', 'C7 到期蓝签分层');
   ok(chipOf('expire', { total: 0, soon: 0 }).empty === true, 'C8 到期空 → CTA');
+  // C6b 过期优先：overdue>0 压过 soon，用实心红签 st-overdue
+  const o1 = chipOf('expire', { total: 5, soon: 2, overdue: 1 });
+  ok(o1.label === '已过期 1 件' && o1.cls === 'st-overdue' && !o1.empty, 'C6b 过期优先压过 30 天内（实心红签）', o1);
+  const o2 = chipOf('expire', { total: 5, soon: 0, overdue: 3 });
+  ok(o2.label === '已过期 3 件' && o2.cls === 'st-overdue', 'C6c 仅过期 → 已过期 N 件 st-overdue', o2);
+  const o3 = chipOf('expire', { total: 5, soon: 0, overdue: 0 });
+  ok(o3.label === '5 件' && o3.cls === 'st-ready', 'C7b overdue=0 回退蓝签（无过期时行为不变）', o3);
+  const o4 = chipOf('expire', { total: 5, soon: 2 });
+  ok(o4.label === '30 天内到期 2' && o4.cls === 'st-warn', 'C7c 未传 overdue 字段兼容旧调用（回退 soon 红签）', o4);
 }
 ok(chipOf('gift', { total: 12 }).label === '12 笔', 'C9 压岁钱签');
 ok(chipOf('bills', { total: 5 }).label === '5 个', 'C10 账单签');
