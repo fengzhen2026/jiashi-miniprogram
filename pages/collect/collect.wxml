@@ -46,8 +46,8 @@
     <block wx:else>
       <text class="birthday-entry-icon">🎂</text>
       <view class="birthday-entry-text">
-        <text class="birthday-entry-title">记一个生日</text>
-        <text class="birthday-entry-sub">每年自动提醒 · 支持农历 · 按关系设隐私</text>
+        <text class="birthday-entry-title">记个日子</text>
+        <text class="birthday-entry-sub">每年自动提醒 · 支持农历 · 生日/纪念日</text>
       </view>
       <text class="birthday-entry-arrow">›</text>
     </block>

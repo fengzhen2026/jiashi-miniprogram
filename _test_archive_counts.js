@@ -61,7 +61,7 @@ eq(arch.SCENES.length, 7, 'A1 场景卡仍为 7 张');
 ok(arch.SCENES.every((s) => s.status === 'ready' && s.url), 'A2 全部 ready 且有 url（兼容 T8n/T7k/T6j）');
 const CTA_MAP = {};
 arch.SCENES.forEach((s) => { CTA_MAP[s.key] = s.emptyCta; });
-eq(CTA_MAP.birthday, '+ 记生日', 'A3 生日 CTA');
+eq(CTA_MAP.birthday, '+ 记个日子', 'A3 重要日子 CTA');
 eq(CTA_MAP.borrow, '+ 添加借阅卡', 'A4 借阅卡 CTA');
 eq(CTA_MAP.lottery, '+ 记摇号编号', 'A5 摇号 CTA');
 eq(CTA_MAP.expire, '+ 记到期日', 'A6 到期 CTA');
@@ -123,7 +123,7 @@ ok(cb0.total === 3 && cb0.onLoan === 0, 'B4 全还完：total=3 onLoan=0（双�
 
 // ===== C. 胶囊三态 =====
 function chipOf(key, c) { const ch = arch.sceneChip(key, c); return ch; }
-ok(chipOf('birthday', { total: 4 }).label === '4 人' && chipOf('birthday', { total: 4 }).cls === 'st-ready' && !chipOf('birthday', { total: 4 }).empty, 'C1 生日数量签');
+ok(chipOf('birthday', { total: 4 }).label === '4 个日子' && chipOf('birthday', { total: 4 }).cls === 'st-ready' && !chipOf('birthday', { total: 4 }).empty, 'C1 生日数量签');
 ok(chipOf('borrow', { total: 3, onLoan: 2 }).label === '在借 2 本', 'C2 借阅在借签');
 {
   const ch = chipOf('borrow', { total: 3, onLoan: 0 });

@@ -1,10 +1,10 @@
 <view class="page-bd">
   <view class="bd-top">
     <view class="bd-head">
-      <text class="bd-title">全家的生日</text>
+      <text class="bd-title">全家的日子</text>
       <text class="bd-sub">按临近顺序排序；点一条看详情或改日期</text>
     </view>
-    <view class="bd-add" hover-class="bd-add-hover" bindtap="goAdd">＋ 记一个生日</view>
+    <view class="bd-add" hover-class="bd-add-hover" bindtap="goAdd">＋ 记个日子</view>
   </view>
 
   <view wx:if="{{viewState === 'loading'}}" class="bd-empty">正在加载…</view>
@@ -22,6 +22,7 @@
       <view class="bd-main">
         <view class="bd-line1">
           <text class="bd-name">{{item.title}}</text>
+          <text wx:if="{{item.typeTag}}" class="bd-rel bd-type">{{item.typeTag}}</text>
           <text wx:if="{{item.rel}}" class="bd-rel">{{item.rel}}</text>
         </view>
         <text class="bd-line2">{{item.dateText}}{{item.vis ? ' · ' + item.vis : ''}}</text>
@@ -30,10 +31,10 @@
     </view>
 
     <view wx:if="{{legacy.length}}" class="bd-legacy">
-      <text class="bd-legacy-title">这些像是以前的生日记录，还没标过</text>
+      <text class="bd-legacy-title">这些像是以前记的日子，还没归类</text>
       <view wx:for="{{legacy}}" wx:key="id" class="bd-legacy-row">
         <text class="bd-legacy-name">{{item.title}}</text>
-        <view class="bd-legacy-btn" data-id="{{item.id}}" catchtap="markBirthday">标为生日</view>
+        <view class="bd-legacy-btn" data-id="{{item.id}}" catchtap="markBirthday">标为重要日子</view>
       </view>
     </view>
   </block>
@@ -43,7 +44,7 @@
   </view>
 
   <view wx:else class="bd-empty">
-    <text>还没有记过生日</text>
-    <text class="bd-empty-sub">点上面「＋ 记一个生日」，填公历或农历都行</text>
+    <text>还没有记过重要日子</text>
+    <text class="bd-empty-sub">点上面「＋ 记个日子」，填公历或农历都行</text>
   </view>
 </view>

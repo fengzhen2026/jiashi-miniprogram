@@ -105,7 +105,7 @@ console.log('--- A. 按人视图渲染 ---');
   const archG1 = d.pArchives.filter(x => x.id === 'g1')[0];
   ok(archG1 && archG1.kindLabel === '礼薄', '礼薄 kindLabel');
   const archT2 = d.pArchives.filter(x => x.id === 't2')[0];
-  ok(archT2 && archT2.kindLabel === '生日' && archT2.title === '女儿的生日', '生日条目进档案区');
+  ok(archT2 && archT2.kindLabel === '重要日子' && archT2.title === '女儿的生日', '生日条目进档案区');
   ok(d.summaryText.indexOf('属于 女儿') === 0 && d.summaryText.indexOf('物品 1') > 0 && d.summaryText.indexOf('档案 4') > 0, '摘要文案含分项', d.summaryText);
   ok(d.itemSpaceChips.length === 1 && d.itemSpaceChips[0].space === '书房' && d.itemSpaceChips[0].n === 1, '女儿物品空间 chips = 书房 1', d.itemSpaceChips);
   ok(d.pItems[0].sub.indexOf('书房') === 0 && d.pItems[0].sub.indexOf('书桌第二层') > 0, '物品副文案=空间·细位', d.pItems[0].sub);
@@ -290,7 +290,7 @@ console.log('--- A2. 子分类统计 chips（按人） ---');
   ok(d.itemCatChips.length === 1 && d.itemCatChips[0].cat === '书籍' && d.itemCatChips[0].n === 1 && !d.itemCatChips[0].active, '女儿物品分类 chips = 书籍 1', d.itemCatChips);
   ok(d.infoCatChips.length === 1 && d.infoCatChips[0].cat === '证件' && d.infoCatChips[0].n === 1, '女儿信息分类 chips = 证件 1', d.infoCatChips);
   const archCats = d.archiveCatChips.map(c => c.cat + ':' + c.n);
-  ok(archCats.indexOf('礼薄:2') === 0 && archCats.indexOf('课表:1') > 0 && archCats.indexOf('生日:1') > 0, '女儿档案子类 chips = 礼薄2 领先（投影层 category 归一生效）', archCats);
+  ok(archCats.indexOf('礼薄:2') === 0 && archCats.indexOf('课表:1') > 0 && archCats.indexOf('重要日子:1') > 0, '女儿档案子类 chips = 礼薄2 领先（投影层 category 归一生效）', archCats);
 }
 
 // 点选过滤 + 再点取消
@@ -345,7 +345,7 @@ console.log('--- A3. 按位置总览分类构成 ---');
   const t = p.data.composeText || '';
   ok(t.indexOf('物品：') >= 0 && t.indexOf('书籍 1') >= 0 && t.indexOf('工具 1') >= 0 && t.indexOf('未分类 1') >= 0, '构成行含物品三分类', t);
   ok(t.indexOf('信息：证件 1') >= 0, '构成行含信息分类', t);
-  ok(t.indexOf('档案：礼薄 2') >= 0 && t.indexOf('摇号 1') >= 0 && t.indexOf('生日 1') >= 0 && t.indexOf('账单 1') >= 0 && t.indexOf('课表 1') >= 0, '构成行档案子类齐全（礼薄 2 领先）', t);
+  ok(t.indexOf('档案：礼薄 2') >= 0 && t.indexOf('摇号 1') >= 0 && t.indexOf('重要日子 1') >= 0 && t.indexOf('账单 1') >= 0 && t.indexOf('课表 1') >= 0, '构成行档案子类齐全（礼薄 2 领先）', t);
   ok(t.indexOf('衣物') < 0, '软删条目不进构成行', t);
 }
 
@@ -382,7 +382,7 @@ function eq2(a, b, name) { ok(a === b, name, { got: a, want: b }); }
   ['gift', 'lottery', 'course', 'bill', 'birthday'].forEach(function (k) {
     ok(KL && KL[k] === pi.ARCHIVE_CATEGORY[k], 'KIND_LABEL.' + k + ' 与投影 ARCHIVE_CATEGORY 一致', KL && KL[k]);
   });
-  eq2(pageMod.ARCHIVE_CAT_TEXT, '礼薄 / 摇号 / 课表 / 账单 / 生日', 'archiveCatText 由 ARCHIVE_CATEGORY 派生');
+  eq2(pageMod.ARCHIVE_CAT_TEXT, '礼薄 / 摇号 / 课表 / 账单 / 重要日子', 'archiveCatText 由 ARCHIVE_CATEGORY 派生');
 }
 console.log('========================================');
 console.log('TOTAL: ' + (pass + fail) + '  PASS: ' + pass + '  FAIL: ' + fail);

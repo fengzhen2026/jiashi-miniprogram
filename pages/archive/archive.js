@@ -10,7 +10,7 @@ const scheduleStore = require('../../utils/schedule-store');
 const lotteryStore = require('../../utils/lottery-store');
 
 const SCENES = [
-  { key: 'birthday', icon: '🎂', name: '生日', desc: '全家生日，提前提醒', status: 'ready', emptyCta: '+ 记生日', url: '/pages/archive-birthday/archive-birthday' },
+  { key: 'birthday', icon: '🎂', name: '重要日子', desc: '生日 · 纪念日 · 升学节点', status: 'ready', emptyCta: '+ 记个日子', url: '/pages/archive-birthday/archive-birthday' },
   { key: 'borrow', icon: '📚', name: '借阅卡', desc: '证号 · 在借的书 · 应还日', status: 'ready', emptyCta: '+ 添加借阅卡', url: '/pages/archive-borrow/archive-borrow' },
   { key: 'lottery', icon: '🎲', name: '摇号记录', desc: '编号 · 摇号日 · 结果状态', status: 'ready', emptyCta: '+ 记摇号编号', url: '/pages/archive-lottery/archive-lottery' },
   { key: 'expire', icon: '⏰', name: '到期提醒', desc: '驾照 · 年检 · 护照 · 卡券', status: 'ready', emptyCta: '+ 记到期日', url: '/pages/archive-expire/archive-expire' },
@@ -24,7 +24,7 @@ const ORDER_CACHE_KEY = 'jiashi_archive_order_v1';
 
 // ===== 纯函数（导出供测试）=====
 
-// 生日计数：与子页口径一致——kind='birthday' 且未完成/未婉拒（legacy 无 kind 的不计）
+// 重要日子计数：与子页口径一致——kind='birthday'（含 meta.eventType 四类）且未完成/未婉拒（legacy 无 kind 的不计）
 function countBirthday(tasks) {
   let n = 0;
   (tasks || []).forEach(function (t) {
@@ -76,7 +76,7 @@ function countExpire(items, now) {
 // 胶囊三态：空 = CTA 邀请（empty:true）；borrow 双口径特殊（在借 0 但有历史 → 「都还完了」弱签留上层）
 function sceneChip(key, c) {
   const n = c || {};
-  if (key === 'birthday') return n.total > 0 ? { label: n.total + ' 人', cls: 'st-ready', empty: false } : { label: '', cls: '', empty: true };
+  if (key === 'birthday') return n.total > 0 ? { label: n.total + ' 个日子', cls: 'st-ready', empty: false } : { label: '', cls: '', empty: true };
   if (key === 'borrow') {
     if (n.onLoan > 0) return { label: '在借 ' + n.onLoan + ' 本', cls: 'st-ready', empty: false };
     if (n.total > 0) return { label: '都还完了', cls: 'st-dim', empty: false };

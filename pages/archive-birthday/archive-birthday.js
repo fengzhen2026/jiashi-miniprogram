@@ -1,5 +1,6 @@
-// 档案 · 生日：只读 tasks 投影（kind='birthday'），不回写、不迁移生日数据（A-2）。
-// 识别只认 kind；旧行 kind 为空但标题含「生日」→ 给「标为生日」手动兜底（A-1 / A-7）。
+// 档案 · 重要日子：只读 tasks 投影（kind='birthday'，meta.eventType 区分四类），不回写、不迁移（A-2）。
+// 识别只认 kind；旧行 kind 为空但标题含「生日」→ 给「标为重要日子」手动兜底（A-1 / A-7）。
+// meta.eventType 缺省（存量）按 birthday 渲染，行为零变化。
 const store = require('../../utils/store');
 const lunar = require('../../utils/lunar');
 const taskStore = store.createTaskStore();
@@ -8,6 +9,8 @@ const REL_LABEL = {
   self: '自己', spouse: '配偶', child: '孩子', parent: '父母',
   friend: '朋友/闺蜜', colleague: '同事/领导', other: '其他',
 };
+// 非生日类型的行内小标（生日行沿用 rel 标签，不加 typeTag）
+const TYPE_LABEL = { anniversary: '纪念日', memorial: '忌日', other: '其他' };
 
 function startOfToday() {
   const d = new Date();
@@ -71,6 +74,8 @@ Page({
         const nb = nextBirthday(t, now);
         const meta = t.meta || {};
         const rel = REL_LABEL[meta.relation || t.relation] || '';
+        const evType = meta.eventType || 'birthday';
+        const typeTag = evType !== 'birthday' && TYPE_LABEL[evType] ? TYPE_LABEL[evType] : '';
         let dateText = '';
         if (nb && nb.lunar) dateText = '每年农历' + nb.lunarMonth + '月' + nb.lunarDay + '日';
         else if (nb) dateText = nb.month + '月' + nb.day + '日';
@@ -80,6 +85,7 @@ Page({
           title: t.title || '',
           initial: (t.title || '生').charAt(0),
           rel: rel,
+          typeTag: typeTag,
           dateText: dateText,
           days: days,
           whenText: !nb ? '' : (days === 0 ? '今天' : (days === 1 ? '明天' : '还有 ' + days + ' 天')),
@@ -109,17 +115,17 @@ Page({
     wx.navigateTo({ url: '/pages/detail/detail?id=' + encodeURIComponent(id) });
   },
 
-  // 兜底：旧行手动标为生日（一次性写 kind + 空 meta；不回填假数据）
+  // 兜底：旧行手动标为重要日子（一次性写 kind + 空 meta；不回填假数据）
   markBirthday(e) {
     const id = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '';
     if (!id) return;
     const self = this;
     Promise.resolve(taskStore.update(id, {
       kind: 'birthday',
-      meta: { relation: '', calendarType: 'solar', lunarMonth: 0, lunarDay: 0, isLeapMonth: false, advanceDays: 0 },
+      meta: { eventType: 'birthday', relation: '', calendarType: 'solar', lunarMonth: 0, lunarDay: 0, isLeapMonth: false, advanceDays: 0 },
     })).then(function (r) {
       if (r && r.error) { wx.showToast({ title: '没保存成功，请再试一次', icon: 'none' }); return; }
-      wx.showToast({ title: '已标为生日', icon: 'success' });
+      wx.showToast({ title: '已标为重要日子', icon: 'success' });
       self.load();
     }).catch(function () {
       wx.showToast({ title: '没保存成功，请再试一次', icon: 'none' });

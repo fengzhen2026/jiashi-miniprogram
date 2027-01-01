@@ -45,6 +45,8 @@
 .bd-line1 { display: flex; align-items: center; }
 .bd-name { font-size: 29rpx; font-weight: 600; color: var(--label-1); margin-right: 12rpx; }
 .bd-rel { font-size: 21rpx; color: var(--label-2); background: var(--bg-sunken); border-radius: 8rpx; padding: 2rpx 10rpx; }
+/* 非生日类型小标（纪念日/忌日/其他）：品牌浅底与关系/生日标签区分 */
+.bd-type { color: var(--brand); background: var(--brand-subtle); }
 .bd-line2 { display: block; font-size: 23rpx; color: var(--label-3); margin-top: 8rpx; }
 .bd-when {
   flex: none;

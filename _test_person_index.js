@@ -162,7 +162,7 @@ ok(!g1.archives.some(e => e.id === 't7'), '派生待办不重复计入档案');
 eq(eG1.category, '礼薄', '礼薄 category 归一');
 eq(eB1.category, '账单', '账单 category 归一');
 eq(eS1.category, '课表', '课表 category 归一');
-eq(eT4.category, '生日', '生日 category 归一');
+eq(eT4.category, '重要日子', '重要日子 category 归一');
 const eL1 = idx.familyGroup.archives.find(e => e.id === 'l1') || g1.archives.find(e => e.id === 'l1');
 eq(eL1 && eL1.category, '摇号', '摇号 category 归一');
 
@@ -212,7 +212,7 @@ eq(AC && AC.gift, '礼薄', 'ARCHIVE_CATEGORY.gift');
 eq(AC && AC.lottery, '摇号', 'ARCHIVE_CATEGORY.lottery');
 eq(AC && AC.course, '课表', 'ARCHIVE_CATEGORY.course');
 eq(AC && AC.bill, '账单', 'ARCHIVE_CATEGORY.bill');
-eq(AC && AC.birthday, '生日', 'ARCHIVE_CATEGORY.birthday');
+eq(AC && AC.birthday, '重要日子', 'ARCHIVE_CATEGORY.birthday');
 ok(!('item' in (AC || {})) && !('info' in (AC || {})), 'ARCHIVE_CATEGORY 不含 item/info（页面 Object.assign 前置约束）');
 
 console.log('\n===== ' + pass + ' passed, ' + fail + ' failed =====');

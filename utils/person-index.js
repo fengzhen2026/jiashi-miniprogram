@@ -14,7 +14,8 @@ var GONE_ID = '__gone__';
 function norm(s) { return String(s === null || s === undefined ? '' : s).trim().toLowerCase(); }
 
 // 档案 kind → 展示分类（唯一权威定义；盘点页 KIND_LABEL 与档案分区副标题均由此派发，勿在页面重写）
-var ARCHIVE_CATEGORY = { gift: '礼薄', lottery: '摇号', course: '课表', bill: '账单', birthday: '生日' };
+// 档案子分类归一（唯一权威）：kind → 展示分类；birthday 已泛化为「重要日子」（含纪念日/忌日/其他）
+var ARCHIVE_CATEGORY = { gift: '礼薄', lottery: '摇号', course: '课表', bill: '账单', birthday: '重要日子' };
 
 function isDeleted(e) { return Number(e && e.deletedAt) > 0; }
 
