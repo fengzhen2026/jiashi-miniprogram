@@ -46,5 +46,13 @@
 .st-ready { background: var(--brand-subtle); color: var(--brand); font-weight: 600; }
 .st-soon { background: var(--bg-sunken); color: var(--label-3); }
 .st-plan { background: var(--bg-sunken); color: var(--label-3); }
+/* 到期警示签（30 天内到期 N>0） */
+.st-warn { background: var(--danger-subtle); color: var(--danger); font-weight: 600; }
+/* 「都还完了」弱状态签（在借 0 但有历史，留上层） */
+.st-dim { background: var(--bg-sunken); color: var(--label-3); font-weight: 500; }
+/* 空卡邀请 CTA（浅灰实底 + 定制动词文案，与虚线边框组合成「待开启区」） */
+.st-cta { background: var(--bg-sunken); color: var(--label-2); font-weight: 500; }
+/* 空卡虚线边框：实线=有数据、虚线=待填充，卡片级区分信号 */
+.scene-empty { border: 3rpx dashed #b7c0d4; }
 
 .a-foot { display: block; text-align: center; font-size: 22rpx; color: var(--label-4); margin-top: 12rpx; }

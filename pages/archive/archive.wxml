@@ -8,7 +8,7 @@
     <view
       wx:for="{{scenes}}"
       wx:key="key"
-      class="scene {{item.status === 'ready' ? '' : 'scene-off'}}"
+      class="scene {{item.status === 'ready' ? '' : 'scene-off'}} {{item.empty ? 'scene-empty' : ''}}"
       hover-class="{{item.status === 'ready' ? 'scene-hover' : ''}}"
       data-key="{{item.key}}"
       data-status="{{item.status}}"
@@ -20,9 +20,10 @@
         <text class="sn">{{item.name}}</text>
       </view>
       <text class="sd">{{item.desc}}</text>
-      <text class="st st-{{item.status}}">{{item.statusLabel}}</text>
+      <text wx:if="{{item.empty}}" class="st st-cta">{{item.emptyCta}}</text>
+      <text wx:elif="{{item.chipLabel}}" class="st {{item.chipCls}}">{{item.chipLabel}}</text>
     </view>
   </view>
 
-  <text class="a-foot">7 个场景都已开放，按场景进入就好</text>
+  <text class="a-foot">常用的场景排前面，还没记的随时开始</text>
 </view>
