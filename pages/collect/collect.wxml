@@ -197,14 +197,20 @@
 <!-- 生日录入弹层：关系驱动提醒强度与隐私，公历/农历双模式 -->
 <view wx:if="{{birthdayOpen}}" class="birthday-mask" bindtap="closeBirthday">
   <view class="birthday-card" catchtap="noop">
-    <view class="birthday-hd">记一个生日</view>
+    <view class="birthday-hd">记个日子</view>
     <view class="birthday-tip">每年到日子前提醒你，农历每年自动换算。</view>
 
     <view class="field">
-      <text class="field-label">是谁</text>
-      <input class="field-input" value="{{birthdayForm.name}}" bindinput="onBirthdayName" placeholder="如：朵朵 / 妈妈 / 小雨" placeholder-class="ph" />
+      <text class="field-label">类型</text>
+      <view class="btype-chips">
+        <view wx:for="{{birthdayTypes}}" wx:key="label" class="btype-chip {{birthdayForm.eventTypeIndex === index ? 'sel' : ''}}" data-idx="{{index}}" bindtap="onBirthdayType" hover-class="btype-chip-hover">{{item.label}}</view>
+      </view>
     </view>
     <view class="field">
+      <text class="field-label">{{birthdayForm.nameLabel}}</text>
+      <input class="field-input" value="{{birthdayForm.name}}" bindinput="onBirthdayName" placeholder="{{birthdayForm.placeholder}}" placeholder-class="ph" />
+    </view>
+    <view class="field" wx:if="{{birthdayForm.eventType === 'birthday'}}">
       <text class="field-label">关系</text>
       <picker mode="selector" range="{{birthdayRelations}}" value="{{birthdayForm.relationIndex}}" bindchange="onBirthdayRelation">
         <view class="field-value">{{birthdayRelations[birthdayForm.relationIndex]}} ›</view>
@@ -253,7 +259,7 @@
     </view>
     <view class="birthday-privacy">{{birthdayForm.privacyHint}}</view>
 
-    <button class="dup-btn dup-primary birthday-save" bindtap="saveBirthday">保存生日提醒</button>
+    <button class="dup-btn dup-primary birthday-save" bindtap="saveBirthday">保存提醒</button>
     <button class="dup-btn dup-ghost" bindtap="closeBirthday">取消</button>
   </view>
 </view>

@@ -326,6 +326,17 @@
 .birthday-preview { font-size: var(--fs-footnote); color: var(--brand); padding: 12rpx 0; }
 .birthday-privacy { font-size: var(--fs-footnote); color: var(--label-2); line-height: 1.5; padding: 8rpx 0 16rpx; }
 .birthday-save { margin-top: 16rpx; }
+/* 重要日子类型 chips（四类：生日/纪念日/忌日/其他） */
+.btype-chips { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.btype-chip {
+  height: 56rpx; line-height: 56rpx; padding: 0 24rpx; box-sizing: border-box;
+  border-radius: var(--r-pill);
+  background: var(--bg-elevated);
+  border: 2rpx solid var(--hairline);
+  font-size: var(--fs-footnote); color: var(--label-2);
+}
+.btype-chip.sel { background: var(--brand-subtle); border-color: var(--brand); color: var(--brand); font-weight: var(--fw-bold); }
+.btype-chip-hover { opacity: 0.78; }
 
 /* 添加家人弹层与占位成员标识：虚线边框 + 降饱和头像 + 待加入胶囊三重区分 */
 .owner-chip.guest { background: var(--bg-elevated); border: 2rpx dashed #b8c0cc; }

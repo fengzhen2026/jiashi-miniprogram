@@ -28,6 +28,16 @@ const BIRTHDAY_RELATIONS = [
   { key: 'other', label: '其他', advance: 0, visibility: 'only_me' },
 ];
 
+// 重要日子四类（2027-01-01 重要日子泛化）：生日沿用关系表派生隐私/提前量；
+// 纪念日/忌日/其他只填名称，默认仅自己可见（忌日/其他当天提醒，纪念日提前 3 天）。
+// 缺省（存量任务无 meta.eventType）一律按 birthday 渲染，行为零变化。
+const BIRTHDAY_TYPES = [
+  { key: 'birthday', label: '生日', advance: 0, visibility: '', nameLabel: '是谁', placeholder: '如：朵朵 / 妈妈 / 小雨', hint: '' },
+  { key: 'anniversary', label: '纪念日', advance: 3, visibility: 'only_me', nameLabel: '名称', placeholder: '如：结婚纪念日', hint: '纪念日默认仅自己可见，提前 3 天提醒。' },
+  { key: 'memorial', label: '忌日', advance: 0, visibility: 'only_me', nameLabel: '名称', placeholder: '如：爷爷忌日', hint: '忌日默认仅自己可见，当天提醒。' },
+  { key: 'other', label: '其他', advance: 0, visibility: 'only_me', nameLabel: '名称', placeholder: '如：姐姐入学', hint: '默认仅自己可见，当天提醒。' },
+];
+
 // 可见范围全站统一两档（与家记录入一致）：仅自己 / 家人可见。
 // 历史数据里的 family 档在载入与提交时归一为 core_family，避免出现第三档。
 const VISIBILITY = [
@@ -158,6 +168,7 @@ Page({
     birthdayOpen: false,
     birthdayForm: null,
     birthdayRelations: BIRTHDAY_RELATIONS.map(function (r) { return r.label; }),
+    birthdayTypes: BIRTHDAY_TYPES.map(function (t) { return { key: t.key, label: t.label }; }),
     birthdayCalendars: ['公历', '农历'],
   },
 
@@ -1209,6 +1220,9 @@ Page({
     for (let i = 1; i <= 12; i++) months.push(String(i));
     for (let i = 1; i <= 30; i++) days.push(String(i));
     const init = {
+      eventTypeIndex: 0, eventType: 'birthday',
+      nameLabel: BIRTHDAY_TYPES[0].nameLabel,
+      placeholder: BIRTHDAY_TYPES[0].placeholder,
       name: '', relationIndex: 4, // 默认「朋友/闺蜜」= 最严隐私，用户可改
       calendarType: 'solar', calendarIndex: 0,
       solarDate: y + '-' + m + '-' + d,
@@ -1227,6 +1241,20 @@ Page({
   closeBirthday() { this.setData({ birthdayOpen: false, birthdayForm: null }); },
 
   onBirthdayName(e) { this.setData({ 'birthdayForm.name': e.detail.value }); },
+
+  // 类型 chips（四类）：切换后按类型重置默认隐私与标签/占位文案（生日仍由关系表驱动）
+  onBirthdayType(e) {
+    const idx = parseInt(e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.idx : '', 10);
+    const t = BIRTHDAY_TYPES[idx];
+    if (!t) return;
+    const self = this;
+    this.setData({
+      'birthdayForm.eventTypeIndex': idx,
+      'birthdayForm.eventType': t.key,
+      'birthdayForm.nameLabel': t.nameLabel,
+      'birthdayForm.placeholder': t.placeholder,
+    }, function () { self._syncBirthdayPrivacy(); });
+  },
 
   onBirthdayRelation(e) {
     const idx = parseInt(e.detail.value, 10);
@@ -1267,10 +1295,21 @@ Page({
     });
   },
 
-  // 关系 → 默认可见性（用户仍可手改）
+  // 关系 → 默认可见性（用户仍可手改）；非生日类型走类型常量默认值，不看关系表
   _syncBirthdayPrivacy() {
     const f = this.data.birthdayForm;
     if (!f) return;
+    const type = BIRTHDAY_TYPES[f.eventTypeIndex] || BIRTHDAY_TYPES[0];
+    if (type.key !== 'birthday') {
+      const tvi = VISIBILITY.findIndex(function (v) { return v.key === type.visibility; });
+      this.setData({
+        'birthdayForm.visibilityIndex': tvi < 0 ? 0 : tvi,
+        'birthdayForm.visibility': type.visibility,
+        'birthdayForm.visibilityLabel': VISIBILITY[tvi < 0 ? 0 : tvi].label,
+        'birthdayForm.privacyHint': type.hint,
+      });
+      return;
+    }
     const rel = BIRTHDAY_RELATIONS[f.relationIndex] || BIRTHDAY_RELATIONS[6];
     const vi = VISIBILITY.findIndex(function (v) { return v.key === rel.visibility; });
     const hints = {
@@ -1310,10 +1349,13 @@ Page({
   saveBirthday() {
     const f = this.data.birthdayForm;
     if (!f) return;
+    const type = BIRTHDAY_TYPES[f.eventTypeIndex] || BIRTHDAY_TYPES[0];
+    const isBirthday = type.key === 'birthday';
     const name = String(f.name || '').trim();
-    if (!name) { wx.showToast({ title: '请填写是谁', icon: 'none' }); return; }
+    if (!name) { wx.showToast({ title: isBirthday ? '请填写是谁' : '请填写名称', icon: 'none' }); return; }
 
     const rel = BIRTHDAY_RELATIONS[f.relationIndex] || BIRTHDAY_RELATIONS[6];
+    const advance = isBirthday ? rel.advance : type.advance;
     let dueAt = 0, calendarType = 'solar', lunarMonth = 0, lunarDay = 0, isLeapMonth = false, dueText = '';
     if (f.calendarType === 'lunar') {
       const now = new Date();
@@ -1328,7 +1370,7 @@ Page({
       dueAt = new Date(conv.cYear, conv.cMonth - 1, conv.cDay, 9, 0, 0).getTime();
       dueText = '每年农历' + f.lunarMonth + '月' + f.lunarDay + '日';
     } else {
-      if (!f.solarDate) { wx.showToast({ title: '请选择公历生日', icon: 'none' }); return; }
+      if (!f.solarDate) { wx.showToast({ title: isBirthday ? '请选择公历生日' : '请选择公历日期', icon: 'none' }); return; }
       const parts = String(f.solarDate).split('-').map(Number);
       // 用今年（或明年，若已过）作为投影起点
       const now = new Date();
@@ -1340,9 +1382,13 @@ Page({
     }
 
     const self = this;
+    const title = isBirthday ? name + '生日' : name;
+    const note = isBirthday
+      ? rel.label + '生日 · 提前' + advance + '天提醒'
+      : type.label + ' · ' + (advance > 0 ? '提前' + advance + '天提醒' : '当天提醒');
     taskStore.create({
-      title: name + '生日',
-      note: rel.label + '生日 · 提前' + rel.advance + '天提醒',
+      title: title,
+      note: note,
       assignee: this.meName || '我',
       visibility: f.visibility,
       viewType: 'todo',
@@ -1354,24 +1400,26 @@ Page({
       lunarMonth: lunarMonth,
       lunarDay: lunarDay,
       isLeapMonth: isLeapMonth,
-      relation: rel.key,
-      advanceDays: rel.advance,
+      relation: isBirthday ? rel.key : '',
+      advanceDays: advance,
       // 家庭档案 P1：提前 N 天真正驱动提醒排期（原仅展示不生效）
-      remind: remind.buildLeadRemind(rel.advance),
+      remind: remind.buildLeadRemind(advance),
       // 家庭档案 P0：生日识别键（档案生日列表只认 kind='birthday'）+ 云端可持久化的元数据
+      // 重要日子泛化：kind 保持 'birthday' 不变（零迁移），类型记在 meta.eventType，缺省=birthday
       kind: 'birthday',
       meta: {
-        relation: rel.key,
+        eventType: type.key,
+        relation: isBirthday ? rel.key : '',
         calendarType: calendarType,
         lunarMonth: lunarMonth,
         lunarDay: lunarDay,
         isLeapMonth: isLeapMonth,
-        advanceDays: rel.advance,
+        advanceDays: advance,
       },
       rawText: '',
     }).then(function (result) {
       if (result.error) { wx.showToast({ title: '保存失败', icon: 'none' }); return; }
-      wx.showToast({ title: '生日提醒已保存', icon: 'success' });
+      wx.showToast({ title: isBirthday ? '生日提醒已保存' : '已保存', icon: 'success' });
       self.closeBirthday();
       // 带参直达（来自档案页）：保存成功自动返回上一页，档案页 onShow 重新拉列表刷新
       if (self._birthdayFromArchive && typeof wx.navigateBack === 'function') {
