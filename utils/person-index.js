@@ -13,6 +13,9 @@ var GONE_ID = '__gone__';
 
 function norm(s) { return String(s === null || s === undefined ? '' : s).trim().toLowerCase(); }
 
+// 档案 kind → 展示分类（唯一权威定义；盘点页 KIND_LABEL 与档案分区副标题均由此派发，勿在页面重写）
+var ARCHIVE_CATEGORY = { gift: '礼薄', lottery: '摇号', course: '课表', bill: '账单', birthday: '生日' };
+
 function isDeleted(e) { return Number(e && e.deletedAt) > 0; }
 
 // 可见性：本人全可见；他人「仅自己」不可见；core_family / family 兼容等价（家庭粒度）。
@@ -101,8 +104,7 @@ function buildInventoryIndex(opts) {
   groups[GONE_ID] = newGroup(GONE_ID, null);
 
   function groupOf(gid) { return groups[gid] || groups[FAMILY_ID]; }
-  // 档案子分类归一：kind → 展示分类（与页面 KIND_LABEL 同源口径），供分类 chips 统计复用
-  var ARCHIVE_CATEGORY = { gift: '礼薄', lottery: '摇号', course: '课表', bill: '账单', birthday: '生日' };
+  // 档案子分类归一：kind → 展示分类（唯一权威定义在文件顶部 ARCHIVE_CATEGORY），供分类 chips 统计复用
   function pushArchive(e) {
     e.category = ARCHIVE_CATEGORY[e.kind] || '';
     var g = groupOf(e.belongId); g.counts.archive++; g.archives.push(e);
@@ -302,4 +304,5 @@ module.exports = {
   matchMemberByTitle: matchMemberByTitle,
   buildInventoryIndex: buildInventoryIndex,
   spaceDetailOf: spaceDetailOf,
+  ARCHIVE_CATEGORY: ARCHIVE_CATEGORY,
 };

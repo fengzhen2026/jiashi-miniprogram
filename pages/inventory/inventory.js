@@ -16,10 +16,11 @@ const VIEW_KEY = 'jiashi_inventory_view_v1';
 const MEMBER_KEY = 'jiashi_inventory_member_v1';
 
 // 条目类型 → 展示标签 / 原页面路由（点条目进原模块处理，不在盘点页内改数据）
-const KIND_LABEL = {
-  item: '物品', info: '信息',
-  gift: '礼薄', lottery: '摇号', course: '课表', bill: '账单', birthday: '生日',
-};
+// 档案 5 键由投影层 ARCHIVE_CATEGORY 派发（单源）；禁止在本文件重写档案键，
+// 且 ARCHIVE_CATEGORY 永不添加 item/info 键（会静默覆盖下面两个页面自有值）。
+const KIND_LABEL = Object.assign({ item: '物品', info: '信息' }, pi.ARCHIVE_CATEGORY);
+// 档案分区副标题（WXML sec-sub 数据驱动，同一单源）
+const ARCHIVE_CAT_TEXT = Object.keys(pi.ARCHIVE_CATEGORY).map(function (k) { return pi.ARCHIVE_CATEGORY[k]; }).join(' / ');
 const KIND_ROUTE = {
   item: '/pages/jiacang/jiacang', info: '/pages/jiacang/jiacang',
   gift: '/pages/archive-gift/archive-gift', lottery: '/pages/archive-lottery/archive-lottery',
@@ -64,6 +65,7 @@ Page({
     activeMember: '',
     activeName: '',
     summaryText: '',
+    archiveCatText: ARCHIVE_CAT_TEXT,
     itemSpaceChips: [],
     itemCatChips: [], infoCatChips: [], archiveCatChips: [],
     activeItemCat: '', activeInfoCat: '', activeArchiveCat: '',
@@ -530,3 +532,6 @@ Page({
     wx.stopPullDownRefresh();
   },
 });
+
+// 供测试单源守卫：KIND_LABEL 档案键须与投影层 ARCHIVE_CATEGORY 逐字一致
+module.exports = { KIND_LABEL, ARCHIVE_CAT_TEXT };

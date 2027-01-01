@@ -374,6 +374,16 @@ console.log('--- A4. 空间详细页子分类 ---');
 }
 
 // ================= 汇总 =================
+// ---------- KIND_LABEL 单源守卫：页面档案键须与投影层 ARCHIVE_CATEGORY 逐字一致 ----------
+function eq2(a, b, name) { ok(a === b, name, { got: a, want: b }); }
+{
+  const KL = pageMod.KIND_LABEL;
+  ok(!!KL, '页面导出 KIND_LABEL（单源守卫前提）');
+  ['gift', 'lottery', 'course', 'bill', 'birthday'].forEach(function (k) {
+    ok(KL && KL[k] === pi.ARCHIVE_CATEGORY[k], 'KIND_LABEL.' + k + ' 与投影 ARCHIVE_CATEGORY 一致', KL && KL[k]);
+  });
+  eq2(pageMod.ARCHIVE_CAT_TEXT, '礼薄 / 摇号 / 课表 / 账单 / 生日', 'archiveCatText 由 ARCHIVE_CATEGORY 派生');
+}
 console.log('========================================');
 console.log('TOTAL: ' + (pass + fail) + '  PASS: ' + pass + '  FAIL: ' + fail);
 process.exit(fail ? 1 : 0);

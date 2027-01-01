@@ -205,5 +205,15 @@ eq(empty.totals.item + empty.totals.info + empty.totals.archive + empty.totals.t
 eq(empty.members.length, 4, '空输入成员组仍齐全');
 eq(empty.spaces.length, 0, '空输入无空间');
 
+// ---------- ARCHIVE_CATEGORY 导出守卫（防误删导出 → 页面 kindLabel 静默降级「条目」） ----------
+const AC = pi.ARCHIVE_CATEGORY;
+eq(AC && typeof AC === 'object' ? Object.keys(AC).length : 0, 5, 'ARCHIVE_CATEGORY 导出且恰 5 键');
+eq(AC && AC.gift, '礼薄', 'ARCHIVE_CATEGORY.gift');
+eq(AC && AC.lottery, '摇号', 'ARCHIVE_CATEGORY.lottery');
+eq(AC && AC.course, '课表', 'ARCHIVE_CATEGORY.course');
+eq(AC && AC.bill, '账单', 'ARCHIVE_CATEGORY.bill');
+eq(AC && AC.birthday, '生日', 'ARCHIVE_CATEGORY.birthday');
+ok(!('item' in (AC || {})) && !('info' in (AC || {})), 'ARCHIVE_CATEGORY 不含 item/info（页面 Object.assign 前置约束）');
+
 console.log('\n===== ' + pass + ' passed, ' + fail + ' failed =====');
 if (fail > 0) process.exit(1);

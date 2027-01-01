@@ -77,7 +77,7 @@
 
     <!-- 档案 -->
     <view class="sec" wx:if="{{pArchives.length > 0}}">
-      <view class="sec-head"><text class="sec-title">档案 · {{secCounts.archive}} 项</text><text class="sec-sub">礼薄 / 摇号 / 课表 / 账单 / 生日</text></view>
+      <view class="sec-head"><text class="sec-title">档案 · {{secCounts.archive}} 项</text><text class="sec-sub">{{archiveCatText}}</text></view>
       <view class="chips" wx:if="{{archiveCatChips.length > 0}}">
         <view class="chip {{cs.active ? 'on' : ''}}" wx:for="{{archiveCatChips}}" wx:key="cat" wx:for-item="cs"
               data-sec="archive" data-cat="{{cs.cat}}" bindtap="pickCatChip">{{cs.cat}} {{cs.n}}</view>
