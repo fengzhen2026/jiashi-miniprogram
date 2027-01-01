@@ -59,6 +59,10 @@
   white-space: nowrap;
 }
 .bd-when-soon { background: var(--brand-subtle); color: var(--brand); font-weight: 600; }
+/* 已过的一次性里程碑：弱化胶囊，不与「快到了」抢注意力 */
+.bd-when-past { color: var(--label-3); background: transparent; }
+/* 忌日专属图标：行首色块内居中显示蜡烛（🕯️） */
+.bd-avatar-ico { font-size: 32rpx; line-height: 1; }
 
 .bd-legacy {
   margin-top: 26rpx;

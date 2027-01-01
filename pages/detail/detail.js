@@ -368,8 +368,18 @@ Page({
       }
       doneText = doneAt ? formatTime(doneAt) : '';
     }
+    // 重要日子补充信息：忌日专属图标 + 纪念日/忌日「第 N 周年」（起始年有效且发生年 ≥ 起始年+1）
+    const evMeta = found.meta || {};
+    const evType = found.kind === 'birthday' ? ((evMeta.eventType === 'anniversary' || evMeta.eventType === 'memorial' || evMeta.eventType === 'other') ? evMeta.eventType : 'birthday') : '';
+    let annivText = '';
+    if ((evType === 'anniversary' || evType === 'memorial') && found.dueAt) {
+      annivText = require('../../utils/archive-link').anniversaryText(evType, evMeta.sinceYear, new Date(Number(found.dueAt)).getFullYear());
+    }
+    const eventIcon = evType === 'memorial' ? require('../../utils/archive-link').EVENT_TAG.memorial.icon : '';
     this.setData({
       viewLabel: vm.label, viewClass: vm.cls,
+      annivText: annivText,
+      eventIcon: eventIcon,
       stateLabel: STATE_LABEL[found.state] || found.state,
       doneText: doneText,
       visibilityLabel: VIS_LABEL[found.visibility] || '仅自己',
@@ -796,6 +806,8 @@ Page({
         return taskStore.addLog(self.data.taskId, logText, 'complete', self.realActor().id);
       })
       .then(function () {
+        // 一次性里程碑（重要日子 · 里程碑 eventType=other）：完成即结束，不再排下一次
+        if (require('../../utils/archive-link').isOneTimeEvent(task)) return null;
         if (!task.dueAt) return null;
         // 统一规则引擎：锚点日固定，31 号 / 季度 31 号不漂移；旧数据无 repeatRule 时按 dueAt 懒推断。
         var repeatRule = repeatEngine.parseRepeatRule(task.repeatRule || task.repeat_rule || task.repeat, task.dueAt);
@@ -851,7 +863,9 @@ Page({
           self._nextTask = null;
           self.setData({ nextRemind: null });
         }
-        if (result && result.data && !result.data.conflict) {
+        if (require('../../utils/archive-link').isOneTimeEvent(task)) {
+          wx.showToast({ title: '已完成', icon: 'success' });
+        } else if (result && result.data && !result.data.conflict) {
           wx.showToast({ title: '已完成，下次已排', icon: 'none' });
         } else {
           wx.showToast({ title: '已更新', icon: 'success' });

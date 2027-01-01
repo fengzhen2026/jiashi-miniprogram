@@ -58,7 +58,7 @@
         <text wx:else class="tag tag-gray">{{doneText ? doneText + ' 完成' : '已归档'}}</text>
         <text class="state-badge">{{stateLabel}}</text>
       </view>
-      <text class="detail-title">{{task.title}}</text>
+      <text class="detail-title">{{eventIcon ? eventIcon + ' ' : ''}}{{task.title}}</text>
       <text wx:if="{{task.note}}" class="detail-note">{{task.note}}</text>
 
       <view class="kv"><text class="k">负责人</text><text class="v">{{task.assignee}}{{assigneeVirtual ? "（待加入）" : ""}}</text></view>
@@ -81,6 +81,7 @@
           <!-- 逾期只用「逾期N天」+ danger 色表达一处，不再叠加「已过」胶囊，避免同一信号说两遍 -->
         </view>
       </view>
+      <view wx:if="{{annivText}}" class="kv"><text class="k">周年</text><text class="v">{{annivText}}</text></view>
       <view class="kv">
         <text class="k">地点</text>
         <view class="v trip-wrap">

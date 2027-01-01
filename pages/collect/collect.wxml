@@ -82,6 +82,8 @@
     <view class="draft-head">
       <text class="card-title">待确认草稿</text>
       <text wx:if="{{draft.isTrip}}" class="tag tag-green">已识别行程</text>
+      <text wx:if="{{draft.eventType === 'anniversary'}}" class="tag tag-green">重要日子 · 纪念日</text>
+      <text wx:if="{{draft.eventType === 'memorial'}}" class="tag tag-green">重要日子 · 忌日</text>
       <text wx:if="{{draft.viewType === 'follow_up'}}" class="tag tag-amber">需跟进</text>
       <text wx:if="{{!demoMode}}" class="engine-tag {{draft.engine === 'llm' ? 'engine-llm' : ''}}">{{engineLabel || '快速整理'}}</text>
       <view class="ai-refine-btn {{demoMode ? 'refine-static' : ''}} {{aiBusy || parsing ? 'refine-busy' : ''}}" hover-class="{{demoMode || aiBusy || parsing ? 'none' : 'ai-refine-btn-hover'}}" bindtap="refineWithLLM"><text>{{demoMode ? '仅本地·不上传' : (aiBusy ? '整理中…' : '让 AI 再优化')}}</text></view>
@@ -225,10 +227,15 @@
 
     <block wx:if="{{birthdayForm.calendarType === 'solar'}}">
       <view class="field">
-        <text class="field-label">公历生日</text>
+        <text class="field-label">{{birthdayForm.eventType === 'birthday' ? '公历生日' : '公历日期'}}</text>
         <picker mode="date" value="{{birthdayForm.solarDate}}" start="1930-01-01" end="2100-12-31" bindchange="onBirthdaySolarDate">
           <view class="field-value">{{birthdayForm.solarDate || '请选择'}} ›</view>
         </picker>
+      </view>
+      <!-- 起始年份：仅纪念日/忌日显示（选填），用于「第 N 周年」 -->
+      <view class="field" wx:if="{{birthdayForm.eventType === 'anniversary' || birthdayForm.eventType === 'memorial'}}">
+        <text class="field-label">起始年份（选填）</text>
+        <input class="field-input" type="number" value="{{birthdayForm.sinceYear}}" bindinput="onBirthdaySinceYear" placeholder="如 2018，填了显示第 N 周年" placeholder-class="ph" maxlength="4" />
       </view>
     </block>
     <block wx:else>

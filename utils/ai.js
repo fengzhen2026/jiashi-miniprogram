@@ -65,6 +65,9 @@ function baseDraft(text) {
     trip: null, tripDate: 0, tripWeatherOff: false,
     // 地点推断：显式抽取写入 location；推断结果写独立字段，绝不进 confidence。
     locationInferred: false, locationCandidates: [],
+    // 重要日子（NLP 识别纪念日/忌日）：非空即归档为 kind='birthday' 的重要日子；
+    // sinceYear 为原话里给出的起始年份（如「2018年5月20日 结婚纪念日」），用于「第 N 周年」。
+    eventType: '', sinceYear: 0,
   };
 }
 
@@ -154,6 +157,29 @@ function parseText(raw, ctx) {
   if (/每周|每个周|天天|每天|每月|每季度|每学期|每半年|定期/.test(normalized)) {
     const rm = normalized.match(/每(周[一二三四五六日天]|月|季度|学期|半年|天)/);
     draft.repeat = rm ? '每' + rm[1] : '重复';
+  }
+
+  // 重要日子 NLP 识别：明确日期 + 纪念日/忌日关键词 → 归入家庭档案「重要日子」，
+  // 默认仅自己、每年提醒（纪念日提前 3 天，忌日当天）。没有日期时不归类，避免生成无日期纪念日。
+  if (draft.dueAt) {
+    if (/忌日|祭日|忌辰/.test(normalized)) draft.eventType = 'memorial';
+    else if (/纪念日|纪念周年|周年纪念/.test(normalized)) draft.eventType = 'anniversary';
+  }
+  if (draft.eventType) {
+    draft.repeat = '每年';
+    draft.visibility = 'only_me';
+    const ym = normalized.match(/(?:^|[^\d])(\d{4})\s*年/);
+    if (ym) {
+      const yy = parseInt(ym[1], 10);
+      if (yy >= 1900 && yy <= 2100) draft.sinceYear = yy;
+    }
+    // 去掉「每年」「2018年」等时间前缀残留，标题只留纪念日/忌日名称。
+    draft.title = String(draft.title || '')
+      .replace(/^\s*每年(?:的)?\s*/, '')
+      .replace(/^\s*\d{4}\s*年\s*/, '')
+      .trim();
+    if (!draft.title) draft.title = draft.eventType === 'memorial' ? '忌日' : '纪念日';
+    if (draft.dueText) draft.dueText = '每年' + draft.dueText.replace(/^每年/, '');
   }
 
   // 视图分类
@@ -410,6 +436,23 @@ function parseTime(text, now) {
         ts: at9(d), label: '月初', stripText: mMonthStart[0],
         past: d.getTime() < todayStart.getTime(),
       };
+    }
+  }
+
+  // 8.5) 显式月日（如「5月20日」「5月20号」）：今年未过取今年，已过取明年。
+  // 放在「每月X号 / 下个月X号 / 月底」之后，避免吞掉周期短语里的「月X号」片段。
+  // 前置「每年」不参与匹配（仍由重复规则决定），「2018年」留给重要日子提取起始年份。
+  if (!anchor) {
+    const mMonthDay = text.match(/(?:(\d{4})\s*年\s*)?([零〇一二三四五六七八九十两\d]{1,3})\s*月\s*([零〇一二三四五六七八九十两\d]{1,3})\s*[日号]/);
+    if (mMonthDay) {
+      const mm = cn2num(mMonthDay[2]);
+      const dd = cn2num(mMonthDay[3]);
+      const dim = (mm >= 1 && mm <= 12) ? new Date(now.getFullYear(), mm, 0).getDate() : 0;
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= dim) {
+        let d = new Date(now.getFullYear(), mm - 1, dd);
+        if (d.getTime() < todayStart.getTime()) d = new Date(now.getFullYear() + 1, mm - 1, dd);
+        anchor = { ts: at9(d), label: '', stripText: mMonthDay[0] };
+      }
     }
   }
 

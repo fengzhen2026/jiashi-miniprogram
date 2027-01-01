@@ -25,6 +25,14 @@ const SOURCE_KINDS = ['expire', 'return', 'draw', 'bill', 'course']; // 带 sour
 const KIND_LABEL = { expire: '到期', return: '还书', draw: '摇号', birthday: '生日', bill: '扣费', course: '上课' };
 // 派生待办来源标用小图标：与档案页场景卡一一对应（🗓️ 带 VS16 保证小 tag 内彩色渲染）
 const KIND_ICON = { expire: '⏰', return: '📚', draw: '🎲', birthday: '🎂', bill: '💳', course: '🗓\uFE0F' };
+// 重要日子四类（kind='birthday' 下按 meta.eventType 区分；缺省按 birthday）：
+// 图标用于跟进页来源标与档案列表行（忌日专属 🕯️，带 VS16 保证彩色渲染）；里程碑为一次性节点。
+const EVENT_TAG = {
+  birthday: { icon: '🎂', label: '生日' },
+  anniversary: { icon: '💐', label: '纪念日' },
+  memorial: { icon: '🕯\uFE0F', label: '忌日' },
+  other: { icon: '⭐', label: '里程碑' },
+};
 const LEAD_OPTIONS = [0, 1, 3, 7, 15, 30, 90]; // 提前天数可选项（当天 / 提前1/3/7/15/30/90天）
 
 function isDemoGuard(demo) { return !!demo; }
@@ -88,10 +96,35 @@ function isArchiveTask(t) {
 }
 function archiveTagOf(t) { return isArchiveTask(t) ? '档案' : ''; }
 
+/** 重要日子类型归一：生日 / 纪念日 / 忌日 / 里程碑（存量缺省按生日） */
+function eventTypeOf(t) {
+  const et = t && t.meta && t.meta.eventType;
+  return (et === 'anniversary' || et === 'memorial' || et === 'other') ? et : 'birthday';
+}
+
+/** 一次性里程碑：kind='birthday' 且类型为里程碑（other）→ 完成即结束，不排下一次 */
+function isOneTimeEvent(t) {
+  return !!t && t.kind === 'birthday' && eventTypeOf(t) === 'other';
+}
+
+/** 第 N 周年文案：仅纪念日/忌日且起始年有效、发生年 ≥ 起始年 + 1 时返回；其余返回空串 */
+function anniversaryText(evType, sinceYear, occYear) {
+  if (evType !== 'anniversary' && evType !== 'memorial') return '';
+  const sy = Number(sinceYear) || 0;
+  const oy = Number(occYear) || 0;
+  if (sy < 1900 || oy < sy) return '';
+  const n = oy - sy;
+  return n >= 1 ? ('第 ' + n + ' 周年') : '';
+}
+
 // 跟进页来源标升级：带场景小图标 + kind 文案（「📚 还书」「⏰ 到期」），无图标/文案可用的 kind 回退通用「档案」
 function archiveKindTagOf(t) {
   if (!isArchiveTask(t)) return '';
   const k = (t && t.kind) || '';
+  if (k === 'birthday') {
+    const tag = EVENT_TAG[eventTypeOf(t)] || EVENT_TAG.birthday;
+    return tag.icon + ' ' + tag.label;
+  }
   const icon = KIND_ICON[k];
   const label = KIND_LABEL[k];
   if (!icon || !label) return '档案';
@@ -770,6 +803,10 @@ module.exports = {
   isArchiveTask: isArchiveTask,
   archiveTagOf: archiveTagOf,
   archiveKindTagOf: archiveKindTagOf,
+  EVENT_TAG: EVENT_TAG,
+  eventTypeOf: eventTypeOf,
+  isOneTimeEvent: isOneTimeEvent,
+  anniversaryText: anniversaryText,
   KIND_ICON: KIND_ICON,
   allowedRemindTargets: allowedRemindTargets,
   normalizeRemindTo: normalizeRemindTo,

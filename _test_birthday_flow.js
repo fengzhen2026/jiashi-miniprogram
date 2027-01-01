@@ -57,8 +57,8 @@ ok(p.data.birthdayForm.eventType === 'birthday' && p.data.birthdayForm.eventType
   && p.data.birthdayForm.nameLabel === '是谁',
   'BF2b 默认类型=生日（nameLabel=是谁）', p.data.birthdayForm && { t: p.data.birthdayForm.eventType, l: p.data.birthdayForm.nameLabel });
 ok(Array.isArray(p.data.birthdayTypes) && p.data.birthdayTypes.length === 4
-  && p.data.birthdayTypes.map(function (t) { return t.label; }).join('/') === '生日/纪念日/忌日/其他',
-  'BF2c 类型 chips 四类（生日/纪念日/忌日/其他）', p.data.birthdayTypes);
+  && p.data.birthdayTypes.map(function (t) { return t.label; }).join('/') === '生日/纪念日/忌日/里程碑',
+  'BF2c 类型 chips 四类（生日/纪念日/忌日/里程碑）', p.data.birthdayTypes);
 
 // BF3-BF5 关系→隐私映射
 const relMap = [
@@ -90,7 +90,7 @@ ok(p.data.birthdayForm.eventType === 'memorial' && p.data.birthdayForm.visibilit
 p.onBirthdayType({ currentTarget: { dataset: { idx: 3 } } });
 ok(p.data.birthdayForm.eventType === 'other' && p.data.birthdayForm.visibility === 'only_me'
   && /当天/.test(p.data.birthdayForm.privacyHint),
-  'BF12.2 切其他：仅自己+当天提醒', { v: p.data.birthdayForm.visibility, h: p.data.birthdayForm.privacyHint });
+  'BF12.2 切里程碑：仅自己+当天提醒', { v: p.data.birthdayForm.visibility, h: p.data.birthdayForm.privacyHint });
 p.onBirthdayType({ currentTarget: { dataset: { idx: 0 } } });
 ok(p.data.birthdayForm.eventType === 'birthday' && p.data.birthdayForm.visibility === 'core_family'
   && p.data.birthdayForm.nameLabel === '是谁',
@@ -157,6 +157,75 @@ ok(p.data.birthdayForm.eventType === 'birthday' && p.data.birthdayForm.visibilit
     && /birthdayForm\.eventType === 'birthday'/.test(wxml)
     && /birthdayForm\.placeholder/.test(wxml),
     'BF15 弹层 WXML：类型 chips 接线 + 非生日隐藏关系行 + 占位动态');
+
+  // BF16 起始年份输入：只留数字最多4位；切类型清空
+  const p4 = newPage();
+  p4.openBirthday();
+  p4.onBirthdayType({ currentTarget: { dataset: { idx: 1 } } });
+  p4.onBirthdaySinceYear({ detail: { value: '20a18x' } });
+  ok(p4.data.birthdayForm.sinceYear === '2018', 'BF16a 起始年份只留数字且最多4位', p4.data.birthdayForm.sinceYear);
+  p4.onBirthdayType({ currentTarget: { dataset: { idx: 2 } } });
+  ok(p4.data.birthdayForm.sinceYear === '', 'BF16b 切换类型清空起始年份', p4.data.birthdayForm.sinceYear);
+
+  // BF17 公历日期修复 + 纪念日 sinceYear 落盘（动态选未来日期，避免依赖运行日）
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtYmd(dt) { return dt.getFullYear() + '-' + pad2(dt.getMonth() + 1) + '-' + pad2(dt.getDate()); }
+  const fut = new Date();
+  fut.setMonth(fut.getMonth() + 3);
+  fut.setDate(15);
+  const ymd = fmtYmd(fut);
+  const p5 = newPage();
+  p5.openBirthday();
+  p5.onBirthdayType({ currentTarget: { dataset: { idx: 1 } } });
+  p5.onBirthdayName({ detail: { value: '结婚纪念日-带年' } });
+  p5.onBirthdaySolarDate({ detail: { value: ymd } });
+  p5.onBirthdaySinceYear({ detail: { value: '2018' } });
+  p5.saveBirthday();
+  await new Promise(function (r) { setTimeout(r, 80); });
+  const all2 = (await ts.list()).data || [];
+  const ann2 = all2.find(function (t) { return t.title === '结婚纪念日-带年'; });
+  ok(!!ann2 && ann2.meta.sinceYear === 2018
+    && ann2.dueAt === new Date(fut.getFullYear(), fut.getMonth(), 15, 9, 0, 0).getTime()
+    && ann2.dueText === '每年' + (fut.getMonth() + 1) + '月15日'
+    && ann2.repeat === '每年' && ann2.meta.eventType === 'anniversary' && ann2.meta.oneTime === false,
+    'BF17 纪念日：公历日期投影正确（YYYY-MM-DD）+ sinceYear=2018 落盘',
+    ann2 && { dueAt: ann2.dueAt, want: new Date(fut.getFullYear(), fut.getMonth(), 15, 9, 0, 0).getTime(), dt: ann2.dueText, meta: ann2.meta });
+
+  // BF18 里程碑：一次性/不循环/固定完整日期（已过日期不回卷到明年）/仅自己
+  const past = new Date();
+  past.setDate(past.getDate() - 5);
+  const p6 = newPage();
+  p6.openBirthday();
+  p6.onBirthdayType({ currentTarget: { dataset: { idx: 3 } } });
+  p6.onBirthdayName({ detail: { value: '姐姐入学-里程碑' } });
+  p6.onBirthdaySolarDate({ detail: { value: fmtYmd(past) } });
+  p6.saveBirthday();
+  await new Promise(function (r) { setTimeout(r, 80); });
+  const all3 = (await ts.list()).data || [];
+  const mile = all3.find(function (t) { return t.title === '姐姐入学-里程碑'; });
+  ok(!!mile && mile.kind === 'birthday' && mile.repeat === '' && mile.meta.eventType === 'other'
+    && mile.meta.oneTime === true && mile.meta.sinceYear === 0
+    && mile.dueAt === new Date(past.getFullYear(), past.getMonth(), past.getDate(), 9, 0, 0).getTime()
+    && mile.dueText === past.getFullYear() + '年' + (past.getMonth() + 1) + '月' + past.getDate() + '日'
+    && mile.visibility === 'only_me' && mile.advanceDays === 0 && /一次性/.test(mile.note || ''),
+    'BF18 里程碑：一次性/不循环/固定完整日期/仅自己', mile && { repeat: mile.repeat, meta: mile.meta, dueAt: mile.dueAt, dt: mile.dueText, note: mile.note });
+
+  // BF19 普通生日日期回归：YYYY-MM-DD 的月日投影到未来（修复旧实现把年份当日的缺陷）
+  const p7 = newPage();
+  p7.openBirthday();
+  p7.onBirthdayName({ detail: { value: '探-日期回归' } });
+  p7.onBirthdaySolarDate({ detail: { value: ymd } });
+  p7.saveBirthday();
+  await new Promise(function (r) { setTimeout(r, 80); });
+  const all4 = (await ts.list()).data || [];
+  const bd2 = all4.find(function (t) { return t.title === '探-日期回归生日'; });
+  ok(!!bd2 && bd2.dueAt === new Date(fut.getFullYear(), fut.getMonth(), 15, 9, 0, 0).getTime()
+    && bd2.repeat === '每年' && bd2.dueText === '每年' + (fut.getMonth() + 1) + '月15日',
+    'BF19 生日公历日期投影正确（不再把年份当日用）', bd2 && { dueAt: bd2.dueAt, dt: bd2.dueText });
+
+  // BF20 WXML：起始年份输入接线
+  ok(/onBirthdaySinceYear/.test(wxml) && /birthdayForm\.sinceYear/.test(wxml),
+    'BF20 弹层 WXML：起始年份输入已接线');
 
   console.log('\nRESULT  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

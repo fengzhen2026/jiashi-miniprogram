@@ -143,6 +143,14 @@ function mergeModel(base, obj, ctx, modelId) {
   const repeat = pick(obj.repeat, 12);
   out.repeat = REPEAT_RE.test(repeat) ? repeat : '';
   if (!out.repeat && base.repeat && REPEAT_RE.test(base.repeat)) out.repeat = base.repeat;
+  // 重要日子（NLP 识别的纪念日/忌日）：类型与起始年仅由规则层决定，模型不得改动；
+  // 隐私固定仅自己、每年重复（模型可见性枚举没有「每年」重复词，不锁会被改回 core_family/空）。
+  if (base.eventType === 'anniversary' || base.eventType === 'memorial') {
+    out.eventType = base.eventType;
+    out.sinceYear = Number(base.sinceYear) || 0;
+    out.visibility = 'only_me';
+    out.repeat = '每年';
+  }
 
   const modelNegated = obj.negated === true || obj.negated === 'true';
   out.negated = !!base.negated || modelNegated;

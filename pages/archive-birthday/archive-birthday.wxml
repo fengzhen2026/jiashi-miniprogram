@@ -18,16 +18,16 @@
       data-id="{{item.id}}"
       bindtap="openDetail"
     >
-      <view class="bd-avatar">{{item.initial}}</view>
+      <view class="bd-avatar {{item.icon ? 'bd-avatar-ico' : ''}}">{{item.icon || item.initial}}</view>
       <view class="bd-main">
         <view class="bd-line1">
           <text class="bd-name">{{item.title}}</text>
           <text wx:if="{{item.typeTag}}" class="bd-rel bd-type">{{item.typeTag}}</text>
           <text wx:if="{{item.rel}}" class="bd-rel">{{item.rel}}</text>
         </view>
-        <text class="bd-line2">{{item.dateText}}{{item.vis ? ' · ' + item.vis : ''}}</text>
+        <text class="bd-line2">{{item.dateText}}{{item.annivText ? ' · ' + item.annivText : ''}}{{item.vis ? ' · ' + item.vis : ''}}</text>
       </view>
-      <text class="bd-when {{item.soon ? 'bd-when-soon' : ''}}">{{item.whenText}}</text>
+      <text class="bd-when {{item.soon ? 'bd-when-soon' : ''}} {{item.past ? 'bd-when-past' : ''}}">{{item.whenText}}</text>
     </view>
 
     <view wx:if="{{legacy.length}}" class="bd-legacy">

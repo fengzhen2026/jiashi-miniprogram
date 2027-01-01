@@ -29,13 +29,14 @@ const BIRTHDAY_RELATIONS = [
 ];
 
 // 重要日子四类（2027-01-01 重要日子泛化）：生日沿用关系表派生隐私/提前量；
-// 纪念日/忌日/其他只填名称，默认仅自己可见（忌日/其他当天提醒，纪念日提前 3 天）。
+// 纪念日/忌日/里程碑只填名称，默认仅自己可见（纪念日提前 3 天，忌日/里程碑当天）。
+// 「里程碑」对应 key='other'：一次性节点（升学/入学等），不按年循环，完成即结束。
 // 缺省（存量任务无 meta.eventType）一律按 birthday 渲染，行为零变化。
 const BIRTHDAY_TYPES = [
   { key: 'birthday', label: '生日', advance: 0, visibility: '', nameLabel: '是谁', placeholder: '如：朵朵 / 妈妈 / 小雨', hint: '' },
-  { key: 'anniversary', label: '纪念日', advance: 3, visibility: 'only_me', nameLabel: '名称', placeholder: '如：结婚纪念日', hint: '纪念日默认仅自己可见，提前 3 天提醒。' },
-  { key: 'memorial', label: '忌日', advance: 0, visibility: 'only_me', nameLabel: '名称', placeholder: '如：爷爷忌日', hint: '忌日默认仅自己可见，当天提醒。' },
-  { key: 'other', label: '其他', advance: 0, visibility: 'only_me', nameLabel: '名称', placeholder: '如：姐姐入学', hint: '默认仅自己可见，当天提醒。' },
+  { key: 'anniversary', label: '纪念日', advance: 3, visibility: 'only_me', nameLabel: '名称', placeholder: '如：结婚纪念日', hint: '纪念日默认仅自己可见，提前 3 天提醒；起始年份选填，填了显示第 N 周年。' },
+  { key: 'memorial', label: '忌日', advance: 0, visibility: 'only_me', nameLabel: '名称', placeholder: '如：爷爷忌日', hint: '忌日默认仅自己可见，当天提醒；起始年份选填，填了显示第 N 周年。' },
+  { key: 'other', label: '里程碑', advance: 0, visibility: 'only_me', once: true, nameLabel: '名称', placeholder: '如：姐姐入学', hint: '一次性节点（升学、入学等），仅自己可见、当天提醒，过完不会按年重复。' },
 ];
 
 // 可见范围全站统一两档（与家记录入一致）：仅自己 / 家人可见。
@@ -1224,6 +1225,7 @@ Page({
       nameLabel: BIRTHDAY_TYPES[0].nameLabel,
       placeholder: BIRTHDAY_TYPES[0].placeholder,
       name: '', relationIndex: 4, // 默认「朋友/闺蜜」= 最严隐私，用户可改
+      sinceYear: '', // 纪念日/忌日起始年份（选填，用于「第 N 周年」）
       calendarType: 'solar', calendarIndex: 0,
       solarDate: y + '-' + m + '-' + d,
       lunarMonth: 8, lunarDay: 15, isLeapMonth: false,
@@ -1253,7 +1255,14 @@ Page({
       'birthdayForm.eventType': t.key,
       'birthdayForm.nameLabel': t.nameLabel,
       'birthdayForm.placeholder': t.placeholder,
+      'birthdayForm.sinceYear': '',
     }, function () { self._syncBirthdayPrivacy(); });
+  },
+
+  // 起始年份只留数字，最多 4 位（输入过程允许空串，保存时再校验范围）
+  onBirthdaySinceYear(e) {
+    const v = String(e && e.detail ? e.detail.value : '').replace(/\D/g, '').slice(0, 4);
+    this.setData({ 'birthdayForm.sinceYear': v });
   },
 
   onBirthdayRelation(e) {
@@ -1356,6 +1365,10 @@ Page({
 
     const rel = BIRTHDAY_RELATIONS[f.relationIndex] || BIRTHDAY_RELATIONS[6];
     const advance = isBirthday ? rel.advance : type.advance;
+    const isOnce = !!type.once;
+    // 起始年份：仅纪念日/忌日生效，用于「第 N 周年」；非法/未填按 0（不显示周年文案）
+    const sinceRaw = parseInt(f.sinceYear, 10);
+    const sinceYear = (!isBirthday && !isOnce && sinceRaw >= 1900 && sinceRaw <= 2100) ? sinceRaw : 0;
     let dueAt = 0, calendarType = 'solar', lunarMonth = 0, lunarDay = 0, isLeapMonth = false, dueText = '';
     if (f.calendarType === 'lunar') {
       const now = new Date();
@@ -1368,24 +1381,36 @@ Page({
       if (!conv) { wx.showToast({ title: '日期超出范围', icon: 'none' }); return; }
       calendarType = 'lunar'; lunarMonth = f.lunarMonth; lunarDay = f.lunarDay; isLeapMonth = f.isLeapMonth;
       dueAt = new Date(conv.cYear, conv.cMonth - 1, conv.cDay, 9, 0, 0).getTime();
-      dueText = '每年农历' + f.lunarMonth + '月' + f.lunarDay + '日';
+      dueText = (isOnce ? '农历' : '每年农历') + f.lunarMonth + '月' + f.lunarDay + '日';
     } else {
       if (!f.solarDate) { wx.showToast({ title: isBirthday ? '请选择公历生日' : '请选择公历日期', icon: 'none' }); return; }
+      // picker 返回值固定为 YYYY-MM-DD（旧实现误把年份当下标当「日」用，导致生日日期溢出，
+      // 2027-01-01 重要日子泛化排查时一并修正）：parts = [年, 月, 日]
       const parts = String(f.solarDate).split('-').map(Number);
-      // 用今年（或明年，若已过）作为投影起点
-      const now = new Date();
-      let y = now.getFullYear();
-      let ts = new Date(y, parts[1] - 1, parts[0], 9, 0, 0).getTime();
-      if (ts < now.getTime()) { y += 1; ts = new Date(y, parts[1] - 1, parts[0], 9, 0, 0).getTime(); }
-      dueAt = ts;
-      dueText = '每年' + parts[1] + '月' + parts[0] + '日';
+      const py = parts[0], pm = parts[1], pd = parts[2];
+      if (!(py >= 1900 && py <= 2100 && pm >= 1 && pm <= 12 && pd >= 1 && pd <= 31)) {
+        wx.showToast({ title: '请选择日期', icon: 'none' }); return;
+      }
+      if (isOnce) {
+        // 一次性里程碑：按所选日期的完整年月日，不滚动到明年、不按年循环
+        dueAt = new Date(py, pm - 1, pd, 9, 0, 0).getTime();
+        dueText = py + '年' + pm + '月' + pd + '日';
+      } else {
+        // 年度循环：用今年（若已过则明年）作为下一次投影起点，年份只对纪念日/忌日起始年有意义
+        const now = new Date();
+        let y = now.getFullYear();
+        let ts = new Date(y, pm - 1, pd, 9, 0, 0).getTime();
+        if (ts < now.getTime()) { y += 1; ts = new Date(y, pm - 1, pd, 9, 0, 0).getTime(); }
+        dueAt = ts;
+        dueText = '每年' + pm + '月' + pd + '日';
+      }
     }
 
     const self = this;
     const title = isBirthday ? name + '生日' : name;
     const note = isBirthday
       ? rel.label + '生日 · 提前' + advance + '天提醒'
-      : type.label + ' · ' + (advance > 0 ? '提前' + advance + '天提醒' : '当天提醒');
+      : (type.label + ' · ' + (advance > 0 ? '提前' + advance + '天提醒' : '当天提醒') + (isOnce ? ' · 一次性' : ''));
     taskStore.create({
       title: title,
       note: note,
@@ -1395,7 +1420,7 @@ Page({
       state: 'active',
       dueAt: dueAt,
       dueText: dueText,
-      repeat: '每年',
+      repeat: isOnce ? '' : '每年',
       calendarType: calendarType,
       lunarMonth: lunarMonth,
       lunarDay: lunarDay,
@@ -1415,6 +1440,8 @@ Page({
         lunarDay: lunarDay,
         isLeapMonth: isLeapMonth,
         advanceDays: advance,
+        sinceYear: sinceYear,
+        oneTime: isOnce,
       },
       rawText: '',
     }).then(function (result) {
@@ -1500,6 +1527,22 @@ Page({
     const vt = d.viewType === 'follow_up'
       ? 'follow_up'
       : (isSelf ? 'todo' : 'wait_other');
+    // 重要日子（NLP 识别纪念日/忌日）：落库为档案 kind='birthday'，每年提醒、默认仅自己；
+    // 纪念日提前 3 天，忌日当天；sinceYear 来自原话年份（如「2018年5月20日 结婚纪念日」）。
+    const evType = (d.eventType === 'anniversary' || d.eventType === 'memorial') ? d.eventType : '';
+    const evAdvance = evType === 'anniversary' ? 3 : 0;
+    const finalRepeat = evType ? '每年' : (d.repeat || '');
+    const evMeta = evType ? {
+      eventType: evType,
+      relation: '',
+      calendarType: 'solar',
+      lunarMonth: 0,
+      lunarDay: 0,
+      isLeapMonth: false,
+      advanceDays: evAdvance,
+      sinceYear: Number(d.sinceYear) || 0,
+      oneTime: false,
+    } : {};
     const demo = store.isDemoMode();
     taskStore.create({
       title: d.title.trim(),
@@ -1508,16 +1551,21 @@ Page({
       location: d.location || '',
       assignee: owner,
       assigneeId: assigneeId,
-      visibility: d.visibility === 'family' ? 'core_family' : d.visibility,
+      visibility: evType ? 'only_me' : (d.visibility === 'family' ? 'core_family' : d.visibility),
       viewType: vt,
       // 自己给自己建的事直接进入「进行中」，跳过「接下」这一步。
       state: isSelf ? 'active' : 'pending',
       dueAt: d.dueAt || 0,
       dueText: d.dueText || '',
-      repeat: d.repeat || '',
+      repeat: finalRepeat,
       // 结构化周期规则（JSON 字符串，随 repeat_rule 上云）；金额绝不进云端字段
-      repeatRule: d.repeat ? JSON.stringify(repeatEngine.parseRepeatRule(d.repeat, d.dueAt)) : '',
+      repeatRule: finalRepeat ? JSON.stringify(repeatEngine.parseRepeatRule(finalRepeat, d.dueAt)) : '',
       rawText: d.rawText,
+      kind: evType ? 'birthday' : '',
+      meta: evMeta,
+      advanceDays: evType ? evAdvance : 0,
+      // 重要日子按提前量排期（与记个日子弹层同口径）；普通事务不传，走默认场景模板
+      remind: evType ? remind.buildLeadRemind(evAdvance) : undefined,
       force: force,
     }).then(function (result) {
       self._saving = false;
